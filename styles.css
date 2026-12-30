@@ -94,6 +94,18 @@
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
+/* 精读检查：仅已解析的旧词加淡色。点状底边区分旧词，保留原有例句波浪线和词性纹理。 */
+.mousa-show-linked .mousa-form-highlight:where([data-mousa-file]:not([data-mousa-file=""]):not(.mousa-new)) {
+  --paint: 0.18;
+  background-image: radial-gradient(circle, currentColor .65px, transparent .9px), var(--mousa-pattern, linear-gradient(transparent,transparent)), linear-gradient(178deg,transparent 13%,rgba(var(--ink),var(--paint)) 18% 87%,transparent 94%);
+  background-size: 5px 2px, auto, auto;
+  background-repeat: repeat-x, repeat, repeat;
+  background-position: left 88%, center, center;
+}
+.view-actions .mousa-coverage[aria-pressed="true"] {
+  color:var(--text-accent); background:var(--background-modifier-hover);
+  box-shadow:inset 0 -2px currentColor;
+}
 .mousa-form-highlight.mousa-new {
   --paint: 0.3;
 }

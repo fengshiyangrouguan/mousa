@@ -966,9 +966,10 @@ lemma: ἀγρός
     },
   });
   vault.on = noop;
-  let onFile;
+  const fileHooks = [];
+  const onFile = () => fileHooks.forEach((fn) => fn());
   plugin.app.workspace.on = (e, fn) => {
-    if (e === "file-open") onFile = fn;
+    if (e === "file-open") fileHooks.push(fn);
     events.push(e);
   };
   plugin.app.workspace.onLayoutReady = noop;
@@ -1306,8 +1307,33 @@ lemma: ἀγρός
     await pause(30);
     assert(notices.pop().includes("关系表已更新"));
     assert(edges.raw.endsWith("外部编辑"));
+    // 模拟同一标签页在课文、词条之间切换，不能重复创建按钮或影响并排的另一个视图。
+    const actions = document.createElement("div");
+    left.addAction = (icon, label, fn) => {
+      assert.equal(icon, "highlighter");
+      const el = actions.createEl("button");
+      el.onclick = fn;
+      return el;
+    };
+    const beforeToggle = sample.raw;
     await show(sample);
     assert(!bar(left));
+    onFile();
+    assert.equal(actions.children.length, 1);
+    const toggle = actions.firstChild;
+    toggle.click();
+    assert.equal(toggle.getAttribute("aria-pressed"), "true");
+    assert(left.contentEl.classList.contains("mousa-show-linked"));
+    assert(!right.contentEl.classList.contains("mousa-show-linked"));
+    toggle.click();
+    assert.equal(toggle.getAttribute("aria-pressed"), "false");
+    toggle.click();
+    await show(verb);
+    assert.equal(actions.children.length, 0);
+    assert(!left.contentEl.classList.contains("mousa-show-linked"));
+    assert.equal(sample.raw, beforeToggle);
+    await show(sample);
+    console.log("PASS: 课文顶栏关联高亮、独立切换、复用标签页清理、正文不变");
     const old =
       "<!-- lexis:paradigm -->\n\n## 变位范式关联\n\n- 现在系统：[[ε-缩约动词]]（继承自 [[词干]]）\n\n<!-- /lexis:paradigm -->\n";
     verb.raw = raw + old;

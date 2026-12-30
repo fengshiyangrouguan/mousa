@@ -1,3 +1,4 @@
+import { mountCoverage } from "./coverage";
 import { patterns } from "./morphology/pattern-parser";
 import { GraphStore } from "./relation-graph";
 import { mountRelations, cleanLegacy } from "./relation-bar";
@@ -1014,6 +1015,7 @@ export default class Mousa extends Plugin {
     let repaint: number | undefined;
     this.register(() => window.clearTimeout(repaint));
     const updateGraph = mountRelations(this);
+    mountCoverage(this, texts);
     this.addCommand({
       id: "clean-legacy-indexes",
       name: "清理旧版构词索引（先预览数量）",

@@ -23,6 +23,63 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
+// coverage.ts
+var import_obsidian = require("obsidian");
+function mountCoverage(plugin, prefix) {
+  const ws = plugin.app.workspace;
+  const buttons = /* @__PURE__ */ new Map();
+  const scope = "mousa-show-linked";
+  let stopped = false;
+  function sync() {
+    if (stopped) return;
+    const views = new Set(
+      ws.getLeavesOfType("markdown").map((l) => l.view).filter(
+        (v) => v instanceof import_obsidian.MarkdownView && !!v.file?.path.startsWith(prefix)
+      )
+    );
+    for (const [view, button2] of buttons) {
+      if (views.has(view) && button2.parentElement) continue;
+      button2.remove();
+      buttons.delete(view);
+      if (!views.has(view)) view.contentEl.classList.remove(scope);
+    }
+    for (const view of views) {
+      let update = function() {
+        const enabled = view.contentEl.classList.contains(scope);
+        button2.classList.toggle("is-active", enabled);
+        button2.setAttribute("aria-pressed", String(enabled));
+        button2.setAttribute(
+          "aria-label",
+          enabled ? "\u5DF2\u9AD8\u4EAE\u6240\u6709\u5173\u8054\u8BCD\u6C47 \xB7 \u70B9\u51FB\u6062\u590D\u4EC5\u672C\u8BFE\u751F\u8BCD" : "\u9AD8\u4EAE\u6240\u6709\u5DF2\u5173\u8054\u8BCD\u6C47"
+        );
+      };
+      if (buttons.has(view)) continue;
+      const button2 = view.addAction("highlighter", "\u9AD8\u4EAE\u6240\u6709\u5DF2\u5173\u8054\u8BCD\u6C47", () => {
+        view.contentEl.classList.toggle(scope);
+        update();
+      });
+      button2.classList.add("mousa-coverage");
+      buttons.set(view, button2);
+      update();
+    }
+  }
+  for (const event of [
+    "file-open",
+    "layout-change",
+    "active-leaf-change"
+  ])
+    plugin.registerEvent(ws.on(event, sync));
+  ws.onLayoutReady(sync);
+  plugin.register(() => {
+    stopped = true;
+    for (const [view, button2] of buttons) {
+      view.contentEl.classList.remove(scope);
+      button2.remove();
+    }
+    buttons.clear();
+  });
+}
+
 // morphology/pattern-parser.ts
 function* patterns(cell2) {
   for (const part of cell2.split(/[,，、/／]/)) {
@@ -44,7 +101,7 @@ function* patterns(cell2) {
 }
 
 // relation-graph.ts
-var import_obsidian = require("obsidian");
+var import_obsidian2 = require("obsidian");
 
 // markers.json
 var markers_default = {
@@ -1041,7 +1098,7 @@ var types = {
   \u7279\u5F81: "has_feature"
 };
 function describe(path, raw) {
-  const kind = kindOf(path), name = key(path), meta2 = (0, import_obsidian.parseYaml)(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
+  const kind = kindOf(path), name = key(path), meta2 = (0, import_obsidian2.parseYaml)(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
   const pos = String(meta2.\u8BCD\u6027 || meta2.\u8BCD\u5E72\u7C7B\u578B?.replace(/词干$/, "") || "");
   const system = String(meta2.\u5F62\u6001\u7CFB\u7EDF || "");
   const label = String(meta2.\u8BCD\u6839\u5F62\u5F0F || meta2.\u8BCD\u5E72\u5F62\u5F0F || meta2.lemma || name);
@@ -1122,7 +1179,7 @@ var GraphStore = class {
   app;
   file(path) {
     const f = this.app.vault.getAbstractFileByPath(path);
-    if (!(f instanceof import_obsidian.TFile)) throw Error("\u672A\u627E\u5230 " + path);
+    if (!(f instanceof import_obsidian2.TFile)) throw Error("\u672A\u627E\u5230 " + path);
     return f;
   }
   async load() {
@@ -1145,7 +1202,7 @@ var GraphStore = class {
   async check(raw) {
     const table3 = this.file(relations);
     if (this.app.workspace.getLeavesOfType?.("markdown").some(
-      (l) => l.view instanceof import_obsidian.MarkdownView && l.view.file === table3 && l.view.editor.getValue().replace(/\r\n/g, "\n") !== raw.replace(/\r\n/g, "\n")
+      (l) => l.view instanceof import_obsidian2.MarkdownView && l.view.file === table3 && l.view.editor.getValue().replace(/\r\n/g, "\n") !== raw.replace(/\r\n/g, "\n")
     ))
       throw Error("\u8BF7\u5148\u4FDD\u5B58\u6784\u8BCD\u5173\u7CFB\u8868");
     if (await this.app.vault.read(table3) !== raw)
@@ -1193,7 +1250,7 @@ var GraphStore = class {
 };
 
 // relation-bar.ts
-var import_obsidian2 = require("obsidian");
+var import_obsidian3 = require("obsidian");
 
 // supplements.ts
 var title = "## \u8865\u5145\u8BCD\u5F62";
@@ -1283,7 +1340,7 @@ function searchKey(value) {
 }
 
 // relation-bar.ts
-var fail = (err) => new import_obsidian2.Notice(
+var fail = (err) => new import_obsidian3.Notice(
   "Mo\xFBsa \xB7 " + (err instanceof Error ? err.message : String(err)),
   7500
 );
@@ -1301,7 +1358,7 @@ function select(el, title2, options) {
   return field2;
 }
 function confirmChange(app, title2, note, label, action) {
-  const modal = new import_obsidian2.Modal(app);
+  const modal = new import_obsidian3.Modal(app);
   modal.setTitle(title2);
   modal.contentEl.createEl("p", { text: note });
   const row = modal.contentEl.createEl("div");
@@ -1321,7 +1378,7 @@ function confirmChange(app, title2, note, label, action) {
   modal.open();
 }
 function choose(store, g, source, slot, save) {
-  const { kind, reverse } = slot, modal = new import_obsidian2.Modal(store.app), host = modal.contentEl;
+  const { kind, reverse } = slot, modal = new import_obsidian3.Modal(store.app), host = modal.contentEl;
   modal.setTitle(`\u5173\u8054${kind} \xB7 ${source.label}`);
   host.addClass("mousa-rel-picker");
   const input = host.createEl("input");
@@ -1565,7 +1622,7 @@ function mountRelations(plugin) {
   }
   async function draw() {
     const views = ws.getLeavesOfType("markdown").map((l) => l.view).filter(
-      (v) => v instanceof import_obsidian2.MarkdownView && !!v.file && !!kindOf(v.file.path)
+      (v) => v instanceof import_obsidian3.MarkdownView && !!v.file && !!kindOf(v.file.path)
     );
     for (const [v, m] of mounted)
       if (!views.includes(v) || m.path !== v.file?.path) {
@@ -1638,7 +1695,7 @@ async function cleanLegacy(app) {
     if (raw !== next) plans.push({ f, raw, next });
   }
   if (!plans.length) {
-    new import_obsidian2.Notice("\u6CA1\u6709\u53EF\u5B89\u5168\u6E05\u7406\u7684\u65E7\u7D22\u5F15");
+    new import_obsidian3.Notice("\u6CA1\u6709\u53EF\u5B89\u5168\u6E05\u7406\u7684\u65E7\u7D22\u5F15");
     return;
   }
   confirmChange(
@@ -1651,7 +1708,7 @@ async function cleanLegacy(app) {
       for (const { f, raw, next } of plans) {
         if (await v.read(table3) !== edges) break;
         if (app.workspace.getLeavesOfType("markdown").some(
-          (l) => l.view instanceof import_obsidian2.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
+          (l) => l.view instanceof import_obsidian3.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
         ))
           continue;
         await v.process(f, (now) => {
@@ -1660,7 +1717,7 @@ async function cleanLegacy(app) {
           return next;
         });
       }
-      new import_obsidian2.Notice(`\u5DF2\u6E05\u7406 ${count} \u4EFD\u7B14\u8BB0\uFF0C\u8DF3\u8FC7 ${plans.length - count} \u4EFD`);
+      new import_obsidian3.Notice(`\u5DF2\u6E05\u7406 ${count} \u4EFD\u7B14\u8BB0\uFF0C\u8DF3\u8FC7 ${plans.length - count} \u4EFD`);
     }
   );
 }
@@ -2005,7 +2062,7 @@ var SourceIndex = class {
 // editor-bridge.ts
 var import_view = require("@codemirror/view");
 var import_state = require("@codemirror/state");
-var import_obsidian3 = require("obsidian");
+var import_obsidian4 = require("obsidian");
 function readLine(doc, at, corpus = false) {
   const line = doc.lineAt(at);
   if (corpus) {
@@ -2049,7 +2106,7 @@ function excludedLines(doc) {
 function editorBridge(host) {
   const refresh = import_state.StateEffect.define();
   const views = /* @__PURE__ */ new Set();
-  const infoFor = (view) => view.state.field(import_obsidian3.editorInfoField, false);
+  const infoFor = (view) => view.state.field(import_obsidian4.editorInfoField, false);
   function decorate(view) {
     const source = infoFor(view)?.file?.path, db = host.db();
     const corpus = source?.startsWith("07 Corpus/Sentences/");
@@ -2132,7 +2189,7 @@ function editorBridge(host) {
       }
       update(u) {
         this.syncTables();
-        if (u.docChanged || u.viewportChanged || infoFor(u.view)?.file?.path !== u.startState.field(import_obsidian3.editorInfoField, false)?.file?.path || u.transactions.some((t) => t.effects.some((e) => e.is(refresh))))
+        if (u.docChanged || u.viewportChanged || infoFor(u.view)?.file?.path !== u.startState.field(import_obsidian4.editorInfoField, false)?.file?.path || u.transactions.some((t) => t.effects.some((e) => e.is(refresh))))
           this.decorations = decorate(this.view);
         if (u.docChanged || u.selectionSet) {
           this.view.dom.ownerDocument.defaultView.clearTimeout(this.timer);
@@ -2342,7 +2399,7 @@ var ReaderHover = class {
 };
 
 // main.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian5 = require("obsidian");
 var lex = "02 Lexicon/";
 var texts = "01 Reading/";
 var examples = "07 Corpus/Sentences/";
@@ -2353,7 +2410,7 @@ var day = () => {
   return new Date(t.valueOf() - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 };
 var uid = () => crypto.randomUUID().slice(0, 12);
-var meta = (raw) => (0, import_obsidian4.parseYaml)(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
+var meta = (raw) => (0, import_obsidian5.parseYaml)(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
 var safe = (s) => {
   s = norm(s);
   if (!s || /[\\/:*?"<>|#^[\]\r\n]/.test(s) || s.endsWith("."))
@@ -2368,7 +2425,7 @@ function field(raw, key2, value) {
   const row = key2 + ": " + (value ? q(value) : ""), re = new RegExp("^" + key2 + ":.*$", "m");
   return (re.test(m[0]) ? m[0].replace(re, () => row) : m[0].replace(/\n---$/, "\n" + row + "\n---")) + raw.slice(m[0].length);
 }
-var Box = class extends import_obsidian4.Modal {
+var Box = class extends import_obsidian5.Modal {
   busy = false;
   constructor(app, title2) {
     super(app);
@@ -2410,7 +2467,7 @@ var Box = class extends import_obsidian4.Modal {
   }
 };
 function problem(e) {
-  new import_obsidian4.Notice("Mo\xFBsa \xB7 " + (e instanceof Error ? e.message : String(e)), 8e3);
+  new import_obsidian5.Notice("Mo\xFBsa \xB7 " + (e instanceof Error ? e.message : String(e)), 8e3);
 }
 function remember(raw, id, n, form, label, sense = "") {
   const prefix = "<!-- mousa:word " + JSON.stringify([id, n]).slice(0, -1) + ",";
@@ -2448,7 +2505,7 @@ function append(raw, s) {
   const i = raw.indexOf("<!-- lex-index:start -->");
   return i < 0 ? raw.trimEnd() + "\n\n" + s + "\n" : raw.slice(0, i).trimEnd() + "\n\n" + s + "\n\n" + raw.slice(i);
 }
-var Mousa = class extends import_obsidian4.Plugin {
+var Mousa = class extends import_obsidian5.Plugin {
   // 阅读模式中只添加临时 DOM 装饰，不写回课文 Markdown。
   _popover = null;
   hover;
@@ -2507,7 +2564,7 @@ var Mousa = class extends import_obsidian4.Plugin {
         throw Error("\u8BFE\u6587\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
       if (!ed) {
         const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
-          (l) => l.view instanceof import_obsidian4.MarkdownView && l.view.file === f && l.view.getMode() === "source" && l.view.editor.getValue() !== raw
+          (l) => l.view instanceof import_obsidian5.MarkdownView && l.view.file === f && l.view.getMode() === "source" && l.view.editor.getValue() !== raw
         );
         if (dirty || await this.v().read(f) !== raw)
           throw Error("\u8BFE\u6587\u5DF2\u6539\u53D8\uFF0C\u8BF7\u4FDD\u5B58\u540E\u91CD\u65B0\u9009\u62E9");
@@ -2560,7 +2617,7 @@ var Mousa = class extends import_obsidian4.Plugin {
         );
       } else {
         const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
-          (l) => l.view instanceof import_obsidian4.MarkdownView && l.view.file === file && l.view.getMode() === "source" && l.view.editor.getValue() !== snapshot
+          (l) => l.view instanceof import_obsidian5.MarkdownView && l.view.file === file && l.view.getMode() === "source" && l.view.editor.getValue() !== snapshot
         );
         if (dirty || this.v().getAbstractFileByPath(file.path) !== file)
           throw Error("\u7B14\u8BB0\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u4FDD\u5B58\u540E\u91CD\u65B0\u9009\u62E9");
@@ -2579,7 +2636,7 @@ ${detail}`);
         });
         confirm.button("\u786E\u8BA4" + title2, async () => {
           await patch(file, snapshot, rec);
-          new import_obsidian4.Notice(`\u5DF2${title2}\uFF0C\u8BCD\u6761\u548C\u8BCD\u5F62\u8868\u672A\u6539\u52A8`);
+          new import_obsidian5.Notice(`\u5DF2${title2}\uFF0C\u8BCD\u6761\u548C\u8BCD\u5F62\u8868\u672A\u6539\u52A8`);
         });
         confirm.open();
       });
@@ -2624,7 +2681,7 @@ ${detail}`);
           const ending = ctx.raw.slice(rec.from, rec.to).match(/\r?\n$/)?.[0] || "";
           const line = "<!-- lexis:form " + JSON.stringify([rec.id, rec.ordinal, rec.form, select2.value]) + " -->" + ending;
           await patch(ctx.f, ctx.raw, rec, line);
-          new import_obsidian4.Notice("\u5DF2\u4FEE\u6539\u5B66\u4E60\u8BB0\u5F55\uFF0C\u4E0D\u5F71\u54CD\u672C\u6B21\u4EBA\u5DE5\u5206\u6790");
+          new import_obsidian5.Notice("\u5DF2\u4FEE\u6539\u5B66\u4E60\u8BB0\u5F55\uFF0C\u4E0D\u5F71\u54CD\u672C\u6B21\u4EBA\u5DE5\u5206\u6790");
         });
         save.disabled = true;
         select2.onchange = () => {
@@ -2651,7 +2708,7 @@ ${detail}`);
     const activeWord = selected || intent && selectedWord(intent.pick);
     const matches = (activeWord && intent ? this.readingDB?.index.matches(activeWord, intent.pick.first.id) : this.readingDB?.index.get(form || "")) || [];
     const file = path && this.v().getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian4.TFile) && !intent) return;
+    if (!(file instanceof import_obsidian5.TFile) && !intent) return;
     const hostDoc = overlayDocumentFor(target2), hostWin = hostDoc.defaultView || window;
     const card = hostDoc.createElement("div");
     card.className = "mousa-hover-card";
@@ -2682,7 +2739,7 @@ ${detail}`);
       if (sentence) {
         button2("\u6458\u5F55\u4F8B\u53E5", () => this.runTool(intent, "extract"));
         button2("\u67E5\u770B\u5173\u8054\u4F8B\u53E5", () => this.runTool(intent, "related"));
-      } else if (file instanceof import_obsidian4.TFile) {
+      } else if (file instanceof import_obsidian5.TFile) {
         button2("\u6253\u5F00\u8BCD\u6761", () => openEntry(file));
         const labels = analyses(
           matches.filter((h) => h.entry.name === file.basename).map((h) => h.label)
@@ -2705,7 +2762,7 @@ ${detail}`);
           () => this.runTool(intent, "word")
         );
       }
-      if (!sentence && activeWord && (file instanceof import_obsidian4.TFile || this.readingDB?.index.entries.some(
+      if (!sentence && activeWord && (file instanceof import_obsidian5.TFile || this.readingDB?.index.entries.some(
         (e) => e.occurrences.some(
           sameOccurrence(intent.pick.first.id, activeWord)
         )
@@ -2713,7 +2770,7 @@ ${detail}`);
         button2("\u7BA1\u7406\u5173\u8054", () => this.manageWord(intent));
       card.append(actions);
     }
-    if (file instanceof import_obsidian4.TFile) {
+    if (file instanceof import_obsidian5.TFile) {
       const raw = await this.v().cachedRead(file), data = meta(raw);
       const entry = { name: file.basename, raw, meta: data };
       const lemma = data.lemma || file.basename;
@@ -2733,7 +2790,7 @@ ${detail}`);
         "mousa-hover-form"
       );
       const edgeFile = this.v().getAbstractFileByPath(relations);
-      const parentNames = edgeFile instanceof import_obsidian4.TFile ? parents(await this.v().cachedRead(edgeFile), file.basename).map(
+      const parentNames = edgeFile instanceof import_obsidian5.TFile ? parents(await this.v().cachedRead(edgeFile), file.basename).map(
         (e) => e.to
       ) : [];
       const info = [
@@ -2868,8 +2925,8 @@ ${detail}`);
     return this.app.vault;
   }
   file(path) {
-    const f = this.v().getAbstractFileByPath((0, import_obsidian4.normalizePath)(path));
-    if (!(f instanceof import_obsidian4.TFile)) throw Error("\u672A\u627E\u5230 " + path);
+    const f = this.v().getAbstractFileByPath((0, import_obsidian5.normalizePath)(path));
+    if (!(f instanceof import_obsidian5.TFile)) throw Error("\u672A\u627E\u5230 " + path);
     return f;
   }
   files(prefix) {
@@ -2968,7 +3025,7 @@ ${detail}`);
       const updated = index.repair(raw, file.path.startsWith(examples));
       if (updated === raw) continue;
       if (updated === null || this.app.workspace.getLeavesOfType?.("markdown").some(
-        ({ view }) => view instanceof import_obsidian4.MarkdownView && view.file === file && view.editor.getValue() !== raw
+        ({ view }) => view instanceof import_obsidian5.MarkdownView && view.file === file && view.editor.getValue() !== raw
       )) {
         skipped2.push(file.basename);
         continue;
@@ -2986,7 +3043,7 @@ ${detail}`);
     }
     if (this.hover && !this.readingStopped) await this.loadReading();
     if (report || changed || skipped2.length)
-      new import_obsidian4.Notice(
+      new import_obsidian5.Notice(
         `Mo\xFBsa \xB7 \u5DF2\u4FEE\u590D ${changed} \u7BC7\u6765\u6E90` + (skipped2.length ? `\uFF0C\u8DF3\u8FC7 ${skipped2.length} \u7BC7\uFF08\u6765\u6E90\u4E0D\u552F\u4E00\u3001\u7F3A\u5931\u6216\u6B63\u5728\u7F16\u8F91\uFF09\uFF1A${skipped2.slice(0, 4).join("\u3001")}` : "")
       );
   }
@@ -3009,7 +3066,7 @@ ${detail}`);
         const updated = summarize(f.basename, raw, db);
         if (updated === raw) continue;
         const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
-          (l) => l.view instanceof import_obsidian4.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
+          (l) => l.view instanceof import_obsidian5.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
         );
         if (!dirty)
           await this.v().process(
@@ -3033,7 +3090,7 @@ ${detail}`);
     if (!ranges.length) throw Error("\u8BF7\u5C06\u5149\u6807\u653E\u56DE\u539F\u53E5\u6216\u9009\u62E9\u6B63\u6587\u7247\u6BB5");
     const matches = (await this.relations()).find(f.basename, ranges);
     if (!matches.length) {
-      new import_obsidian4.Notice("\u6CA1\u6709\u8986\u76D6\u6B64\u5904\u7684\u4F8B\u53E5");
+      new import_obsidian5.Notice("\u6CA1\u6709\u8986\u76D6\u6B64\u5904\u7684\u4F8B\u53E5");
       return;
     }
     if (matches.length === 1)
@@ -3079,6 +3136,7 @@ ${detail}`);
     let repaint;
     this.register(() => window.clearTimeout(repaint));
     const updateGraph = mountRelations(this);
+    mountCoverage(this, texts);
     this.addCommand({
       id: "clean-legacy-indexes",
       name: "\u6E05\u7406\u65E7\u7248\u6784\u8BCD\u7D22\u5F15\uFF08\u5148\u9884\u89C8\u6570\u91CF\uFF09",
@@ -3173,7 +3231,7 @@ ${detail}`);
       const source = context.sourcePath;
       if (source.startsWith(lex)) return markDual(el);
       if (!source.startsWith(texts) && !source.startsWith(examples)) return;
-      const child = new import_obsidian4.MarkdownRenderChild(el);
+      const child = new import_obsidian5.MarkdownRenderChild(el);
       let restore;
       const part = context.getSectionInfo(el);
       const section = part?.text.split("\n").slice(part.lineStart, part.lineEnd + 1).join("\n") || "";
@@ -3228,13 +3286,13 @@ ${detail}`);
     this.addCommand({
       id: "refresh-lessons",
       name: "\u5237\u65B0\u9605\u8BFB\u7B14\u8BB0\u6C47\u603B",
-      callback: () => this.refresh().then(() => new import_obsidian4.Notice("\u9605\u8BFB\u6C47\u603B\u5DF2\u68C0\u67E5")).catch(problem)
+      callback: () => this.refresh().then(() => new import_obsidian5.Notice("\u9605\u8BFB\u6C47\u603B\u5DF2\u68C0\u67E5")).catch(problem)
     });
     const action = (id, name, fn) => this.addCommand({
       id,
       name,
       editorCallback: (_, view) => {
-        if (view instanceof import_obsidian4.MarkdownView) fn(view).catch(problem);
+        if (view instanceof import_obsidian5.MarkdownView) fn(view).catch(problem);
       }
     });
     this.addCommand({
@@ -3312,7 +3370,7 @@ ${detail}`);
       check();
       ed.replaceRange(result, ed.offsetToPos(0), ed.offsetToPos(raw.length));
       await v.save();
-      new import_obsidian4.Notice(`\u5DF2\u539F\u5730\u8F6C\u6362 ${lines.length} \u4E2A\u53E5\u5757`);
+      new import_obsidian5.Notice(`\u5DF2\u539F\u5730\u8F6C\u6362 ${lines.length} \u4E2A\u53E5\u5757`);
     });
     b.open();
   }
@@ -3360,7 +3418,7 @@ ${detail}`);
         summarize(t, page(u, body, day()), await this.relations())
       );
       await this.openFile(f);
-      new import_obsidian4.Notice(
+      new import_obsidian5.Notice(
         `\u5DF2\u5BFC\u5165 ${lines.length} \u4E2A\u53E5\u5757\uFF0C${lines.flatMap(tokens).length} \u4E2A\u5E0C\u814A\u8BED\u8BCD\u6B21\u3002`
       );
     });
@@ -3397,7 +3455,7 @@ ${detail}`);
       (n, r) => n + tokens(r.line).filter((w) => idx.resolveWord(w, r.id)).length,
       0
     );
-    new import_obsidian4.Notice(`\u5339\u914D\u5230 ${count} \u4E2A\u8BCD\u6B21\uFF0C\u672A\u5199\u5165\u6B63\u6587\u3002`);
+    new import_obsidian5.Notice(`\u5339\u914D\u5230 ${count} \u4E2A\u8BCD\u6B21\uFF0C\u672A\u5199\u5165\u6B63\u6587\u3002`);
   }
   async word(v, edit = false) {
     return this.wordAt(this.context(v), edit);
@@ -3415,7 +3473,7 @@ ${detail}`);
     const exact = [...new Set(hits.map((h) => h.entry.name))];
     const known = analyses(hits.map((h) => h.label));
     if (!edit && exact.length === 1 && current === exact[0] && known.length === 1) {
-      new import_obsidian4.Notice(
+      new import_obsidian5.Notice(
         `${w.form} \u2192 ${current} \xB7 ${known[0]}\u3002\u5982\u9700\u66F4\u6539\uFF0C\u8BF7\u4F7F\u7528\u300C\u9009\u8BCD\uFF1A\u4FEE\u6B63\u5173\u8054\u6216\u8865\u5145\u5F62\u6001\u300D\u3002`
       );
       return;
@@ -3456,7 +3514,7 @@ ${detail}`);
     const parentPanel = b.contentEl.createEl("fieldset");
     parentPanel.addClass("mousa-parents");
     const edgeFile = this.v().getAbstractFileByPath(relations);
-    const edgeRaw = edgeFile instanceof import_obsidian4.TFile ? await this.v().read(edgeFile) : "";
+    const edgeRaw = edgeFile instanceof import_obsidian5.TFile ? await this.v().read(edgeFile) : "";
     const nodes = this.files(features).map((f2) => ({
       name: f2.basename
     }));
@@ -3541,7 +3599,7 @@ ${detail}`);
         // 优先使用同名专用模板。没有模板的词性共用基础词条，后续新增模板无需改代码。
         this.v().getAbstractFileByPath(
           `90 Templates/${pos.value}\u6A21\u677F.md`
-        ) instanceof import_obsidian4.TFile ? pos.value : "\u8BCD\u6761",
+        ) instanceof import_obsidian5.TFile ? pos.value : "\u8BCD\u6761",
         "{{title}}"
       );
       if (seq !== id) return;
@@ -3694,7 +3752,7 @@ ${detail}`);
       } catch (e) {
         throw Error("\u8BCD\u6761\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u91CD\u65B0\u52FE\u9009\u7236\u8282\u70B9\uFF1A" + String(e));
       }
-      new import_obsidian4.Notice("\u5DF2\u5173\u8054 " + name);
+      new import_obsidian5.Notice("\u5DF2\u5173\u8054 " + name);
     });
     await change();
     b.open();
@@ -3724,7 +3782,7 @@ ${detail}`);
         "## \u539F\u6587\u4F4D\u7F6E\n\n" + origins + "\n\n## \u539F\u53E5\n\n" + parts.map((p) => p.text).join("\n\n")
       );
       await this.v().create(examples + t + ".md", data);
-      new import_obsidian4.Notice("\u5DF2\u6458\u5F55 " + t + "\uFF0C\u53EF\u7EE7\u7EED\u9605\u8BFB\u3002");
+      new import_obsidian5.Notice("\u5DF2\u6458\u5F55 " + t + "\uFF0C\u53EF\u7EE7\u7EED\u9605\u8BFB\u3002");
     });
     b.open();
   }
@@ -3799,7 +3857,7 @@ ${detail}`);
           const src = await this.v().read(note);
           if (patch(src) !== src) await this.v().process(note, patch);
         }
-      new import_obsidian4.Notice("\u5DF2\u66F4\u65B0\u8BCD\u5934\uFF0C\u539F\u6587\u663E\u793A\u5F62\u5F0F\u4FDD\u7559\u3002");
+      new import_obsidian5.Notice("\u5DF2\u66F4\u65B0\u8BCD\u5934\uFF0C\u539F\u6587\u663E\u793A\u5F62\u5F0F\u4FDD\u7559\u3002");
     });
     b.open();
   }
