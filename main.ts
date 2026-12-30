@@ -136,8 +136,7 @@ function verbTable(title: string, imperative = false) {
 }
 // 仅写入选定词形格位；已填的另一种形式不得静默覆盖。未确定具体分析时可先单独收录。
 function record(raw: string, form: string, slot: string) {
-  if (slot == "仅本次关联") return raw;
-  if (slot == "已确认词形（暂不分析）") {
+  if (slot === pendingForm) {
     const header = "## 补充词形\n\n| 词形 | 分析 |\n|---|---|";
     const line = `| ${form} | 已确认 |`;
     if (raw.includes(line)) return raw;
@@ -151,13 +150,20 @@ function record(raw: string, form: string, slot: string) {
     throw Error("该格已有其他内容，请手动核对。");
   cells[j] = " " + form + " ";
   lines[i] = cells.join("|");
-  return lines.join("\n");
+  // 补填后只清理插件生成的同形占位行，手写分析、其他词形和表头均保留。
+  let supplement = false;
+  return lines.filter(line => {
+    if (line.startsWith("#")) supplement = line.trim() === "## 补充词形";
+    return !supplement || norm(line) !== `| ${norm(form)} | 已确认 |`;
+  }).join("\n");
+}
+const pendingForm = "收录，但暂不分析";
+// 索引中“词头”和“已确认”是识别依据，不是可供消歧的格位。
+function analyses(labels: Iterable<string>) {
+  return [...new Set(labels)].filter(label => !["词头", "已确认", "已确认词形（暂不分析）", pendingForm].includes(label));
 }
 function slots(raw: string) {
-  const map = new Map([
-    ["仅本次关联", "仅本次关联"],
-    ["已确认词形（暂不分析）", "已确认词形（暂不分析）"],
-  ]);
+  const map = new Map([[pendingForm, pendingForm]]);
   let title = "",
     head: string[] = [];
   raw.split("\n").forEach((line, i) => {
@@ -226,8 +232,7 @@ export default class Lexis extends Plugin {
     if (zh || !en) line(zh || "（尚未填写释义）", "mousa-hover-gloss");
     if (en) line(en, "mousa-hover-meta");
     // 实时读当前词形表，不从历史事件或范式推测。没有格位时只显示基本信息。
-    const labels = [...(parseEntry(file.basename, raw, data)?.forms.get(norm(form || "")) || [])]
-      .filter(label => !["词头", "已确认", "已确认词形（暂不分析）"].includes(label));
+    const labels = analyses(parseEntry(file.basename, raw, data)?.forms.get(norm(form || "")) || []);
     const selected = target.dataset.mousaAnalysis;
     const shown = selected && labels.includes(selected) ? [selected] : labels;
     if (shown.length) line((shown.length > 1 ? "候选：" : "") + shown.join(" / "), "mousa-hover-analysis");
@@ -592,7 +597,8 @@ export default class Lexis extends Plugin {
     });
     this.addRibbonIcon("book-open", "Lexis · 导入课文", () => this.importer());
     action("convert-reading", "原地转换为阅读笔记", (v) => this.convert(v));
-    action("word", "选词：新建、占位或关联已有词条", (v) => this.word(v));
+    action("word", "选词：收录词形或消歧", (v) => this.word(v));
+    action("edit-form", "选词：修正关联或补充形态", (v) => this.word(v, true));
     action("sentence", "摘录例句：选区或当前整句", (v) => this.extract(v));
     action("related", "查看关联例句（当前句或选区）", (v) => this.related(v));
     action("scan", "重新匹配已填词形", (v) => this.scan(v));
@@ -834,7 +840,7 @@ export default class Lexis extends Plugin {
     const count = rows.reduce((n,r) => n + tokens(r.line).filter(w => idx.resolve(w.form,r.id,w.ordinal)).length, 0);
     new Notice(`匹配到 ${count} 个词次，未写入正文。`);
   }
-  async word(v: MarkdownView) {
+  async word(v: MarkdownView, edit = false) {
     const { row, f, a, z, ed, check, unit } = this.context(v);
     if (!row) throw Error("请在句内选词");
     const words = tokens(row.line);
@@ -847,62 +853,71 @@ export default class Lexis extends Plugin {
     const w = ws[0],
       idx = await this.index(),
       hits = idx.get(w.form),
-      candidates = idx.candidates(w.form),
-      b = new Box(this.app, `${w.form} · 第 ${w.ordinal} 词`);
-    const current = w.target.split("#")[0] || idx.resolve(w.form,row.id,w.ordinal)?.entry.name || "";
-    if (current && !candidates.includes(current)) candidates.unshift(current);
-    b.note("点击已有词条下拉框可查找候选；同形多解时请选定该词及本次分析。");
-    b.note(
-      hits.length
-        ? hits.map((h) => h.entry.name + " · " + h.label).join("；")
-        : candidates.length
-          ? "以下是拼写候选，不是自动形态分析。"
-          : "没有匹配，可以直接占位。",
-    );
-    const existing = b.select("已有词条（优先列出候选）", [
-      "新建词条",
-      ...new Set([...candidates, ...this.files(lex).map((f) => f.basename)]),
-    ]);
+      candidates = idx.candidates(w.form);
+    const resolved = idx.resolve(w.form, row.id, w.ordinal);
+    const current = w.target.split("#")[0] || resolved?.entry.name || "";
+    const exact = [...new Set(hits.map(h => h.entry.name))];
+    const known = analyses(hits.map(h => h.label));
+    // 已知单解不打断阅读；明确执行修正命令，才展示编辑入口。
+    if (!edit && exact.length === 1 && current === exact[0] && known.length === 1) {
+      new Notice(`${w.form} → ${current} · ${known[0]}。如需更改，请使用「选词：修正关联或补充形态」。`);
+      return;
+    }
+    const b = new Box(this.app, `${w.form} · 第 ${w.ordinal} 词`);
+    const existing = b.select("关联词条", ["新建词条", ...new Set([...exact,...candidates,...this.files(lex).map(f => f.basename)])]);
     if (current) existing.value = current;
-    else if (hits.length === 1) existing.selectedIndex = 1;
-    const lemma = b.input("新词 lemma · 默认选中形式，可改为词典形", w.form),
+    const lemma = b.input("词典形 lemma", w.form),
       status = b.select("词头状态", [...states]),
-      pos = b.select("新词词性", ["名词", "动词", "形容词", "介词", "词条"]);
-    const analysis = b.select("本次词形分析（只影响这个位置）", []);
-    const slot = b.select("形态处理", []);
-    let original = "",
-      map = new Map<string, string>(),
-      seq = 0,
-      ready = false;
+      pos = b.select("词性", ["名词", "动词", "形容词", "介词", "词条"]);
+    const info = b.note("");
+    const analysis = b.select("此处的形态", []);
+    const slot = b.select("词形收录", []);
+    let original = "", map = new Map<string, string>(), seq = 0, ready = false;
+    let mode: "new" | "add" | "choose" | "known" = "new";
+    // 隐藏整行而非仅禁用输入框。当前模式决定保存逻辑，不能读到上一次选择的隐藏值。
+    const show = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, visible: boolean) => {
+      control.parentElement!.hidden = !visible;
+      control.disabled = !visible;
+    };
     const change = async () => {
       const id = ++seq;
       ready = false;
       const old = existing.selectedIndex > 0;
-      lemma.disabled = pos.disabled = status.disabled = old;
-      status.parentElement!.hidden = old;
-      const data = old
-        ? await this.v().read(this.file(lex + existing.value + ".md"))
-        : await this.template(pos.value, "{{title}}");
+      for (const field of [lemma,status,pos]) show(field,!old);
+      show(analysis,false);
+      show(slot,false);
+      const data = old ? await this.v().read(this.file(lex + existing.value + ".md")) : await this.template(pos.value, "{{title}}");
       if (seq !== id) return;
       original = data;
-      // 相同词形可能对应不同格或人称。将本次选择记在句块和词序上，而不是给整个词条指定唯一解释。
+      const entry = old ? parseEntry(existing.value, data, meta(data)) : null;
+      const labels = analyses(entry?.forms.get(norm(w.form)) || []);
+      mode = !old ? "new" : labels.length > 1 ? "choose" : labels.length && !edit ? "known" : "add";
+      info.textContent = old ? [entry?.pos, meta(data).性, mode === "known" ? labels[0] : ""].filter(Boolean).join(" · ") : exact.length > 1 ? "该写法对应多个词条，请先选择对应的词条。" : "";
+      info.hidden = !info.textContent;
       analysis.empty();
-      analysis.createEl("option", { text: "不指定", value: "" });
-      for (const hit of hits)
-        if (old && hit.entry.name === existing.value)
-          analysis.createEl("option", { text: hit.label, value: hit.label });
-      analysis.parentElement!.hidden = analysis.options.length < 2;
-      map = slots(original);
       slot.empty();
-      for (const key of map.keys())
-        slot.createEl("option", { text: key, value: key });
+      if (mode === "choose") {
+        analysis.createEl("option", {text:"暂不确定",value:""});
+        for (const label of labels) analysis.createEl("option", {text:label,value:label});
+        if (resolved?.entry.name === existing.value && labels.includes(resolved.label)) analysis.value = resolved.label;
+        show(analysis,true);
+      } else if (mode === "add" || mode === "new") {
+        map = slots(original);
+        if (labels.length) map.delete(pendingForm);
+        for (const key of map.keys()) slot.createEl("option", {text:key,value:key});
+        if (labels.length) {
+          // 修正命令不默认写入空表的第一格，允许仅查看原先确认的分析。
+          const keep = slot.createEl("option", {text:"保留已有形态",value:""});
+          slot.prepend(keep);
+          slot.value = "";
+        }
+        show(slot,true);
+      }
+      save.textContent = mode === "new" ? "创建词条" : mode === "add" ? "确认收录" : "确认分析";
       ready = true;
     };
-    existing.onchange = pos.onchange = () => {
-      change().catch(problem);
-    };
-    await change();
-    b.button("保存并连接", async () => {
+    existing.onchange = pos.onchange = () => change().catch(problem);
+    const save = b.button("创建词条", async () => {
       check();
       if (!ready) throw Error("正在读取模板");
       const old = existing.selectedIndex > 0,
@@ -915,11 +930,11 @@ export default class Lexis extends Plugin {
         throw Error("该词形已被收录。请选已有词条，或为同形词填写不同的词头。");
       if (!old && l && !simple.test(l))
         throw Error("lemma 请填一个希腊语单词，或留空");
-      let data = record(original, w.form, map.get(slot.value)!);
-      // 首见定位在修正 lemma 后仍然有效。仅本次关联与同形消歧不增加全局词形。
-      const selected = analysis.value || (slot.selectedIndex > 1 ? slot.value : "");
+      const choice = mode === "new" || mode === "add" ? slot.value : "";
+      let data = choice ? record(original, w.form, map.get(choice)!) : original;
+      const selected = mode === "choose" ? analysis.value : choice === pendingForm ? "" : choice;
       const changedForm = data !== original;
-      if (!old || selected || current !== name)
+      if (!old || selected || current !== name || mode === "choose")
         data = remember(data, row.id, w.ordinal, w.form, selected);
       if (old) {
         const file = this.file(lex + name + ".md");
@@ -947,11 +962,11 @@ export default class Lexis extends Plugin {
       check();
       // 不改句子，也不在正文末尾追加可见的“词形消歧”清单。
       // 只记用户在本篇主动补录的词形，不从全文反猜第一次学习的日期。
-      if (slot.selectedIndex > 0 && (!old || changedForm)) {
+      if (choice && changedForm) {
         const now = ed.getValue();
         const event =
           "<!-- lexis:form " +
-          JSON.stringify([row.id, w.ordinal, w.form, slot.value]) +
+          JSON.stringify([row.id, w.ordinal, w.form, choice]) +
           " -->";
         const at = now.indexOf(start);
         if (at >= 0 && !now.includes(event))
@@ -959,6 +974,7 @@ export default class Lexis extends Plugin {
       }
       new Notice("已关联 " + name);
     });
+    await change();
     b.open();
   }
   async extract(v: MarkdownView) {

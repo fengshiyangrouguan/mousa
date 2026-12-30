@@ -172,6 +172,9 @@ async function ok() {
   assert.equal(f.raw.match(/\^lx-/g).length, 3);
   await plugin.word(view(f, f.raw.indexOf("ἀγρῷ")));
   await ok();
+  assert(controls().at(-2).parentElement.hidden);
+  assert.equal(controls().at(-1).value, "收录，但暂不分析");
+  assert(!box.textContent.includes("仅本次关联"));
   let n = plugin.files("02 Lexicon/")[0];
   assert.equal(yaml.parse(n.raw.split("---")[1]).lemma, "ἀγρῷ");
   assert.match(n.raw, /待确认/);
@@ -201,6 +204,7 @@ async function ok() {
   sel.selectedIndex = 1;
   await sel.onchange();
   await new Promise((resolve) => setImmediate(resolve));
+  assert(controls().slice(1,5).every(c => c.parentElement.hidden));
   let slot = controls().at(-1);
   let option = [...slot.options].find(
     (x) => x.value.includes("宾格") && x.value.includes("单数"),
@@ -272,6 +276,8 @@ async function ok() {
   sel.selectedIndex = 1;
   sel.onchange();
   await new Promise((resolve) => setImmediate(resolve));
+  assert(!controls().at(-2).parentElement.hidden && controls().at(-1).parentElement.hidden);
+  assert.equal(controls().at(-2).options.length,3);
   controls().at(-2).selectedIndex = 2;
   await ok();
   assert(!j.raw.includes("[[τό") && files.get("02 Lexicon/τό.md").raw.includes("宾格 · 单数"));
@@ -371,6 +377,34 @@ async function ok() {
   restore();
   assert.equal(reading.querySelector("a"), oldAnchor);
   assert.equal(reading.textContent, "οἰκεῖ οἰκεῖ");
+  // 新词仅收录后，跨课可识别，卡片不猜形态；后续补格不再留下“已确认”伪候选。
+  const one = await paste("B1", "οἶκον.");
+  await plugin.word(view(one,one.raw.indexOf("οἶκον")));
+  controls()[1].value = "οἶκος";
+  await ok();
+  const two = await paste("B2", "οἶκον.");
+  const position = view(two,two.raw.indexOf("οἶκον"));
+  reading.textContent = "οἶκον";
+  plugin.decorateReading(reading, await plugin.index());
+  const mark = reading.querySelector(".mousa-form-highlight");
+  await plugin.showPopover(mark);
+  assert.match(plugin._popover.textContent,/οἶκον → οἶκος/);
+  assert(!plugin._popover.querySelector(".mousa-hover-analysis"));
+  await plugin.word(position);
+  assert.equal(controls()[0].value,"οἶκος");
+  assert(controls().at(-2).parentElement.hidden);
+  controls().at(-1).value = option.value;
+  await ok();
+  assert.equal((await plugin.index()).get("οἶκον").length,1);
+  await plugin.showPopover(mark);
+  assert.match(plugin._popover.textContent,/宾格.*单数/);
+  const previousBox = box;
+  await plugin.word(position);
+  assert.equal(previousBox,box);
+  await plugin.word(position,true);
+  assert.notEqual(previousBox,box);
+  assert.equal(controls().at(-1).value, "");
+  console.log("PASS: 动态表单、跨课识别、补填格位、单解免弹窗与主动修正");
   console.log("PASS: 双链和纯文本共用正文中英文释义，保留跳转，空义项不串行");
   console.log("PASS: 阅读高亮仅作用于唯一词形，跳过代码/链接且不重复包裹");
   console.log("PASS: 范式覆盖、继承、反向查询、仅索引已学形式");

@@ -61,3 +61,6 @@ span.mousa-form-highlight { cursor: pointer; }
   font-size: 0.86em;
   overflow-wrap: anywhere;
 }
+
+/* 主题和旧版 label 的 display:block 会覆盖浏览器默认 hidden，必须限定在本插件内。 */
+.lexis-box [hidden] { display: none !important; }
