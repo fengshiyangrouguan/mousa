@@ -1,4 +1,4 @@
-import { Index, parseEntry, strip, sentences, tokens } from "./core";
+import { formKey, Index, parseEntry, strip, sentences, tokens } from "./core";
 // 统一的来源索引：由例句保存的「文件 + 块 ID + 字符区间」推导反向边，不在课文里插入第二份来源数据。
 export type Doc = { name: string; raw: string; meta: any };
 export type Span = { id: string; from: number; to: number };
@@ -126,13 +126,13 @@ export function summarize(name: string, raw: string, db: Relations) {
       const row = rows.find((r) => r.id === id);
       if (!row) continue;
       const w = tokens(row.line)[i - 1];
-      if (!w || w.form !== form) continue;
+      if (!w || typeof form !== "string" || formKey(w.form) !== formKey(form)) continue;
       const k = target(w.target) || db.index.resolve(w.form, id, i)?.entry.name;
       if (!k) continue;
-      const sig = JSON.stringify([k, form, label]);
+      const sig = JSON.stringify([k, formKey(form), label]);
       if (!seen.has(sig)) {
         seen.add(sig);
-        forms.push([`[[${k}]]`, form, label, `[[#^${id}|原句]]`]);
+        forms.push([`[[${k}]]`, w.form, label, `[[#^${id}|原句]]`]);
       }
     } catch {
       /* 用户手动更改的无效事件不影响其他行。 */

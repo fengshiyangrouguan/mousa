@@ -138,6 +138,44 @@ async function ok() {
     await ok();
     return active;
   }
+  // 直接通过插件的真实索引和汇总验证，测试资料不写入用户仓库。
+  {
+    const path="02 Lexicon/ἀγρός.md";
+    const item=await vault.create(path,`---
+lemma: ἀγρός
+首见单元: "[[重音课]]"
+---
+| 词形 | 分析 |
+|---|---|
+| ἀγρός | 主格 |
+| Ἀγρὸς | 主格 |
+| οὐ | 否定 |
+| ᾧ | 测试 |
+<!-- mousa:word ["lx-123",1,"ἀγρός","主格"] -->`);
+    let db=await plugin.index();
+    for(const spelling of ["ἀγρός","ἀγρὸς","Ἀγρὸς","ἈΓΡΌΣ","ἈΓΡῸΣ".normalize("NFD")]) {
+      assert.equal(db.get(spelling).length,1);
+      assert.equal(db.resolve(spelling)?.entry.name,"ἀγρός");
+      assert.equal(db.candidates(spelling)[0],"ἀγρός");
+    }
+    assert.equal(db.resolve("Οὐ")?.entry.name,"ἀγρός");
+    for(const spelling of ["ἁγρός","ἀγρος","ἄγρος","ἀγρῶς","ἀγρόν","οὐκ","ᾡ","ὧ"])
+      assert.equal(db.resolve(spelling),undefined,spelling);
+    const lesson=await vault.create("01 Reading/重音课.md",`Ἀγρὸς ^lx-123
+<!-- lexis:form ["lx-123",1,"ἀγρός","主格"] -->
+<!-- lexis:lesson -->
+<!-- /lexis:lesson -->
+## 六、个人笔记与疑问`);
+    await plugin.refresh();
+    assert(lesson.raw.includes("| [[ἀγρός]] | Ἀγρὸς | 主格 |"));
+    const other=await vault.create("02 Lexicon/另一条.md","---\nlemma: Ἀγρὸς\n---");
+    db=await plugin.index();
+    assert.equal(db.resolve("ἀγρός"),undefined);
+    assert.equal(db.resolve("Ἀγρὸς","lx-123",1)?.label,"主格");
+    assert.equal(db.resolve("Ἀγρὸς","lx-123",2),undefined);
+    for(const f of [item,other,lesson])files.delete(f.path);
+    console.log("PASS: 大小写、词尾 sigma、锐重音、组合附标、保留原文、等价去重与局部消歧");
+  }
   const backups = [];
   plugin.manifest = { dir: "mock" };
   vault.adapter = {

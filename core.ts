@@ -1,5 +1,11 @@
 // 纯文本层：所有偏移均按原始 UTF-16 计数，与编辑器一致。只在比较键上归一化，绝不重写希腊语原文。
 export const norm = (s: string) => s.trim().normalize("NFC");
+// 只给词形索引使用，不能拿它改写 lemma、文件名或用户选中的原文。
+// 先拆开多调字符，把重音符 U+0300 统一为锐音符 U+0301；保留位置、气符、
+// 扬抑符、分音符及下标 iota。大小写转换后再统一词尾 sigma，避免全大写漏查。
+export const formKey = (s: string) =>
+  s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "σ")
+    .replace(/\u0300/g, "\u0301").normalize("NFC");
 export const greek = /\p{Script=Greek}/u;
 export const simple = /^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u;
 export const strip = (s: string) =>
@@ -80,8 +86,9 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
         continue;
       }
       if (!simple.test(f)) continue;
-      if (!forms.has(f)) forms.set(f, new Set());
-      forms.get(f)!.add(label);
+      const k = formKey(f);
+      if (!forms.has(k)) forms.set(k, new Set());
+      forms.get(k)!.add(label);
     }
   }
   // 只从有明确词形含义的表格中取值，不将说明、义项、例句或搭配误作已学词。
@@ -122,7 +129,7 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
       );
   }
   // 只认词头和手动填写的形态；原文显示形式不会自动进入已学词形库。
-  if (typeof meta.lemma === "string" && !forms.has(norm(meta.lemma)))
+  if (typeof meta.lemma === "string" && !forms.has(formKey(meta.lemma)))
     add(meta.lemma, "词头");
   return {
     name,
@@ -174,18 +181,19 @@ export class Index {
       }
   }
   get(s: string) {
-    return this.exact.get(norm(s)) || [];
+    return this.exact.get(formKey(s)) || [];
   }
   candidates(s: string) {
     // 近似只供人工搜索；不推断未录入的屈折形式，前缀规则可能漏掉异干动词。
-    const q = loose(s),
+    const query = formKey(s),
+      q = loose(query),
       hits = new Map<string, number>();
     for (const [f, items] of this.exact) {
       const a = loose(f);
       let n = 0;
       while (n < Math.min(q.length, a.length) && q[n] == a[n]) n++;
       const score =
-        norm(s) == f
+        query === f
           ? 100
           : a == q
             ? 90
@@ -208,7 +216,7 @@ export class Index {
             (o) =>
               o.id === id &&
               o.ordinal === ordinal &&
-              norm(o.form) === norm(form),
+              formKey(o.form) === formKey(form),
           )
           .map((o) => ({ entry, label: o.label })),
       );

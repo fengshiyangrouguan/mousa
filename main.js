@@ -25,6 +25,7 @@ module.exports = __toCommonJS(main_exports);
 
 // core.ts
 var norm = (s) => s.trim().normalize("NFC");
+var formKey = (s) => s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "\u03C3").replace(/\u0300/g, "\u0301").normalize("NFC");
 var greek = /\p{Script=Greek}/u;
 var simple = /^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u;
 var strip = (s) => s.replace(
@@ -75,8 +76,9 @@ function parseEntry(name, raw, meta2) {
         continue;
       }
       if (!simple.test(f)) continue;
-      if (!forms.has(f)) forms.set(f, /* @__PURE__ */ new Set());
-      forms.get(f).add(label);
+      const k = formKey(f);
+      if (!forms.has(k)) forms.set(k, /* @__PURE__ */ new Set());
+      forms.get(k).add(label);
     }
   }
   let section = "", head = [];
@@ -105,7 +107,7 @@ function parseEntry(name, raw, meta2) {
       (v, i) => add(v, [section, cells[0], head[i + 1]].filter(Boolean).join(" \xB7 "))
     );
   }
-  if (typeof meta2.lemma === "string" && !forms.has(norm(meta2.lemma)))
+  if (typeof meta2.lemma === "string" && !forms.has(formKey(meta2.lemma)))
     add(meta2.lemma, "\u8BCD\u5934");
   return {
     name,
@@ -149,15 +151,15 @@ var Index = class {
   // 词次按块预索引，避免每次移动或滚动编辑器都为每个词遍历整本词典。
   byBlock = /* @__PURE__ */ new Map();
   get(s) {
-    return this.exact.get(norm(s)) || [];
+    return this.exact.get(formKey(s)) || [];
   }
   candidates(s) {
-    const q2 = loose(s), hits = /* @__PURE__ */ new Map();
+    const query = formKey(s), q2 = loose(query), hits = /* @__PURE__ */ new Map();
     for (const [f, items] of this.exact) {
       const a = loose(f);
       let n = 0;
       while (n < Math.min(q2.length, a.length) && q2[n] == a[n]) n++;
-      const score = norm(s) == f ? 100 : a == q2 ? 90 : n >= 3 && Math.max(q2.length, a.length) - n <= 4 ? n : 0;
+      const score = query === f ? 100 : a == q2 ? 90 : n >= 3 && Math.max(q2.length, a.length) - n <= 4 ? n : 0;
       if (score)
         for (const { entry } of items)
           hits.set(entry.name, Math.max(score, hits.get(entry.name) || 0));
@@ -170,7 +172,7 @@ var Index = class {
     if (id) {
       const picks = (this.byBlock.get(id) || []).flatMap(
         (entry) => entry.occurrences.filter(
-          (o) => o.id === id && o.ordinal === ordinal && norm(o.form) === norm(form)
+          (o) => o.id === id && o.ordinal === ordinal && formKey(o.form) === formKey(form)
         ).map((o) => ({ entry, label: o.label }))
       );
       if (picks.length > 1) return;
@@ -331,13 +333,13 @@ function summarize(name, raw, db) {
       const row = rows2.find((r) => r.id === id);
       if (!row) continue;
       const w = tokens(row.line)[i - 1];
-      if (!w || w.form !== form) continue;
+      if (!w || typeof form !== "string" || formKey(w.form) !== formKey(form)) continue;
       const k = target(w.target) || db.index.resolve(w.form, id, i)?.entry.name;
       if (!k) continue;
-      const sig = JSON.stringify([k, form, label]);
+      const sig = JSON.stringify([k, formKey(form), label]);
       if (!seen.has(sig)) {
         seen.add(sig);
-        forms.push([`[[${k}]]`, form, label, `[[#^${id}|\u539F\u53E5]]`]);
+        forms.push([`[[${k}]]`, w.form, label, `[[#^${id}|\u539F\u53E5]]`]);
       }
     } catch {
     }
@@ -1020,19 +1022,20 @@ function record(raw, form, slot) {
   if (slot === pendingForm) {
     const header = "## \u8865\u5145\u8BCD\u5F62\n\n| \u8BCD\u5F62 | \u5206\u6790 |\n|---|---|";
     const line = `| ${form} | \u5DF2\u786E\u8BA4 |`;
-    if (raw.includes(line)) return raw;
+    if (parseEntry("", raw, meta(raw))?.forms.has(formKey(form))) return raw;
     if (raw.includes(header)) return raw.replace(header, header + "\n" + line);
     return append(raw, header + "\n" + line);
   }
   const [i, j] = slot.split(":").map(Number), lines = raw.split("\n"), cells = lines[i].split("|");
-  if (cells[j].trim() && norm(cells[j]) != norm(form))
+  if (cells[j].trim() && formKey(cells[j]) === formKey(form)) return raw;
+  if (cells[j].trim())
     throw Error("\u8BE5\u683C\u5DF2\u6709\u5176\u4ED6\u5185\u5BB9\uFF0C\u8BF7\u624B\u52A8\u6838\u5BF9\u3002");
   cells[j] = " " + form + " ";
   lines[i] = cells.join("|");
   let supplement = false;
   return lines.filter((line) => {
     if (line.startsWith("#")) supplement = line.trim() === "## \u8865\u5145\u8BCD\u5F62";
-    return !supplement || norm(line) !== `| ${norm(form)} | \u5DF2\u786E\u8BA4 |`;
+    return !supplement || formKey(line) !== `| ${formKey(form)} | \u5DF2\u786E\u8BA4 |`;
   }).join("\n");
 }
 var pendingForm = "\u6536\u5F55\uFF0C\u4F46\u6682\u4E0D\u5206\u6790";
@@ -1221,7 +1224,7 @@ var Mousa = class extends import_obsidian2.Plugin {
       if (zh || !en) line(zh || "\uFF08\u5C1A\u672A\u586B\u5199\u91CA\u4E49\uFF09", "mousa-hover-gloss");
       if (en) line(en, "mousa-hover-meta");
       const labels = analyses(
-        parseEntry(file.basename, raw, data)?.forms.get(norm(form || "")) || []
+        parseEntry(file.basename, raw, data)?.forms.get(formKey(form || "")) || []
       );
       const chosen = selection ? hit?.label : target2.dataset.mousaAnalysis;
       const shown = chosen && labels.includes(chosen) ? [chosen] : labels;
@@ -1987,7 +1990,7 @@ var Mousa = class extends import_obsidian2.Plugin {
       if (seq !== id) return;
       original = data;
       const entry = old ? parseEntry(existing.value, data, meta(data)) : null;
-      const labels = analyses(entry?.forms.get(norm(w.form)) || []);
+      const labels = analyses(entry?.forms.get(formKey(w.form)) || []);
       mode = !old ? "new" : labels.length > 1 ? "choose" : labels.length && !edit ? "known" : "add";
       info.textContent = old ? [entry?.pos, meta(data).\u6027, mode === "known" ? labels[0] : ""].filter(Boolean).join(" \xB7 ") : exact.length > 1 ? "\u8BE5\u5199\u6CD5\u5BF9\u5E94\u591A\u4E2A\u8BCD\u6761\uFF0C\u8BF7\u5148\u9009\u62E9\u5BF9\u5E94\u7684\u8BCD\u6761\u3002" : "";
       info.hidden = !info.textContent;

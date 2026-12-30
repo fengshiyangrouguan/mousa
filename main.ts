@@ -69,6 +69,7 @@ import {
   excerpt,
   simple,
   norm,
+  formKey,
   strip,
   Entry,
 } from "./core";
@@ -186,14 +187,16 @@ function record(raw: string, form: string, slot: string) {
   if (slot === pendingForm) {
     const header = "## 补充词形\n\n| 词形 | 分析 |\n|---|---|";
     const line = `| ${form} | 已确认 |`;
-    if (raw.includes(line)) return raw;
+    // 只在已经学过的同一词条中去重；不同词条仍保留各自的候选。
+    if (parseEntry("", raw, meta(raw))?.forms.has(formKey(form))) return raw;
     if (raw.includes(header)) return raw.replace(header, header + "\n" + line);
     return append(raw, header + "\n" + line);
   }
   const [i, j] = slot.split(":").map(Number),
     lines = raw.split("\n"),
     cells = lines[i].split("|");
-  if (cells[j].trim() && norm(cells[j]) != norm(form))
+  if (cells[j].trim() && formKey(cells[j]) === formKey(form)) return raw;
+  if (cells[j].trim())
     throw Error("该格已有其他内容，请手动核对。");
   cells[j] = " " + form + " ";
   lines[i] = cells.join("|");
@@ -202,7 +205,7 @@ function record(raw: string, form: string, slot: string) {
   return lines
     .filter((line) => {
       if (line.startsWith("#")) supplement = line.trim() === "## 补充词形";
-      return !supplement || norm(line) !== `| ${norm(form)} | 已确认 |`;
+      return !supplement || formKey(line) !== `| ${formKey(form)} | 已确认 |`;
     })
     .join("\n");
 }
@@ -450,7 +453,7 @@ export default class Mousa extends Plugin {
       if (zh || !en) line(zh || "（尚未填写释义）", "mousa-hover-gloss");
       if (en) line(en, "mousa-hover-meta");
       const labels = analyses(
-        parseEntry(file.basename, raw, data)?.forms.get(norm(form || "")) || [],
+        parseEntry(file.basename, raw, data)?.forms.get(formKey(form || "")) || [],
       );
       const chosen = selection ? hit?.label : target.dataset.mousaAnalysis;
       const shown = chosen && labels.includes(chosen) ? [chosen] : labels;
@@ -1394,7 +1397,7 @@ export default class Mousa extends Plugin {
       if (seq !== id) return;
       original = data;
       const entry = old ? parseEntry(existing.value, data, meta(data)) : null;
-      const labels = analyses(entry?.forms.get(norm(w.form)) || []);
+      const labels = analyses(entry?.forms.get(formKey(w.form)) || []);
       mode = !old
         ? "new"
         : labels.length > 1
