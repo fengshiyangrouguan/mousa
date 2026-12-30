@@ -246,7 +246,12 @@ function vocabulary(
           order: declared.order,
           senses: new Set(),
           analyses: new Set(),
-          fallback: [...labels.keys()],
+          // 旧笔记可能只有词条声明而没有学习事件；显示收录状态，不因刷新而写回历史。
+          fallback: labels.size
+            ? [...labels.keys()]
+            : entry.forms.has(formKey(w.form))
+              ? [collectOnly]
+              : [],
           origins: new Set(labels.values()),
         });
       }

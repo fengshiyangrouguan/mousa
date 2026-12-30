@@ -52,6 +52,7 @@ import {
 import {
   key,
   lessonForms,
+  lessonFormKey,
   target as sourceTarget,
   meaning,
   Relations,
@@ -1441,7 +1442,7 @@ export default class Mousa extends Plugin {
     return this.wordAt(this.context(v), edit);
   }
   private async wordAt(
-    { row, f, a, z, check, unit, addEvent }: TaskContext,
+    { row, f, a, z, check, unit, addEvent, raw }: TaskContext,
     edit = false,
   ) {
     if (!row) throw Error("请在句内选词");
@@ -1792,9 +1793,23 @@ export default class Mousa extends Plugin {
         data = supplement(data, value, description.value);
         if (!recognized) data = sourceLine(data, "form", value, source);
       }
+      // 从 οὐκ 建立 οὐ 时，词典形已可检索，但还没有自己的学习事件。
+      // 只在首见课主动保存、且确实命中独立词头时补记一次。不能把后续课文、
+      // 已有格位、后附重音或可选词尾的展开结果当成另一条「仅收录」。
+      const firstLemma =
+        old &&
+        !different &&
+        !cells.length &&
+        hits.some(
+          (h) =>
+            h.entry.name === name &&
+            h.label === "词头" &&
+            sourceTarget(h.entry.firstUnit) === key(f.basename),
+        ) &&
+        !lessonForms(raw, idx).has(lessonFormKey(name, w.form));
       const changedForm = cells.length
         ? data !== original
-        : !old || !recognized;
+        : !old || !recognized || firstLemma;
       const updatedEdges = changedEdges(name);
       const store = new GraphStore(this.app);
       if (updatedEdges !== edgeRaw) await store.check(edgeRaw);

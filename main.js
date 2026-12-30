@@ -940,7 +940,8 @@ function vocabulary(name, raw, db, rows2) {
           order: declared.order,
           senses: /* @__PURE__ */ new Set(),
           analyses: /* @__PURE__ */ new Set(),
-          fallback: [...labels.keys()],
+          // 旧笔记可能只有词条声明而没有学习事件；显示收录状态，不因刷新而写回历史。
+          fallback: labels.size ? [...labels.keys()] : entry.forms.has(formKey(w.form)) ? [collectOnly] : [],
           origins: new Set(labels.values())
         });
       }
@@ -3565,7 +3566,7 @@ ${detail}`);
   async word(v, edit = false) {
     return this.wordAt(this.context(v), edit);
   }
-  async wordAt({ row, f, a, z, check, unit, addEvent }, edit = false) {
+  async wordAt({ row, f, a, z, check, unit, addEvent, raw }, edit = false) {
     if (!row) throw Error("\u8BF7\u5728\u53E5\u5185\u9009\u8BCD");
     const words = tokens(row.line);
     const ws = words.filter(
@@ -3812,7 +3813,10 @@ ${detail}`);
         data = supplement(data, value, description.value);
         if (!recognized) data = sourceLine(data, "form", value, source);
       }
-      const changedForm = cells.length ? data !== original : !old || !recognized;
+      const firstLemma = old && !different && !cells.length && hits.some(
+        (h) => h.entry.name === name && h.label === "\u8BCD\u5934" && target(h.entry.firstUnit) === key(f.basename)
+      ) && !lessonForms(raw, idx).has(lessonFormKey(name, w.form));
+      const changedForm = cells.length ? data !== original : !old || !recognized || firstLemma;
       const updatedEdges = changedEdges(name);
       const store = new GraphStore(this.app);
       if (updatedEdges !== edgeRaw) await store.check(edgeRaw);

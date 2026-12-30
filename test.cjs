@@ -845,6 +845,45 @@ lemma: εἰμί
       "PASS: 汇总合并、保留多解、编辑模式修改与精确删除、过期快照保护",
     );
   }
+  // 先学补充写法，后手动关联词典形。刷新只渲染，不能替用户制造学习事件。
+  {
+    const first = await paste("异形首见", "οὐκ οὐ οὐ.");
+    const entry = await vault.create(
+      "02 Lexicon/οὐ.md",
+      `---
+lemma: οὐ
+词性: 副词
+首见单元: "[[${first.basename}]]"
+---
+## 补充词形
+| 词形 | 使用说明 |
+|---|---|
+| οὐκ | |`,
+    );
+    const id = first.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
+    first.raw = first.raw.replace(
+      "<!-- lexis:lesson -->",
+      `<!-- lexis:form ["${id}",1,"οὐκ","仅收录"] -->\n<!-- lexis:lesson -->`,
+    );
+    await plugin.refresh();
+    assert(first.raw.includes("| [[οὐ]] | οὐ | — | 仅收录 |"));
+    assert.equal(first.raw.match(/lexis:form/g).length, 1);
+    for (const offset of [4, 7]) {
+      await plugin.word(
+        view(first, first.raw.indexOf("οὐκ οὐ") + offset),
+        true,
+      );
+      await ok();
+    }
+    assert(first.raw.includes(`lexis:form ["${id}",2,"οὐ","仅收录"]`));
+    assert.equal(first.raw.match(/lexis:form/g).length, 2);
+    const later = await paste("异形复现", "οὐ.");
+    await plugin.word(view(later, later.raw.indexOf("οὐ")), true);
+    await ok();
+    assert(!later.raw.includes("lexis:form"));
+    for (const f of [entry, first, later]) files.delete(f.path);
+    console.log("PASS: 补充词形先见、词典形主动补记、重复及跨课去重");
+  }
   // 搜索只影响候选列表，不允许宽松检索绕过严格的词形识别。
   {
     const lesson = await paste("检索测试", "οὐκ. ἀλλὰ.");
