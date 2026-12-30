@@ -1,3 +1,4 @@
+import { encodeOrigin, parseOrigin } from "./origins";
 import { sentences } from "./core";
 import { key, start } from "./lesson";
 
@@ -27,20 +28,20 @@ export class SourceIndex {
     if (!head) return raw;
     // 不同义项、异形可能来自不同课文。每一行单独按稳定句块查找，不能统一套用词条首见单元。
     if (!example)
-      raw = raw.replace(
-        /^(- (?:义项 \[\[#\^sense-\d+\|\d+\]\]|补充词形 [^\r\n·]+) · \[\[)([^#\]\r\n]+)#\^(lx-[\w-]+)(\]\] · 第 \d+ 词)[ \t]*$/gm,
-        (line, prefix, prev, id, suffix) => {
-          const path = this.blocks.get(id);
-          if (!path || /[#|\[\]"']/.test(path)) return line;
-          const name = key(path).toLowerCase();
-          if (this.readings.get(name) !== 1) return line;
-          const dest =
-            prev.includes("/") || this.counts.get(name) !== 1
-              ? path.slice(0, -3)
-              : path.split("/").pop()!.slice(0, -3);
-          return prefix + dest + "#^" + id + suffix;
-        },
-      );
+      raw = raw.replace(/^<!-- mousa:first (.+) -->$/gm, (line, text) => {
+        const data = parseOrigin(text);
+        if (!data) return line;
+        const [kind, ref, prev, id, ordinal] = data;
+        const path = this.blocks.get(id);
+        if (!path || /[#|\[\]"']/.test(path)) return line;
+        const name = key(path).toLowerCase();
+        if (this.readings.get(name) !== 1) return line;
+        const dest =
+          prev.includes("/") || this.counts.get(name) !== 1
+            ? path.slice(0, -3)
+            : path.split("/").pop()!.slice(0, -3);
+        return encodeOrigin([kind, ref, dest, id, ordinal]);
+      });
     const area = example
       ? raw.match(/^## 原文位置[ \t]*\r?\n[\s\S]*?(?=^## |(?![\s\S]))/m)?.[0]
       : head.match(/^首见例句:[^\r\n]*/m)?.[0];

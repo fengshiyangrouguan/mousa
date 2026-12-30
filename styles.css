@@ -239,6 +239,10 @@ body.css-settings-manager:not(.mousa-show-dual) .mousa-dual-cell {
   .lexis-box.mousa-word-card, .mousa-word-card .mousa-fields {grid-template-columns:minmax(0,1fr);}
 }
 
+.mousa-word-card .mousa-parents {display:flex;gap:8px 20px;flex-wrap:wrap;border:1px solid var(--background-modifier-border);border-radius:8px;padding:10px 14px;}
+.mousa-word-card .mousa-parents label { display:flex; align-items:center; gap:6px; cursor:pointer; }
+.mousa-word-card .mousa-parents legend { color:var(--text-muted); font-size:var(--font-ui-small); }
+
 /* 以下由 build-styles.cjs 自动生成，请修改 markers.json 或生成脚本。 */
 /* @settings
 name: Moûsa · 词性荧光笔

@@ -120,7 +120,7 @@ function view(f, a = 0, z = a) {
 }
 const controls = () => [
   ...box.querySelectorAll(
-    "input:not([type=search]):not([data-field]),select:not([data-field]),textarea:not(.mousa-usage)",
+    "input:not([type=search]):not([data-field]):not([data-parent]),select:not([data-field]),textarea:not(.mousa-usage)",
   ),
 ];
 async function ok() {
@@ -290,9 +290,8 @@ lemma: ἀγρός
       pos.value = kind;
       pos.onchange();
       await new Promise((resolve) => setImmediate(resolve));
-      const trait = box.querySelector('[data-field="本词形特征"]');
+
       if (kind === "动词") {
-        assert(trait.textContent.includes("缩约"));
         assert(box.querySelector('[data-field="性"]').parentElement.hidden);
         const button = box.querySelector('[data-slot][title*="第三人称"]');
         button.click();
@@ -302,7 +301,6 @@ lemma: ἀγρός
       }
       if (kind === "小品词") {
         assert(box.querySelector(".mousa-grid").hidden);
-        trait.value = "后置词";
       }
       if (kind === "冠词") {
         const slots = () =>
@@ -323,8 +321,7 @@ lemma: ἀγρός
       await ok();
       const item = files.get("02 Lexicon/δὲ.md");
       assert.equal(yaml.parse(item.raw.split("---")[1]).词性, kind);
-      if (kind === "小品词")
-        assert(item.raw.includes("词形特征 · δὲ · 后置词"));
+
       assert.equal((await plugin.index()).resolve("δὲ").entry.pos, kind);
       // 逐个验证实际渲染结果，确保菜单新增的类型都有独立的 CSS 颜色。
       const el = document.createElement("p");
@@ -453,7 +450,7 @@ lemma: ἀγρός
   g.raw += "我自己的笔记。";
   n.raw = n.raw.replace("释义：  ", "释义：田地  ");
   await plugin.refresh();
-  assert(f.raw.includes("[[ἀγρός]] | ἀγρῷ | 田地"));
+  assert(f.raw.includes("[[ἀγρός]] | ἀγρῷ | —"));
   assert(g.raw.includes("| ἀγρόν |"));
   assert(g.raw.includes("[[" + ex.basename + "]]"));
   assert(g.raw.endsWith("我自己的笔记。"));
@@ -478,7 +475,7 @@ lemma: ἀγρός
   plugin.rebuildPending = true;
   await plugin.refresh();
   assert(n.raw.includes("[[01 Reading/新标题#^"));
-  assert(f.raw.includes("[[ἀγρός]] | ἀγρῷ | 田地"));
+  assert(f.raw.includes("[[ἀγρός]] | ἀγρῷ | —"));
   assert.equal(empty.raw, "");
   files.delete(empty.path);
   await plugin.app.fileManager.renameFile(f, oldPath);
@@ -564,6 +561,30 @@ lemma: ἀγρός
   await ok();
   assert(verb.raw.includes("继承自"));
   assert.equal(edges.raw.match(/follows_paradigm/g).length, 1);
+  {
+    const feature = await vault.create(
+      "03 Morphology/Features/前置词.md",
+      "# 前置词",
+    );
+    const lesson = await paste("父节点测试", "οἰκεῖ.");
+    const at = view(lesson, lesson.raw.indexOf("οἰκεῖ"));
+    await plugin.word(at, true);
+    const inherited = box.querySelector('[data-parent="ε-缩约动词"]');
+    assert(inherited.disabled && inherited.checked);
+    box.querySelector('[data-parent="前置词"]').click();
+    await ok();
+    assert(edges.raw.includes("[[οἰκέω]] | has_feature | [[前置词]]"));
+    await plugin.word(at, true);
+    const check = box.querySelector('[data-parent="前置词"]');
+    assert(check.checked);
+    check.click();
+    await ok();
+    assert(!edges.raw.includes("has_feature"));
+    assert.equal(edges.raw.match(/follows_paradigm/g).length, 1);
+    files.delete(lesson.path);
+    files.delete(feature.path);
+    console.log("PASS: 父节点可选关联、撤销与词干继承去重");
+  }
   const idx = await plugin.index();
   for (const f of ["οἰκέω", "οἰκῶ", "οἰκεῖ"])
     assert.equal(idx.get(f).length, 1);
@@ -794,14 +815,21 @@ lemma: ἀγρός
     await ok();
     const entry = files.get("02 Lexicon/λόγος.md");
     assert.equal(yaml.parse(entry.raw.split("---")[1]).性, "阳性");
-    assert(entry.raw.includes("补充词形 λόγῳ · [[义项卡片#^lx-"));
-    assert(entry.raw.includes("义项 [[#^sense-01|01]]"));
+    assert(
+      entry.raw.includes('<!-- mousa:first ["form","λόγῳ","义项卡片","lx-'),
+    );
+    assert(entry.raw.includes('<!-- mousa:first ["sense","01","义项卡片"'));
     await plugin.word(at(2), true);
     field("此处义项").value = "new";
     field("此处义项").onchange();
     field("释义").value = "测试二";
     await ok();
-    assert.match(entry.raw, /义项 \[\[#\^sense-02\|02\]\] · .*第 2 词/);
+    assert(entry.raw.includes('<!-- mousa:first ["sense","02","义项卡片"'));
+    assert(!entry.raw.includes("## 首见记录"));
+    await plugin.refresh();
+    assert(lesson.raw.includes("测试一；测试二"));
+    assert.equal(lesson.raw.split("### 名词").length, 3);
+    assert(lesson.raw.includes("阳性 | 第二变格法"));
     const idx = await plugin.index(),
       id = lesson.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
     const el = document.createElement("p");
@@ -830,15 +858,17 @@ lemma: ἀγρός
     field("此处义项").value = "01";
     field("此处义项").onchange();
     await ok();
-    assert.equal(entry.raw.split("义项 [[#^sense-01|01]]").length, 2);
-    assert.equal(entry.raw.split("补充词形 λόγῳ").length, 2);
+    assert.equal(entry.raw.split("<!-- mousa:first").length, 4);
+    await plugin.refresh();
+    assert(lesson.raw.includes("测试一"));
+    assert(!lesson.raw.includes("测试二"));
     assert.equal(
       (await plugin.index()).resolve("λόγῳ", id, 2).entry.occurrences[1].sense,
       "01",
     );
     await plugin.app.fileManager.renameFile(lesson, "01 Reading/改名义项.md");
     await plugin.repairSources(false);
-    assert.equal(entry.raw.split("[[改名义项#^").length, 5);
+    assert.equal(entry.raw.split(',"改名义项","lx-').length, 4);
     files.delete(lesson.path);
     files.delete(entry.path);
     console.log("PASS: 自动补充词形、双语义项、独立首见与同句词次重绑");

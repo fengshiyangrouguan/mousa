@@ -23,9 +23,98 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
+// markers.json
+var markers_default = {
+  \u540D\u8BCD: {
+    id: "noun",
+    color: "#4bb1fb",
+    sample: "\u1F00\u03B3\u03C1\u03CC\u03C2"
+  },
+  \u52A8\u8BCD: {
+    id: "verb",
+    color: "#fca641",
+    sample: "\u03BF\u1F30\u03BA\u03B5\u1FD6"
+  },
+  \u5F62\u5BB9\u8BCD: {
+    id: "adj",
+    color: "#3fc58c",
+    sample: "\u03BA\u03B1\u03BB\u03CC\u03C2"
+  },
+  \u526F\u8BCD: {
+    id: "adv",
+    color: "#c87df5",
+    sample: "\u1F00\u03B5\u03AF"
+  },
+  \u51A0\u8BCD: {
+    id: "article",
+    color: "#eb58c4",
+    sample: "\u1F41"
+  },
+  \u4EE3\u8BCD: {
+    id: "pron",
+    color: "#38c4c6",
+    sample: "\u1F10\u03B3\u03CE"
+  },
+  \u4ECB\u8BCD: {
+    id: "prep",
+    color: "#f06997",
+    sample: "\u1F10\u03BD"
+  },
+  \u8FDE\u8BCD: {
+    id: "conj",
+    color: "#94c236",
+    sample: "\u03BA\u03B1\u03AF"
+  },
+  \u5C0F\u54C1\u8BCD: {
+    id: "particle",
+    color: "#7e85f7",
+    sample: "\u03B4\u03AD"
+  },
+  \u6570\u8BCD: {
+    id: "number",
+    color: "#c19955",
+    sample: "\u03B4\u03CD\u03BF"
+  },
+  \u611F\u53F9\u8BCD: {
+    id: "interj",
+    color: "#f66757",
+    sample: "\u1F66"
+  },
+  \u672A\u5206\u7C7B: {
+    id: "other",
+    color: "#9ca9b7",
+    sample: "\u03BB\u03CC\u03B3\u03BF\u03C2"
+  }
+};
+
 // morphology/normalization.ts
 var norm = (s) => s.trim().normalize("NFC");
 var formKey = (s) => s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "\u03C3").replace(/\u0300/g, "\u0301").normalize("NFC");
+
+// origins.ts
+function encodeOrigin(data) {
+  return `<!-- mousa:first ${JSON.stringify(data).replace(/-->/g, "--\\u003e")} -->`;
+}
+function parseOrigin(text) {
+  try {
+    const v = JSON.parse(text);
+    if (Array.isArray(v) && v.length === 5 && ["form", "sense"].includes(v[0]) && v.slice(1, 4).every((x) => typeof x === "string") && Number.isInteger(v[4]) && v[4] > 0)
+      return v;
+  } catch {
+  }
+}
+function sourceLine(raw, kind, key2, source) {
+  const pos = /^\[\[([^#\]]+)#\^(lx-[\w-]+)\]\] · 第 (\d+) 词$/.exec(source);
+  if (!pos) throw Error("\u65E0\u6CD5\u786E\u5B9A\u539F\u53E5\uFF0C\u672A\u5199\u5165\u9996\u89C1\u8BB0\u5F55");
+  for (const m of raw.matchAll(/^<!-- mousa:first (.+) -->$/gm)) {
+    const prev = parseOrigin(m[1]);
+    if (prev?.[0] === kind && (kind === "form" ? formKey(prev[1]) === formKey(key2) : prev[1] === key2))
+      return raw;
+  }
+  const nl = raw.includes("\r\n") ? "\r\n" : "\n";
+  const at = raw.search(/^<!-- (?:lex-index:start|lexis:paradigm)/m), p = at < 0 ? raw.length : at;
+  return raw.slice(0, p).trimEnd() + nl + nl + encodeOrigin([kind, key2, pos[1], pos[2], Number(pos[3])]) + nl + raw.slice(p);
+}
 
 // form-table.ts
 var collectOnly = "\u4EC5\u6536\u5F55";
@@ -69,18 +158,6 @@ function senses(raw) {
     length: m[0].length
   }));
 }
-function sourceLine(raw, key2, source) {
-  if (raw.split(/\r?\n/).some((line2) => line2.startsWith(`- ${key2} \xB7 [[`)))
-    return raw;
-  const nl = raw.includes("\r\n") ? "\r\n" : "\n";
-  const line = `- ${key2} \xB7 ${source}`;
-  const section = /^## 首见记录[ \t]*\r?\n/m.exec(raw);
-  if (section) {
-    const at = section.index + section[0].length;
-    return raw.slice(0, at) + line + nl + raw.slice(at);
-  }
-  return insertSection(raw, `## \u9996\u89C1\u8BB0\u5F55${nl}${line}`);
-}
 function insertSection(raw, block) {
   const at = raw.search(/^<!-- (?:lex-index:start|mousa:word|lexis:paradigm)/m);
   const p = at < 0 ? raw.length : at;
@@ -116,23 +193,8 @@ function saveSense(raw, selected, zh, en, source) {
   } else if (/^## 释义[ \t]*$/m.test(raw))
     raw = raw.replace(/^## 释义[ \t]*$/m, (h) => h + nl + nl + block);
   else raw = insertSection(raw, "## \u91CA\u4E49" + nl + nl + block);
-  if (!old || !old.zh && !old.en)
-    raw = sourceLine(raw, `\u4E49\u9879 [[#^sense-${id}|${id}]]`, source);
+  if (!old || !old.zh && !old.en) raw = sourceLine(raw, "sense", id, source);
   return { raw, id };
-}
-function featureRow(raw, form) {
-  return [...raw.matchAll(/^- 词形特征 · ([^·\r\n]+) · ([^\r\n]+)$/gm)].find(
-    (m) => formKey(m[1]) === formKey(form)
-  );
-}
-function feature(raw, form) {
-  return featureRow(raw, form)?.[2] || "";
-}
-function setFeature(raw, form, text) {
-  const old = featureRow(raw, form), line = text ? `- \u8BCD\u5F62\u7279\u5F81 \xB7 ${form} \xB7 ${text}` : "";
-  if (old)
-    return raw.slice(0, old.index) + line + raw.slice(old.index + old[0].length);
-  return line ? insertSection(raw, line) : raw;
 }
 function gridDraft(raw, kind) {
   if (!["\u540D\u8BCD", "\u5F62\u5BB9\u8BCD", "\u4EE3\u8BCD", "\u51A0\u8BCD", "\u6570\u8BCD"].includes(kind) || /^\|\s*格\s*\|/m.test(raw))
@@ -241,7 +303,7 @@ function cardFields(root, form) {
     el.value = value;
     el.dataset.initial = value;
   }
-  const gender = select("\u6027"), decl = select("\u53D8\u683C\u6CD5"), trait = select("\u672C\u8BCD\u5F62\u7279\u5F81"), sense = select("\u6B64\u5904\u4E49\u9879"), zh = input("\u91CA\u4E49"), en = input("\u82F1\u6587\u91CA\u4E49");
+  const gender = select("\u6027"), decl = select("\u53D8\u683C\u6CD5"), sense = select("\u6B64\u5904\u4E49\u9879"), zh = input("\u91CA\u4E49"), en = input("\u82F1\u6587\u91CA\u4E49");
   const tip = panel.createEl("small");
   const draft = /* @__PURE__ */ new Map();
   let key2 = "", prior = "", list = [], locked = false;
@@ -274,13 +336,6 @@ function cardFields(root, form) {
       ["", "\u7B2C\u4E00\u53D8\u683C\u6CD5", "\u7B2C\u4E8C\u53D8\u683C\u6CD5", "\u7B2C\u4E09\u53D8\u683C\u6CD5", "\u4E0D\u53D8\u683C"],
       String(meta2.\u53D8\u683C\u6CD5 || "")
     );
-    const options = [""];
-    if (["\u52A8\u8BCD", "\u540D\u8BCD", "\u5F62\u5BB9\u8BCD"].includes(kind))
-      options.push("\u7F29\u7EA6", "\u975E\u7F29\u7EA6");
-    if (["\u5C0F\u54C1\u8BCD", "\u8FDE\u8BCD", "\u526F\u8BCD", "\u4ECB\u8BCD", "\u672A\u5206\u7C7B"].includes(kind))
-      options.push("\u540E\u7F6E\u8BCD");
-    options.push("\u524D\u9644\u8BCD", "\u540E\u9644\u8BCD");
-    fill(trait, options, feature(raw, form));
     list = senses(raw);
     sense.empty();
     const option = (text, value) => {
@@ -307,101 +362,12 @@ function cardFields(root, form) {
       if (!el.parentElement.hidden && el.dataset.initial !== el.value)
         raw = field2(raw, k, el.value);
     }
-    if (trait.value !== feature(raw, form))
-      raw = setFeature(raw, form, trait.value);
     if (locked && !list.some((s) => s.id === sense.value))
       return { raw, id: "" };
     const result = saveSense(raw, sense.value, zh.value, en.value, source);
     return { raw: result.raw, id: locked ? "" : result.id };
   }
   return { panel, load, apply };
-}
-
-// supplements.ts
-var title = "## \u8865\u5145\u8BCD\u5F62";
-var header = "| \u8BCD\u5F62 | \u4F7F\u7528\u8BF4\u660E |";
-function table(raw) {
-  const lines = raw.split(/\r?\n/);
-  const start2 = lines.findIndex((s) => s.trim() === title);
-  let head = start2 + 1;
-  while (head < lines.length && !lines[head].trim()) head++;
-  if (start2 < 0 || !/^\|\s*词形\s*\|\s*使用说明\s*\|\s*$/.test(lines[head] || "") || !/^\|[\s:|-]+\|$/.test(lines[head + 1] || ""))
-    return;
-  let end2 = head + 2;
-  while (lines[end2]?.startsWith("|")) end2++;
-  const rows2 = lines.slice(head + 2, end2).map((line, i) => {
-    const match = line.match(/^\|([^|]+)\|(.+)\|\s*$/);
-    return {
-      at: head + 2 + i,
-      key: formKey(match?.[1] || ""),
-      note: (match?.[2] || "").trim().replace(/\\\|/g, "|")
-    };
-  });
-  return { lines, start: start2, end: end2, rows: rows2 };
-}
-function usage(raw, form) {
-  return table(raw)?.rows.find((r) => r.key === formKey(form))?.note;
-}
-function supplement(raw, form, note) {
-  const t = table(raw), nl = raw.includes("\r\n") ? "\r\n" : "\n";
-  const matches = t?.rows.filter((r) => r.key === formKey(form)) || [];
-  if (matches.length > 1) throw Error("\u8865\u5145\u8BCD\u5F62\u4E2D\u6709\u91CD\u590D\u884C\uFF0C\u8BF7\u5148\u5728\u8BCD\u6761\u4E2D\u6838\u5BF9");
-  const row = matches[0];
-  if (note === null && (!row || row.note)) return raw;
-  const text = (note || "").trim().replace(/[\r\n]+/g, " ");
-  if (row && note !== null && text === row.note) return raw;
-  const line = `| ${form} | ${text.replace(/\|/g, "\\|")} |`;
-  if (!t) {
-    if (/^## 补充词形\s*$/m.test(raw))
-      throw Error("\u8BF7\u5148\u68C0\u67E5\u8865\u5145\u8BCD\u5F62\u8868\uFF0C\u8868\u5934\u5E94\u4E3A\u300C\u8BCD\u5F62\u3001\u4F7F\u7528\u8BF4\u660E\u300D");
-    const at = raw.search(/^<!-- (?:mousa:word|lex-index:start)/m);
-    const before = at < 0 ? raw : raw.slice(0, at), after = at < 0 ? "" : raw.slice(at);
-    return [
-      before.trimEnd(),
-      "",
-      title,
-      "",
-      header,
-      "|---|---|",
-      line,
-      "",
-      after
-    ].join(nl);
-  }
-  if (!row) t.lines.splice(t.end, 0, line);
-  else if (note !== null) t.lines[row.at] = line;
-  else if (t.rows.length > 1) t.lines.splice(row.at, 1);
-  else t.lines.splice(t.start, t.end - t.start);
-  return t.lines.join(nl);
-}
-var latin = {
-  \u03B1: "a",
-  \u03B2: "b",
-  \u03B3: "g",
-  \u03B4: "d",
-  \u03B5: "e",
-  \u03B6: "z",
-  \u03B7: "e",
-  \u03B8: "th",
-  \u03B9: "i",
-  \u03BA: "k",
-  \u03BB: "l",
-  \u03BC: "m",
-  \u03BD: "n",
-  \u03BE: "x",
-  \u03BF: "o",
-  \u03C0: "p",
-  \u03C1: "r",
-  \u03C3: "s",
-  \u03C4: "t",
-  \u03C5: "u",
-  \u03C6: "ph",
-  \u03C7: "kh",
-  \u03C8: "ps",
-  \u03C9: "o"
-};
-function searchKey(value) {
-  return formKey(value).normalize("NFD").replace(/\p{M}/gu, "").replace(/[α-ω]/g, (c) => latin[c] || c);
 }
 
 // word-records.ts
@@ -732,70 +698,6 @@ function excerpt(raw, start2, end2) {
   return picked;
 }
 
-// markers.json
-var markers_default = {
-  \u540D\u8BCD: {
-    id: "noun",
-    color: "#4bb1fb",
-    sample: "\u1F00\u03B3\u03C1\u03CC\u03C2"
-  },
-  \u52A8\u8BCD: {
-    id: "verb",
-    color: "#fca641",
-    sample: "\u03BF\u1F30\u03BA\u03B5\u1FD6"
-  },
-  \u5F62\u5BB9\u8BCD: {
-    id: "adj",
-    color: "#3fc58c",
-    sample: "\u03BA\u03B1\u03BB\u03CC\u03C2"
-  },
-  \u526F\u8BCD: {
-    id: "adv",
-    color: "#c87df5",
-    sample: "\u1F00\u03B5\u03AF"
-  },
-  \u51A0\u8BCD: {
-    id: "article",
-    color: "#eb58c4",
-    sample: "\u1F41"
-  },
-  \u4EE3\u8BCD: {
-    id: "pron",
-    color: "#38c4c6",
-    sample: "\u1F10\u03B3\u03CE"
-  },
-  \u4ECB\u8BCD: {
-    id: "prep",
-    color: "#f06997",
-    sample: "\u1F10\u03BD"
-  },
-  \u8FDE\u8BCD: {
-    id: "conj",
-    color: "#94c236",
-    sample: "\u03BA\u03B1\u03AF"
-  },
-  \u5C0F\u54C1\u8BCD: {
-    id: "particle",
-    color: "#7e85f7",
-    sample: "\u03B4\u03AD"
-  },
-  \u6570\u8BCD: {
-    id: "number",
-    color: "#c19955",
-    sample: "\u03B4\u03CD\u03BF"
-  },
-  \u611F\u53F9\u8BCD: {
-    id: "interj",
-    color: "#f66757",
-    sample: "\u1F66"
-  },
-  \u672A\u5206\u7C7B: {
-    id: "other",
-    color: "#9ca9b7",
-    sample: "\u03BB\u03CC\u03B3\u03BF\u03C2"
-  }
-};
-
 // lesson.ts
 function key(path) {
   return path.trim().split("/").pop().replace(/\.md$/, "").normalize("NFC");
@@ -810,7 +712,9 @@ var Relations = class {
     this.examples = examples2;
     this.lex = lex2;
     this.grammar = grammar2;
-    this.index = new Index(lex2.flatMap((doc) => parseEntry(doc.name, doc.raw, doc.meta) ?? []));
+    this.index = new Index(
+      lex2.flatMap((doc) => parseEntry(doc.name, doc.raw, doc.meta) ?? [])
+    );
     for (const doc of examples2) {
       const area = doc.raw.split(/^## 原文位置\s*$/m)[1]?.split(/^## /m)[0] || "";
       for (const hit of area.matchAll(
@@ -871,7 +775,7 @@ ${end}
 function cell(s) {
   return s.replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ").trim() || "\u2014";
 }
-function table2(head, rows2) {
+function table(head, rows2) {
   return [
     "| " + head.join(" | ") + " |",
     "|" + head.map(() => "---").join("|") + "|",
@@ -881,8 +785,14 @@ function table2(head, rows2) {
 function meaning(doc, english = false) {
   const body = doc.raw.replace(/<!--[^]*?-->/g, "").replace(/\r/g, "");
   const section = body.split(/^##[ \t]+释义[ \t]*$/m)[1]?.split(/^##? /m)[0] ?? body;
-  const values = [...section.matchAll(/^[ \t　]*(?:\*\*\d+\*\*[ \t　]*)?(英文)?释义[：:]([^\n]*)/gm)].filter((m) => Boolean(m[1]) === english).map((m) => m[2].replace(/\^sense-\d+\s*$/, "").trim()).filter(Boolean);
-  return values.join("\uFF1B") || String(english ? doc.meta.\u82F1\u6587\u91CA\u4E49 || "" : doc.meta.\u91CA\u4E49 || doc.meta.gloss || "").trim();
+  const values = [
+    ...section.matchAll(
+      /^[ \t　]*(?:\*\*\d+\*\*[ \t　]*)?(英文)?释义[：:]([^\n]*)/gm
+    )
+  ].filter((m) => Boolean(m[1]) === english).map((m) => m[2].replace(/\^sense-\d+\s*$/, "").trim()).filter(Boolean);
+  return values.join("\uFF1B") || String(
+    english ? doc.meta.\u82F1\u6587\u91CA\u4E49 || "" : doc.meta.\u91CA\u4E49 || doc.meta.gloss || ""
+  ).trim();
 }
 function links(raw) {
   return [...raw.matchAll(/\[\[([^\]#|\n]+)/g)].map((m) => key(m[1]));
@@ -892,10 +802,20 @@ function summarize(name, raw, db) {
     return raw;
   const before = raw.slice(0, raw.indexOf(start)), after = raw.slice(raw.indexOf(end));
   const rows2 = sentences(before);
+  const bound = /* @__PURE__ */ new Map();
+  const lexicon = new Map(db.lex.map((x) => [x.name, x]));
+  const entries = new Map(db.index.entries.map((e) => [e.name, e]));
   const order = /* @__PURE__ */ new Map(), first = /* @__PURE__ */ new Map();
   for (const r of rows2)
     for (const w of tokens(r.line)) {
       const k = target(w.target) || db.index.resolveWord(w, r.id)?.entry.name;
+      if (k) {
+        const sense = w.target.match(/#\^sense-(\d+)$/)?.[1] || entries.get(k)?.occurrences.find(sameOccurrence(r.id, w))?.sense;
+        if (sense) {
+          if (!bound.has(k)) bound.set(k, /* @__PURE__ */ new Set());
+          bound.get(k).add(sense);
+        }
+      }
       if (k && !order.has(k)) {
         order.set(k, order.size);
         first.set(k, w.form);
@@ -904,7 +824,31 @@ function summarize(name, raw, db) {
   const src = (x) => target(x.meta.\u9996\u89C1\u5355\u5143) === key(name) || target(x.meta.\u9996\u89C1\u4F8B\u53E5) === key(name);
   const words = db.lex.filter(src).sort(
     (a, b) => (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity)
-  ).map((x) => [`[[${x.name}]]`, first.get(x.name) || "", meaning(x)]);
+  ).map((x) => {
+    const list = senses(x.raw);
+    const gloss = [...bound.get(x.name) || []].map((id) => list.find((s) => s.id === id)).map((s) => s?.zh || s?.en).filter(Boolean).join("\uFF1B");
+    return [`[[${x.name}]]`, first.get(x.name) || "", gloss];
+  });
+  function grouped(headers, data) {
+    const sets = /* @__PURE__ */ new Map();
+    for (const row of data) {
+      const meta2 = lexicon.get(target(row[0]))?.meta || {};
+      const pos = String(meta2.\u8BCD\u6027 || "\u672A\u5206\u7C7B").trim();
+      if (!sets.has(pos)) sets.set(pos, []);
+      sets.get(pos).push(
+        pos === "\u540D\u8BCD" ? [...row, String(meta2.\u6027 || ""), String(meta2.\u53D8\u683C\u6CD5 || "")] : row
+      );
+    }
+    const order2 = Object.keys(markers_default);
+    return [.../* @__PURE__ */ new Set([...order2, ...sets.keys()])].filter((p) => sets.has(p)).map(
+      (p) => `### ${p}
+
+` + table(
+        p === "\u540D\u8BCD" ? [...headers, "\u6027", "\u53D8\u683C\u6CD5"] : headers,
+        sets.get(p)
+      )
+    ).join("\n\n") || "\u6682\u65E0\u8BB0\u5F55\u3002";
+  }
   const groups = /* @__PURE__ */ new Map();
   const byBlock = new Map(rows2.map((r) => [r.id, tokens(r.line)]));
   for (const { id, ordinal, form, label } of records(raw, "lexis:form")) {
@@ -914,12 +858,13 @@ function summarize(name, raw, db) {
     if (!k) continue;
     const group = JSON.stringify([k, formKey(form)]);
     if (!groups.has(group)) groups.set(group, /* @__PURE__ */ new Map());
-    const entries = groups.get(group);
-    if (!entries.has(label)) entries.set(label, [`[[${k}]]`, w.form, label, `[[#^${id}|\u539F\u53E5]]`]);
+    const entries2 = groups.get(group);
+    if (!entries2.has(label))
+      entries2.set(label, [`[[${k}]]`, w.form, label, `[[#^${id}|\u539F\u53E5]]`]);
   }
-  const forms = [...groups.values()].flatMap((entries) => {
-    if (entries.size > 1) entries.delete(collectOnly);
-    return [...entries.values()];
+  const forms = [...groups.values()].flatMap((entries2) => {
+    if (entries2.size > 1) entries2.delete(collectOnly);
+    return [...entries2.values()];
   });
   const examples2 = db.find(name);
   const exampleNames = new Set(examples2.map((e) => key(e.name))), byExample = new Set(examples2.flatMap((e) => links(e.raw)));
@@ -934,15 +879,291 @@ function summarize(name, raw, db) {
   });
   const body = [
     "## \u4E8C\u3001\u672C\u8BFE\u751F\u8BCD",
-    table2(["\u8BCD\u6761", "\u9996\u89C1\u8BCD\u5F62", "\u91CA\u4E49"], words),
+    grouped(["\u8BCD\u6761", "\u9996\u89C1\u8BCD\u5F62", "\u91CA\u4E49"], words),
     "## \u4E09\u3001\u672C\u8BFE\u65B0\u589E\u8BCD\u5F62",
-    table2(["\u8BCD\u6761", "\u8BCD\u5F62", "\u5206\u6790", "\u51FA\u5904"], forms),
+    grouped(["\u8BCD\u6761", "\u8BCD\u5F62", "\u5206\u6790", "\u51FA\u5904"], forms),
     "## \u56DB\u3001\u672C\u8BFE\u8BED\u6CD5",
     grammar2.join("\n") || "\u6682\u65E0\u5173\u8054\u8BED\u6CD5\u3002",
     "## \u4E94\u3001\u91CD\u70B9\u4F8B\u53E5",
     selections.join("\n") || "\u5C1A\u672A\u6458\u5F55\u3002"
   ].join("\n\n");
   return before + start + "\n\n" + body + "\n\n" + after;
+}
+
+// paradigm.ts
+var stems = "03 Morphology/Stems/";
+var paradigms = "03 Morphology/Paradigms/Verbs/";
+var relations = "06 Relations/\u6784\u8BCD\u5173\u7CFB.md";
+var systems = [
+  "\u73B0\u5728\u7CFB\u7EDF",
+  "\u5C06\u6765\u7CFB\u7EDF",
+  "\u4E0D\u5B9A\u8FC7\u53BB\u7CFB\u7EDF",
+  "\u5B8C\u6210\u7CFB\u7EDF",
+  "\u5B8C\u6210\u4E2D\u88AB\u52A8\u7CFB\u7EDF",
+  "\u4E0D\u5B9A\u8FC7\u53BB\u88AB\u52A8\u7CFB\u7EDF"
+];
+function rows(raw) {
+  return raw.split(/\r?\n/).map((line) => {
+    const cells = line.trim().split("|").map((s) => s.trim());
+    const links2 = [...line.matchAll(/\[\[([^\]|]+)\]\]/g)].map(
+      (m) => key(m[1])
+    );
+    return {
+      line,
+      from: links2[0],
+      to: links2[1],
+      type: cells[2],
+      system: cells[4]
+    };
+  });
+}
+function setEdge(raw, name, system, dest) {
+  let found = false;
+  const line = `| [[${name}]] | follows_paradigm | [[${dest}]] | ${system} |`;
+  const lines = rows(raw).flatMap((r) => {
+    if (r.from !== name || r.type !== "follows_paradigm" || r.system !== system)
+      return [r.line];
+    if (found) throw Error("\u540C\u7CFB\u7EDF\u91CD\u590D\u6307\u5B9A\u8303\u5F0F\uFF0C\u8BF7\u5148\u68C0\u67E5\u6784\u8BCD\u5173\u7CFB\u8868");
+    found = true;
+    return dest ? [line] : [];
+  });
+  if (!found && dest) {
+    const i = lines.map((s) => s.trim().startsWith("|")).lastIndexOf(true);
+    if (i < 0) throw Error("\u6784\u8BCD\u5173\u7CFB\u7F3A\u5C11\u8868\u683C");
+    lines.splice(i + 1, 0, line);
+  }
+  return lines.join("\n");
+}
+function resolve(raw, nodes) {
+  const types = new Map(nodes.map((n) => [n.name, n]));
+  const data = rows(raw);
+  const views = /* @__PURE__ */ new Map();
+  function put(name, item) {
+    if (!views.has(name)) views.set(name, /* @__PURE__ */ new Set());
+    views.get(name).add(item);
+  }
+  const direct = data.filter((r) => r.type === "follows_paradigm");
+  for (const r of direct) {
+    const n = types.get(r.from), p = types.get(r.to);
+    if (!n || n.kind === "paradigm" || p?.kind !== "paradigm" || !r.system)
+      throw Error("\u68C0\u67E5\u8303\u5F0F\u5173\u7CFB\uFF1A" + r.line);
+    if (p.system && p.system !== r.system || n.kind === "stem" && n.system !== r.system)
+      throw Error("\u8303\u5F0F\u4E0E\u5F62\u6001\u7CFB\u7EDF\u4E0D\u5339\u914D\uFF1A" + r.line);
+  }
+  for (const n of nodes) {
+    if (n.kind === "paradigm") continue;
+    const parents2 = new Set(
+      data.filter((r) => r.type === "has_stem" && r.from === n.name).map((r) => r.to)
+    );
+    for (const system of new Set(direct.map((d) => d.system))) {
+      const own = direct.filter(
+        (r) => r.from === n.name && r.system === system
+      );
+      if (own.length > 1) throw Error(n.name + " \u7684 " + system + " \u6709\u91CD\u590D\u6307\u5B9A");
+      const chosen = own.length ? own : direct.filter(
+        (r) => parents2.has(r.from) && types.get(r.from)?.kind === "stem" && r.system === system
+      );
+      const conflict = new Set(chosen.map((r) => r.to)).size > 1;
+      for (const r of chosen) {
+        const src = own.length ? "\u76F4\u63A5\u6307\u5B9A" : `\u7EE7\u627F\u81EA [[${r.from}]]`;
+        put(
+          n.name,
+          `- ${system}\uFF1A[[${r.to}]]\uFF08${conflict ? "\u5019\u9009\u51B2\u7A81\uFF0C\u5F85\u6307\u5B9A\uFF1B" : ""}${src}\uFF09`
+        );
+        if (!conflict)
+          put(
+            r.to,
+            `- ${n.kind === "stem" ? "\u8BCD\u5E72" : "\u52A8\u8BCD"}\uFF1A[[${n.name}]] \xB7 ${system} \xB7 ${src}`
+          );
+      }
+    }
+  }
+  return views;
+}
+function render(raw, items) {
+  const a = "<!-- lexis:paradigm -->", b = "<!-- /lexis:paradigm -->";
+  const block = items?.size ? [a, "", "## \u53D8\u4F4D\u8303\u5F0F\u5173\u8054", "", ...[...items].sort(), "", b].join("\n") : "";
+  if (!raw.includes(a) && !raw.includes(b))
+    return block ? raw.trimEnd() + "\n\n" + block + "\n" : raw;
+  if (raw.split(a).length !== 2 || raw.split(b).length !== 2 || raw.indexOf(a) > raw.indexOf(b))
+    throw Error("\u8303\u5F0F\u7D22\u5F15\u6807\u8BB0\u4E0D\u5B8C\u6574");
+  return raw.slice(0, raw.indexOf(a)) + block + raw.slice(raw.indexOf(b) + b.length);
+}
+
+// parent-picker.ts
+var features = "03 Morphology/Features/";
+function parents(raw, name) {
+  const all = rows(raw), direct = all.filter((e) => e.from === name);
+  const stems2 = new Set(
+    direct.filter((e) => e.type === "has_stem").map((e) => e.to)
+  );
+  const own = direct.filter((e) => e.type === "follows_paradigm");
+  const inherited = all.filter(
+    (e) => stems2.has(e.from) && e.type === "follows_paradigm" && !own.some((o) => o.system === e.system)
+  );
+  return [
+    ...own,
+    ...inherited,
+    ...direct.filter((e) => e.type === "has_feature")
+  ].filter((e) => e.to);
+}
+function parentPicker(panel, raw, nodes, name, kind) {
+  panel.empty();
+  const linked = parents(raw, name);
+  const boxes = [];
+  for (const node of nodes) {
+    if (node.system && kind !== "\u52A8\u8BCD") continue;
+    const edge = linked.find(
+      (e) => e.to === node.name && (node.system ? e.system === node.system : e.type === "has_feature")
+    );
+    const inherited = edge && edge.from !== name;
+    const label = panel.createEl("label");
+    const box = label.createEl("input");
+    box.type = "checkbox";
+    box.dataset.parent = node.name;
+    box.checked = !!edge;
+    box.disabled = !!inherited;
+    label.appendText(node.name + (inherited ? `\uFF08\u7EE7\u627F\u81EA ${edge.from}\uFF09` : ""));
+    boxes.push({ node, box, prior: box.checked });
+    box.onchange = () => {
+      if (!node.system) return;
+      const group = boxes.filter((x) => x.node.system === node.system);
+      if (box.checked) {
+        for (const item of group)
+          if (item.box !== box) item.box.checked = false;
+      }
+      if (!group.some((x) => !x.box.disabled && x.box.checked)) {
+        for (const item of group)
+          if (item.box.disabled) item.box.checked = item.prior;
+      }
+    };
+  }
+  panel.hidden = !boxes.length;
+  if (boxes.length)
+    panel.prepend(panel.createEl("legend", { text: "\u5173\u8054\u7236\u8282\u70B9 \xB7 \u53EF\u9009" }));
+  return (entry) => {
+    let result = raw;
+    for (const sys of new Set(
+      boxes.map((x) => x.node.system).filter(Boolean)
+    )) {
+      const choices = boxes.filter(
+        (x) => x.node.system === sys && !x.box.disabled
+      );
+      if (choices.some((x) => x.prior !== x.box.checked))
+        result = setEdge(
+          result,
+          entry,
+          sys,
+          choices.find((x) => x.box.checked)?.node.name || ""
+        );
+    }
+    for (const { node, box, prior } of boxes) {
+      if (node.system || box.checked === prior) continue;
+      const lines = rows(result);
+      if (box.checked) {
+        const last = lines.map((r) => r.line.trim().startsWith("|")).lastIndexOf(true);
+        if (last < 0) throw Error("\u6784\u8BCD\u5173\u7CFB\u8868\u7F3A\u5C11\u8868\u5934");
+        const text = lines.map((r) => r.line);
+        text.splice(
+          last + 1,
+          0,
+          `| [[${entry}]] | has_feature | [[${node.name}]] | |`
+        );
+        result = text.join("\n");
+      } else
+        result = lines.filter(
+          (r) => !(r.from === entry && r.type === "has_feature" && r.to === node.name)
+        ).map((r) => r.line).join("\n");
+    }
+    return result;
+  };
+}
+
+// supplements.ts
+var title = "## \u8865\u5145\u8BCD\u5F62";
+var header = "| \u8BCD\u5F62 | \u4F7F\u7528\u8BF4\u660E |";
+function table2(raw) {
+  const lines = raw.split(/\r?\n/);
+  const start2 = lines.findIndex((s) => s.trim() === title);
+  let head = start2 + 1;
+  while (head < lines.length && !lines[head].trim()) head++;
+  if (start2 < 0 || !/^\|\s*词形\s*\|\s*使用说明\s*\|\s*$/.test(lines[head] || "") || !/^\|[\s:|-]+\|$/.test(lines[head + 1] || ""))
+    return;
+  let end2 = head + 2;
+  while (lines[end2]?.startsWith("|")) end2++;
+  const rows2 = lines.slice(head + 2, end2).map((line, i) => {
+    const match = line.match(/^\|([^|]+)\|(.+)\|\s*$/);
+    return {
+      at: head + 2 + i,
+      key: formKey(match?.[1] || ""),
+      note: (match?.[2] || "").trim().replace(/\\\|/g, "|")
+    };
+  });
+  return { lines, start: start2, end: end2, rows: rows2 };
+}
+function usage(raw, form) {
+  return table2(raw)?.rows.find((r) => r.key === formKey(form))?.note;
+}
+function supplement(raw, form, note) {
+  const t = table2(raw), nl = raw.includes("\r\n") ? "\r\n" : "\n";
+  const matches = t?.rows.filter((r) => r.key === formKey(form)) || [];
+  if (matches.length > 1) throw Error("\u8865\u5145\u8BCD\u5F62\u4E2D\u6709\u91CD\u590D\u884C\uFF0C\u8BF7\u5148\u5728\u8BCD\u6761\u4E2D\u6838\u5BF9");
+  const row = matches[0];
+  if (note === null && (!row || row.note)) return raw;
+  const text = (note || "").trim().replace(/[\r\n]+/g, " ");
+  if (row && note !== null && text === row.note) return raw;
+  const line = `| ${form} | ${text.replace(/\|/g, "\\|")} |`;
+  if (!t) {
+    if (/^## 补充词形\s*$/m.test(raw))
+      throw Error("\u8BF7\u5148\u68C0\u67E5\u8865\u5145\u8BCD\u5F62\u8868\uFF0C\u8868\u5934\u5E94\u4E3A\u300C\u8BCD\u5F62\u3001\u4F7F\u7528\u8BF4\u660E\u300D");
+    const at = raw.search(/^<!-- (?:mousa:word|lex-index:start)/m);
+    const before = at < 0 ? raw : raw.slice(0, at), after = at < 0 ? "" : raw.slice(at);
+    return [
+      before.trimEnd(),
+      "",
+      title,
+      "",
+      header,
+      "|---|---|",
+      line,
+      "",
+      after
+    ].join(nl);
+  }
+  if (!row) t.lines.splice(t.end, 0, line);
+  else if (note !== null) t.lines[row.at] = line;
+  else if (t.rows.length > 1) t.lines.splice(row.at, 1);
+  else t.lines.splice(t.start, t.end - t.start);
+  return t.lines.join(nl);
+}
+var latin = {
+  \u03B1: "a",
+  \u03B2: "b",
+  \u03B3: "g",
+  \u03B4: "d",
+  \u03B5: "e",
+  \u03B6: "z",
+  \u03B7: "e",
+  \u03B8: "th",
+  \u03B9: "i",
+  \u03BA: "k",
+  \u03BB: "l",
+  \u03BC: "m",
+  \u03BD: "n",
+  \u03BE: "x",
+  \u03BF: "o",
+  \u03C0: "p",
+  \u03C1: "r",
+  \u03C3: "s",
+  \u03C4: "t",
+  \u03C5: "u",
+  \u03C6: "ph",
+  \u03C7: "kh",
+  \u03C8: "ps",
+  \u03C9: "o"
+};
+function searchKey(value) {
+  return formKey(value).normalize("NFD").replace(/\p{M}/gu, "").replace(/[α-ω]/g, (c) => latin[c] || c);
 }
 
 // interaction.ts
@@ -1176,17 +1397,17 @@ var SourceIndex = class {
     const head = raw.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/)?.[0];
     if (!head) return raw;
     if (!example)
-      raw = raw.replace(
-        /^(- (?:义项 \[\[#\^sense-\d+\|\d+\]\]|补充词形 [^\r\n·]+) · \[\[)([^#\]\r\n]+)#\^(lx-[\w-]+)(\]\] · 第 \d+ 词)[ \t]*$/gm,
-        (line, prefix, prev2, id, suffix) => {
-          const path2 = this.blocks.get(id);
-          if (!path2 || /[#|\[\]"']/.test(path2)) return line;
-          const name2 = key(path2).toLowerCase();
-          if (this.readings.get(name2) !== 1) return line;
-          const dest = prev2.includes("/") || this.counts.get(name2) !== 1 ? path2.slice(0, -3) : path2.split("/").pop().slice(0, -3);
-          return prefix + dest + "#^" + id + suffix;
-        }
-      );
+      raw = raw.replace(/^<!-- mousa:first (.+) -->$/gm, (line, text) => {
+        const data = parseOrigin(text);
+        if (!data) return line;
+        const [kind, ref, prev2, id, ordinal] = data;
+        const path2 = this.blocks.get(id);
+        if (!path2 || /[#|\[\]"']/.test(path2)) return line;
+        const name2 = key(path2).toLowerCase();
+        if (this.readings.get(name2) !== 1) return line;
+        const dest = prev2.includes("/") || this.counts.get(name2) !== 1 ? path2.slice(0, -3) : path2.split("/").pop().slice(0, -3);
+        return encodeOrigin([kind, ref, dest, id, ordinal]);
+      });
     const area = example ? raw.match(/^## 原文位置[ \t]*\r?\n[\s\S]*?(?=^## |(?![\s\S]))/m)?.[0] : head.match(/^首见例句:[^\r\n]*/m)?.[0];
     if (!area) return raw;
     const link = /\[\[([^\]#|\r\n]+)#\^(lx-[\w-]+)(?=\||\]\])/g;
@@ -1557,106 +1778,6 @@ var ReaderHover = class {
     this.surfaceTarget = null;
   }
 };
-
-// paradigm.ts
-var stems = "03 Morphology/Stems/";
-var paradigms = "03 Morphology/Paradigms/Verbs/";
-var relations = "06 Relations/\u6784\u8BCD\u5173\u7CFB.md";
-var systems = [
-  "\u73B0\u5728\u7CFB\u7EDF",
-  "\u5C06\u6765\u7CFB\u7EDF",
-  "\u4E0D\u5B9A\u8FC7\u53BB\u7CFB\u7EDF",
-  "\u5B8C\u6210\u7CFB\u7EDF",
-  "\u5B8C\u6210\u4E2D\u88AB\u52A8\u7CFB\u7EDF",
-  "\u4E0D\u5B9A\u8FC7\u53BB\u88AB\u52A8\u7CFB\u7EDF"
-];
-function rows(raw) {
-  return raw.split(/\r?\n/).map((line) => {
-    const cells = line.trim().split("|").map((s) => s.trim());
-    const links2 = [...line.matchAll(/\[\[([^\]|]+)\]\]/g)].map(
-      (m) => key(m[1])
-    );
-    return {
-      line,
-      from: links2[0],
-      to: links2[1],
-      type: cells[2],
-      system: cells[4]
-    };
-  });
-}
-function setEdge(raw, name, system, dest) {
-  let found = false;
-  const line = `| [[${name}]] | follows_paradigm | [[${dest}]] | ${system} |`;
-  const lines = rows(raw).flatMap((r) => {
-    if (r.from !== name || r.type !== "follows_paradigm" || r.system !== system)
-      return [r.line];
-    if (found) throw Error("\u540C\u7CFB\u7EDF\u91CD\u590D\u6307\u5B9A\u8303\u5F0F\uFF0C\u8BF7\u5148\u68C0\u67E5\u6784\u8BCD\u5173\u7CFB\u8868");
-    found = true;
-    return dest ? [line] : [];
-  });
-  if (!found && dest) {
-    const i = lines.map((s) => s.trim().startsWith("|")).lastIndexOf(true);
-    if (i < 0) throw Error("\u6784\u8BCD\u5173\u7CFB\u7F3A\u5C11\u8868\u683C");
-    lines.splice(i + 1, 0, line);
-  }
-  return lines.join("\n");
-}
-function resolve(raw, nodes) {
-  const types = new Map(nodes.map((n) => [n.name, n]));
-  const data = rows(raw);
-  const views = /* @__PURE__ */ new Map();
-  function put(name, item) {
-    if (!views.has(name)) views.set(name, /* @__PURE__ */ new Set());
-    views.get(name).add(item);
-  }
-  const direct = data.filter((r) => r.type === "follows_paradigm");
-  for (const r of direct) {
-    const n = types.get(r.from), p = types.get(r.to);
-    if (!n || n.kind === "paradigm" || p?.kind !== "paradigm" || !r.system)
-      throw Error("\u68C0\u67E5\u8303\u5F0F\u5173\u7CFB\uFF1A" + r.line);
-    if (p.system && p.system !== r.system || n.kind === "stem" && n.system !== r.system)
-      throw Error("\u8303\u5F0F\u4E0E\u5F62\u6001\u7CFB\u7EDF\u4E0D\u5339\u914D\uFF1A" + r.line);
-  }
-  for (const n of nodes) {
-    if (n.kind === "paradigm") continue;
-    const parents = new Set(
-      data.filter((r) => r.type === "has_stem" && r.from === n.name).map((r) => r.to)
-    );
-    for (const system of new Set(direct.map((d) => d.system))) {
-      const own = direct.filter(
-        (r) => r.from === n.name && r.system === system
-      );
-      if (own.length > 1) throw Error(n.name + " \u7684 " + system + " \u6709\u91CD\u590D\u6307\u5B9A");
-      const chosen = own.length ? own : direct.filter(
-        (r) => parents.has(r.from) && types.get(r.from)?.kind === "stem" && r.system === system
-      );
-      const conflict = new Set(chosen.map((r) => r.to)).size > 1;
-      for (const r of chosen) {
-        const src = own.length ? "\u76F4\u63A5\u6307\u5B9A" : `\u7EE7\u627F\u81EA [[${r.from}]]`;
-        put(
-          n.name,
-          `- ${system}\uFF1A[[${r.to}]]\uFF08${conflict ? "\u5019\u9009\u51B2\u7A81\uFF0C\u5F85\u6307\u5B9A\uFF1B" : ""}${src}\uFF09`
-        );
-        if (!conflict)
-          put(
-            r.to,
-            `- ${n.kind === "stem" ? "\u8BCD\u5E72" : "\u52A8\u8BCD"}\uFF1A[[${n.name}]] \xB7 ${system} \xB7 ${src}`
-          );
-      }
-    }
-  }
-  return views;
-}
-function render(raw, items) {
-  const a = "<!-- lexis:paradigm -->", b = "<!-- /lexis:paradigm -->";
-  const block = items?.size ? [a, "", "## \u53D8\u4F4D\u8303\u5F0F\u5173\u8054", "", ...[...items].sort(), "", b].join("\n") : "";
-  if (!raw.includes(a) && !raw.includes(b))
-    return block ? raw.trimEnd() + "\n\n" + block + "\n" : raw;
-  if (raw.split(a).length !== 2 || raw.split(b).length !== 2 || raw.indexOf(a) > raw.indexOf(b))
-    throw Error("\u8303\u5F0F\u7D22\u5F15\u6807\u8BB0\u4E0D\u5B8C\u6574");
-  return raw.slice(0, raw.indexOf(a)) + block + raw.slice(raw.indexOf(b) + b.length);
-}
 
 // main.ts
 var import_obsidian2 = require("obsidian");
@@ -2045,11 +2166,15 @@ ${detail}`);
         form && form !== lemma ? `${form} \u2192 ${lemma}` : lemma,
         "mousa-hover-form"
       );
+      const edgeFile = this.v().getAbstractFileByPath(relations);
+      const parentNames = edgeFile instanceof import_obsidian2.TFile ? parents(await this.v().cachedRead(edgeFile), file.basename).map(
+        (e) => e.to
+      ) : [];
       const info = [
         data.\u8BCD\u6027,
         data.\u6027,
         data.\u53D8\u683C\u6CD5,
-        feature(raw, form || ""),
+        ...new Set(parentNames),
         selectedSense ? `\u4E49\u9879 ${selectedSense.id}` : ""
       ].filter(Boolean).join(" \xB7 ");
       if (info) line(info, "mousa-hover-meta");
@@ -2793,6 +2918,18 @@ ${detail}`);
     const info = b.note("");
     const analysis = b.select("\u6B64\u5904\u7684\u5F62\u6001", []);
     const fields = cardFields(b.contentEl, w.form);
+    const parentPanel = b.contentEl.createEl("fieldset");
+    parentPanel.addClass("mousa-parents");
+    const edgeFile = this.v().getAbstractFileByPath(relations);
+    const edgeRaw = edgeFile instanceof import_obsidian2.TFile ? await this.v().read(edgeFile) : "";
+    const nodes = this.files(features).map((f2) => ({
+      name: f2.basename
+    }));
+    for (const file of this.files(paradigms)) {
+      const system = meta(await this.v().cachedRead(file)).\u5F62\u6001\u7CFB\u7EDF;
+      if (system) nodes.push({ name: file.basename, system });
+    }
+    let changedEdges = (name) => edgeRaw;
     const grid = b.contentEl.createEl("div");
     grid.addClass("mousa-grid");
     let selectedCell = () => void 0;
@@ -2828,7 +2965,7 @@ ${detail}`);
       const id = ++seq;
       ready = false;
       show(description, false);
-      fields.panel.hidden = grid.hidden = route.hidden = true;
+      parentPanel.hidden = fields.panel.hidden = grid.hidden = route.hidden = true;
       if (existing.selectedIndex < 0) {
         for (const control of [lemma, status, pos, analysis])
           show(control, false);
@@ -2870,6 +3007,13 @@ ${detail}`);
         meta(data),
         priorSense,
         w.target.match(/#\^sense-(\d+)$/)?.[1] || ""
+      );
+      changedEdges = parentPicker(
+        parentPanel,
+        edgeRaw,
+        edgeRaw ? nodes : [],
+        old ? existing.value : "",
+        entry?.pos || pos.value
       );
       gridSource = gridDraft(data, entry?.pos || pos.value);
       selectedCell = morphologyGrid(
@@ -2936,9 +3080,14 @@ ${detail}`);
       if (cell2) data = record(gridSource, w.form, cell2.dataset.slot);
       else if (different && (!recognized || usage(original, w.form) !== void 0)) {
         data = supplement(data, w.form, description.value);
-        if (!recognized) data = sourceLine(data, `\u8865\u5145\u8BCD\u5F62 ${w.form}`, source);
+        if (!recognized) data = sourceLine(data, "form", w.form, source);
       }
       const changedForm = cell2 ? data !== original : !old || !recognized;
+      const updatedEdges = changedEdges(name);
+      if (updatedEdges !== edgeRaw && (!(edgeFile instanceof import_obsidian2.TFile) || this.app.workspace.getLeavesOfType?.("markdown").some(
+        (l2) => l2.view instanceof import_obsidian2.MarkdownView && l2.view.file === edgeFile && l2.view.editor.getValue() !== edgeRaw
+      ) || await this.v().read(edgeFile) !== edgeRaw))
+        throw Error("\u6784\u8BCD\u5173\u7CFB\u6709\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u5361\u7247");
       const result = fields.apply(data, source, field);
       data = result.raw;
       const selected = cell2?.title || (mode === "choose" ? analysis.value : priorAnalysis);
@@ -2972,6 +3121,13 @@ ${detail}`);
       if (choice && changedForm) {
         const event = "<!-- lexis:form " + JSON.stringify([row.id, w.ordinal, w.form, choice]) + " -->";
         await addEvent(event);
+      }
+      if (updatedEdges !== edgeRaw && edgeFile instanceof import_obsidian2.TFile) {
+        await this.v().process(edgeFile, (now) => {
+          if (now !== edgeRaw)
+            throw Error("\u8BCD\u6761\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u6784\u8BCD\u5173\u7CFB\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u52FE\u9009\u7236\u8282\u70B9");
+          return updatedEdges;
+        });
       }
       new import_obsidian2.Notice("\u5DF2\u5173\u8054 " + name);
     });
@@ -3062,7 +3218,8 @@ ${detail}`);
           if (first.endsWith(`#^${seen.id}]]`))
             updated = sourceLine(
               updated,
-              `\u8865\u5145\u8BCD\u5F62 ${seen.form}`,
+              "form",
+              seen.form,
               `${first} \xB7 \u7B2C ${seen.ordinal} \u8BCD`
             );
         }

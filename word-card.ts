@@ -1,3 +1,4 @@
+import { sourceLine } from "./origins";
 import { formKey } from "./morphology/normalization";
 import { showDual } from "./form-table";
 
@@ -19,19 +20,6 @@ export function senses(raw: string) {
     from: section.index + m.index!,
     length: m[0].length,
   }));
-}
-export function sourceLine(raw: string, key: string, source: string) {
-  // 首见是首次主动记录的来源。后续编辑说明、重复遇到同词形均不覆盖它。
-  if (raw.split(/\r?\n/).some((line) => line.startsWith(`- ${key} · [[`)))
-    return raw;
-  const nl = raw.includes("\r\n") ? "\r\n" : "\n";
-  const line = `- ${key} · ${source}`;
-  const section = /^## 首见记录[ \t]*\r?\n/m.exec(raw);
-  if (section) {
-    const at = section.index + section[0].length;
-    return raw.slice(0, at) + line + nl + raw.slice(at);
-  }
-  return insertSection(raw, `## 首见记录${nl}${line}`);
 }
 function insertSection(raw: string, block: string) {
   const at = raw.search(/^<!-- (?:lex-index:start|mousa:word|lexis:paradigm)/m);
@@ -79,28 +67,8 @@ export function saveSense(
   } else if (/^## 释义[ \t]*$/m.test(raw))
     raw = raw.replace(/^## 释义[ \t]*$/m, (h) => h + nl + nl + block);
   else raw = insertSection(raw, "## 释义" + nl + nl + block);
-  if (!old || (!old.zh && !old.en))
-    raw = sourceLine(raw, `义项 [[#^sense-${id}|${id}]]`, source);
+  if (!old || (!old.zh && !old.en)) raw = sourceLine(raw, "sense", id, source);
   return { raw, id };
-}
-
-// 特征是词形级的手工注解，不参与严格匹配，也不替代词形表中的 * 和可选组。
-function featureRow(raw: string, form: string) {
-  return [...raw.matchAll(/^- 词形特征 · ([^·\r\n]+) · ([^\r\n]+)$/gm)].find(
-    (m) => formKey(m[1]) === formKey(form),
-  );
-}
-export function feature(raw: string, form: string) {
-  return featureRow(raw, form)?.[2] || "";
-}
-export function setFeature(raw: string, form: string, text: string) {
-  const old = featureRow(raw, form),
-    line = text ? `- 词形特征 · ${form} · ${text}` : "";
-  if (old)
-    return (
-      raw.slice(0, old.index) + line + raw.slice(old.index! + old[0].length)
-    );
-  return line ? insertSection(raw, line) : raw;
 }
 
 // 某些旧词条只有基本模板。缺表时先在内存预览空格位，只有用户点选才真正加入笔记。
@@ -236,7 +204,6 @@ export function cardFields(root: HTMLElement, form: string) {
   }
   const gender = select("性"),
     decl = select("变格法"),
-    trait = select("本词形特征"),
     sense = select("此处义项"),
     zh = input("释义"),
     en = input("英文释义");
@@ -286,13 +253,6 @@ export function cardFields(root: HTMLElement, form: string) {
       ["", "第一变格法", "第二变格法", "第三变格法", "不变格"],
       String(meta.变格法 || ""),
     );
-    const options = [""];
-    if (["动词", "名词", "形容词"].includes(kind))
-      options.push("缩约", "非缩约");
-    if (["小品词", "连词", "副词", "介词", "未分类"].includes(kind))
-      options.push("后置词");
-    options.push("前附词", "后附词");
-    fill(trait, options, feature(raw, form));
     list = senses(raw);
     sense.empty();
     const option = (text: string, value: string) => {
@@ -323,8 +283,7 @@ export function cardFields(root: HTMLElement, form: string) {
       if (!el.parentElement!.hidden && el.dataset.initial !== el.value)
         raw = field(raw, k, el.value);
     }
-    if (trait.value !== feature(raw, form))
-      raw = setFeature(raw, form, trait.value);
+
     if (locked && !list.some((s) => s.id === sense.value))
       return { raw, id: "" };
     const result = saveSense(raw, sense.value, zh.value, en.value, source);

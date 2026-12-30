@@ -1,11 +1,6 @@
-import {
-  gridDraft,
-  cardFields,
-  morphologyGrid,
-  senses,
-  feature,
-  sourceLine,
-} from "./word-card";
+import { features, parents, parentPicker, type Parent } from "./parent-picker";
+import { sourceLine } from "./origins";
+import { gridDraft, cardFields, morphologyGrid, senses } from "./word-card";
 import { usage, supplement, searchKey } from "./supplements";
 import { records, sameOccurrence, type WordRecord } from "./word-records";
 import { collectOnly, markDual } from "./form-table";
@@ -605,11 +600,18 @@ export default class Mousa extends Plugin {
         form && form !== lemma ? `${form} → ${lemma}` : lemma,
         "mousa-hover-form",
       );
+      const edgeFile = this.v().getAbstractFileByPath(relations);
+      const parentNames =
+        edgeFile instanceof TFile
+          ? parents(await this.v().cachedRead(edgeFile), file.basename).map(
+              (e) => e.to,
+            )
+          : [];
       const info = [
         data.词性,
         data.性,
         data.变格法,
-        feature(raw, form || ""),
+        ...new Set(parentNames),
         selectedSense ? `义项 ${selectedSense.id}` : "",
       ]
         .filter(Boolean)
@@ -1514,6 +1516,19 @@ export default class Mousa extends Plugin {
     const info = b.note("");
     const analysis = b.select("此处的形态", []);
     const fields = cardFields(b.contentEl, w.form);
+    const parentPanel = b.contentEl.createEl("fieldset");
+    parentPanel.addClass("mousa-parents");
+    const edgeFile = this.v().getAbstractFileByPath(relations);
+    const edgeRaw =
+      edgeFile instanceof TFile ? await this.v().read(edgeFile) : "";
+    const nodes: Parent[] = this.files(features).map((f) => ({
+      name: f.basename,
+    }));
+    for (const file of this.files(paradigms)) {
+      const system = meta(await this.v().cachedRead(file)).形态系统;
+      if (system) nodes.push({ name: file.basename, system });
+    }
+    let changedEdges = (name: string) => edgeRaw;
     const grid = b.contentEl.createEl("div");
     grid.addClass("mousa-grid");
     let selectedCell: () => HTMLButtonElement | undefined = () => undefined;
@@ -1569,7 +1584,11 @@ export default class Mousa extends Plugin {
       const id = ++seq;
       ready = false;
       show(description, false);
-      fields.panel.hidden = grid.hidden = route.hidden = true;
+      parentPanel.hidden =
+        fields.panel.hidden =
+        grid.hidden =
+        route.hidden =
+          true;
       if (existing.selectedIndex < 0) {
         for (const control of [lemma, status, pos, analysis])
           show(control, false);
@@ -1634,6 +1653,13 @@ export default class Mousa extends Plugin {
         meta(data),
         priorSense,
         w.target.match(/#\^sense-(\d+)$/)?.[1] || "",
+      );
+      changedEdges = parentPicker(
+        parentPanel,
+        edgeRaw,
+        edgeRaw ? nodes : [],
+        old ? existing.value : "",
+        entry?.pos || pos.value,
       );
       gridSource = gridDraft(data, entry?.pos || pos.value);
       selectedCell = morphologyGrid(
@@ -1726,9 +1752,24 @@ export default class Mousa extends Plugin {
         (!recognized || usage(original, w.form) !== undefined)
       ) {
         data = supplement(data, w.form, description.value);
-        if (!recognized) data = sourceLine(data, `补充词形 ${w.form}`, source);
+        if (!recognized) data = sourceLine(data, "form", w.form, source);
       }
       const changedForm = cell ? data !== original : !old || !recognized;
+      const updatedEdges = changedEdges(name);
+      if (
+        updatedEdges !== edgeRaw &&
+        (!(edgeFile instanceof TFile) ||
+          this.app.workspace
+            .getLeavesOfType?.("markdown")
+            .some(
+              (l) =>
+                l.view instanceof MarkdownView &&
+                l.view.file === edgeFile &&
+                l.view.editor.getValue() !== edgeRaw,
+            ) ||
+          (await this.v().read(edgeFile)) !== edgeRaw)
+      )
+        throw Error("构词关系有变化，请重新打开卡片");
       const result = fields.apply(data, source, field);
       data = result.raw;
       const selected =
@@ -1774,6 +1815,13 @@ export default class Mousa extends Plugin {
           JSON.stringify([row.id, w.ordinal, w.form, choice]) +
           " -->";
         await addEvent(event);
+      }
+      if (updatedEdges !== edgeRaw && edgeFile instanceof TFile) {
+        await this.v().process(edgeFile, (now) => {
+          if (now !== edgeRaw)
+            throw Error("词条已保存，但构词关系已变化，请重新勾选父节点");
+          return updatedEdges;
+        });
       }
       new Notice("已关联 " + name);
     });
@@ -1891,7 +1939,8 @@ export default class Mousa extends Plugin {
           if (first.endsWith(`#^${seen.id}]]`))
             updated = sourceLine(
               updated,
-              `补充词形 ${seen.form}`,
+              "form",
+              seen.form,
               `${first} · 第 ${seen.ordinal} 词`,
             );
         }
