@@ -38,7 +38,7 @@ export function mountCoverage(plugin: Plugin, prefix: string) {
         button.setAttribute(
           "aria-label",
           enabled
-            ? "已高亮所有关联词汇 · 点击恢复仅本课生词"
+            ? "已高亮所有关联词汇 · 点击恢复本课生词和新增词形"
             : "高亮所有已关联词汇",
         );
       }

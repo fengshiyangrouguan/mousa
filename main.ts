@@ -51,6 +51,7 @@ import {
 } from "./paradigm";
 import {
   key,
+  lessonForms,
   target as sourceTarget,
   meaning,
   Relations,
@@ -249,6 +250,15 @@ export default class Mousa extends Plugin {
   private async loadReading() {
     const version = ++this.dataVersion;
     const db = await this.relations();
+    // 阅读模式的单个渲染片段拿不到课末学习事件。每次索引更新只解析一次每篇课文。
+    await Promise.all(
+      this.files(texts).map(async (file) => {
+        db.learned.set(
+          file.path,
+          lessonForms(await this.v().cachedRead(file), db.index),
+        );
+      }),
+    );
     if (this.readingStopped || version !== this.dataVersion) return;
     this.closeTools();
     this.readingDB = db;
@@ -1024,7 +1034,9 @@ export default class Mousa extends Plugin {
     const watch = (f: { path: string }, prev = "") => {
       updateGraph(f.path, prev);
       if (
-        [lex, examples].some((d) => f.path.startsWith(d) || prev.startsWith(d))
+        [lex, examples, texts].some(
+          (d) => f.path.startsWith(d) || prev.startsWith(d),
+        )
       ) {
         window.clearTimeout(repaint);
         repaint = window.setTimeout(

@@ -1,6 +1,6 @@
 import catalog from "./markers.json";
 import { Index, sentences, tokens } from "./core";
-import { key, target, Relations } from "./lesson";
+import { key, target, Relations, lessonFormKey } from "./lesson";
 
 // 阅读模式来自 DOM Range，编辑模式来自 CodeMirror。两者在此处以后只传句块和 UTF-16 范围。
 // 不保存屏幕坐标或全篇词序；同一句前面插入段落不影响定位。文本变化后停止写入。
@@ -19,8 +19,12 @@ export const colors: Record<string, string> = Object.fromEntries(
 export function highlightData(
   entry: Index["entries"][number] | undefined,
   source: string,
+  learnedHere = false,
 ) {
-  const fresh = !!entry && !!source && target(entry.firstUnit) === key(source);
+  const fresh =
+    !!entry &&
+    !!source &&
+    (target(entry.firstUnit) === key(source) || learnedHere);
   return {
     class: `mousa-form-highlight${fresh ? " mousa-new" : ""}`,
     "data-mousa-pos": entry
@@ -33,6 +37,7 @@ export function wordData(
   source: string,
   id: string,
   word: ReturnType<typeof tokens>[number],
+  learned?: ReadonlySet<string>,
 ) {
   const hit = index.resolveWord(word, id);
   // 显式词条链接优先于拼写推断；义项锚点只负责导航，不混进词条文件名。
@@ -44,7 +49,11 @@ export function wordData(
     : "";
   const file = entry ? `02 Lexicon/${entry.name}.md` : "";
   return {
-    ...highlightData(entry, source),
+    ...highlightData(
+      entry,
+      source,
+      entry && learned?.has(lessonFormKey(entry.name, word.form)),
+    ),
     "data-mousa-key": `${id}:${word.ordinal}:${word.form}`,
     "data-mousa-file": file,
     "data-mousa-form": word.form,

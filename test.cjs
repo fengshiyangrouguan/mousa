@@ -1173,6 +1173,50 @@ lemma: ἀγρός
     }),
     parent: document.body,
   });
+  // 复现 01β：只给第一处 τῷ 登记新增格位。其他句的同形也常亮，旧词形 ὁ 不变。
+  {
+    const note = await vault.create(
+      "02 Lexicon/测试冠词.md",
+      '---\nlemma: ὁ\n词性: 冠词\n首见单元: "[[01α]]"\n---\n| 格 | 单数 |\n|---|---|\n| 与格 | τῷ |\n',
+    );
+    const body = "τῷ ὁ ^lx-123\nτῷ ^lx-124";
+    const evt = '<!-- lexis:form ["lx-123",1,"τῷ","与格"] -->';
+    const temp = await vault.create("01 Reading/01β.md", body + "\n" + evt);
+    await plugin.loadReading();
+    const section = document.createElement("div");
+    section.innerHTML = "<p>τῷ ὁ</p><p>τῷ</p>";
+    let child;
+    plugin.processSection(section, {
+      sourcePath: temp.path,
+      addChild: (c) => (child = c),
+      getSectionInfo: () => ({ text: body, lineStart: 0, lineEnd: 1 }),
+    });
+    const count = (el) =>
+      el.querySelectorAll('.mousa-new[data-mousa-form="τῷ"]').length;
+    assert.equal(count(section), 2);
+    assert(!section.querySelector('.mousa-new[data-mousa-form="ὁ"]'));
+    const editView = new EditorView({
+      state: EditorState.create({
+        doc: temp.raw,
+        extensions: [mock.editorInfoField, plugin.cmExt],
+      }),
+      parent: document.body,
+    });
+    assert.equal(count(editView.dom), 2);
+    editView.dispatch({ changes: { from: body.length, to: temp.raw.length } });
+    assert.equal(count(editView.dom), 0);
+    editView.destroy();
+    temp.raw = body;
+    await plugin.loadReading();
+    assert.equal(count(section), 0);
+    child.onunload();
+    files.delete(temp.path);
+    files.delete(note.path);
+    await plugin.loadReading();
+    console.log(
+      "PASS: 旧词条新增词形跨句常亮、其他格位不串色、撤销后两种视图复原",
+    );
+  }
   const cmFresh = cm.dom.querySelector('[data-mousa-form="πονεῖ"]');
   assert(cmFresh?.classList.contains("mousa-new"));
   assert(cm.dom.querySelector(".mousa-example"));

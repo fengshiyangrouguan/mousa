@@ -10,7 +10,7 @@ import { editorInfoField, type MarkdownFileInfo } from "obsidian";
 import { sentences } from "./core";
 import { plan } from "./reading-renderer";
 import { pickWord, type PickRange } from "./interaction";
-import type { Relations } from "./lesson";
+import { lessonForms, type Relations } from "./lesson";
 
 // 课文和例句共享装饰计划，源码只标记链接的显示部分。编辑器的 DOM 由 CodeMirror 管理，不能用阅读模式的替换节点操作。
 function readLine(doc: Text, at: number, corpus = false) {
@@ -72,6 +72,8 @@ export function editorBridge(host: {
   const views = new Set<EditorView>();
   const infoFor = (view: EditorView) =>
     view.state.field(editorInfoField, false);
+  // 实时预览优先读取尚未落盘的编辑器快照；滚动时复用，文档或词库变化时重新解析。
+  const snapshots = new WeakMap<Text, { db: Relations; forms: Set<string> }>();
   function decorate(view: EditorView) {
     const source = infoFor(view)?.file?.path,
       db = host.db();
@@ -80,6 +82,10 @@ export function editorBridge(host: {
       return Decoration.none;
     // 语料只装饰可读文本，排除 YAML、围栏代码和注释。按不可变文档缓存，滚动时复用。
     const excluded = corpus ? excludedLines(view.state.doc) : undefined;
+    const doc = view.state.doc;
+    if (!corpus && snapshots.get(doc)?.db !== db)
+      snapshots.set(doc, { db, forms: lessonForms(doc.toString(), db.index) });
+    const learned = corpus ? undefined : snapshots.get(doc)?.forms;
     const marks: Range<Decoration>[] = [];
     let last = -1;
     for (const visible of view.visibleRanges) {
@@ -91,7 +97,7 @@ export function editorBridge(host: {
         if (excluded?.has(last)) continue;
         const row = readLine(view.state.doc, line.from, corpus);
         if (!row) continue;
-        const model = plan(db.index, source, row, db);
+        const model = plan(db.index, source, row, db, learned);
         for (const { word, raw, attrs } of model.words) {
           if ((corpus || word.target) && !attrs["data-mousa-file"]) continue;
           const { class: cls, ...attributes } = attrs;

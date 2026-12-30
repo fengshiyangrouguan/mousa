@@ -50,7 +50,7 @@ function mountCoverage(plugin, prefix) {
         button2.setAttribute("aria-pressed", String(enabled));
         button2.setAttribute(
           "aria-label",
-          enabled ? "\u5DF2\u9AD8\u4EAE\u6240\u6709\u5173\u8054\u8BCD\u6C47 \xB7 \u70B9\u51FB\u6062\u590D\u4EC5\u672C\u8BFE\u751F\u8BCD" : "\u9AD8\u4EAE\u6240\u6709\u5DF2\u5173\u8054\u8BCD\u6C47"
+          enabled ? "\u5DF2\u9AD8\u4EAE\u6240\u6709\u5173\u8054\u8BCD\u6C47 \xB7 \u70B9\u51FB\u6062\u590D\u672C\u8BFE\u751F\u8BCD\u548C\u65B0\u589E\u8BCD\u5F62" : "\u9AD8\u4EAE\u6240\u6709\u5DF2\u5173\u8054\u8BCD\u6C47"
         );
       };
       if (buttons.has(view)) continue;
@@ -762,6 +762,20 @@ function target(s) {
     String(s || "").replace(/^\[\[/, "").split(/[\]#|]/)[0]
   );
 }
+var lessonFormKey = (name, form) => JSON.stringify([key(name), formKey(form)]);
+function* formEvents(raw, index, rows2 = sentences(raw.split(start, 1)[0])) {
+  const byBlock = new Map(rows2.map((r) => [r.id, tokens(r.line)]));
+  for (const { id, ordinal, form, label } of records(raw, "lexis:form")) {
+    const w = byBlock.get(id)?.[ordinal - 1];
+    if (!w || formKey(w.form) !== formKey(form)) continue;
+    const k = target(w.target) || index.resolveWord(w, id)?.entry.name;
+    if (!k) continue;
+    yield { group: lessonFormKey(k, form), k, w, label, id };
+  }
+}
+function lessonForms(raw, index) {
+  return new Set([...formEvents(raw, index)].map((event) => event.group));
+}
 var Relations = class {
   constructor(examples2, lex2, grammar2) {
     this.examples = examples2;
@@ -791,6 +805,7 @@ var Relations = class {
   examples;
   lex;
   grammar;
+  learned = /* @__PURE__ */ new Map();
   index;
   origins = /* @__PURE__ */ new Map();
   // 区间为左闭右开，端点相接不算重叠。同一例句引用多个块只返回一次。
@@ -905,13 +920,7 @@ function summarize(name, raw, db) {
     ).join("\n\n") || "\u6682\u65E0\u8BB0\u5F55\u3002";
   }
   const groups = /* @__PURE__ */ new Map();
-  const byBlock = new Map(rows2.map((r) => [r.id, tokens(r.line)]));
-  for (const { id, ordinal, form, label } of records(raw, "lexis:form")) {
-    const w = byBlock.get(id)?.[ordinal - 1];
-    if (!w || formKey(w.form) !== formKey(form)) continue;
-    const k = target(w.target) || db.index.resolveWord(w, id)?.entry.name;
-    if (!k) continue;
-    const group = JSON.stringify([k, formKey(form)]);
+  for (const { group, k, w, label, id } of formEvents(raw, db.index, rows2)) {
     if (!groups.has(group)) groups.set(group, /* @__PURE__ */ new Map());
     const entries2 = groups.get(group);
     if (!entries2.has(label))
@@ -1790,20 +1799,24 @@ var markers = markers_default;
 var colors = Object.fromEntries(
   Object.entries(markers).map(([label, item]) => [label, item.id])
 );
-function highlightData(entry, source) {
-  const fresh = !!entry && !!source && target(entry.firstUnit) === key(source);
+function highlightData(entry, source, learnedHere = false) {
+  const fresh = !!entry && !!source && (target(entry.firstUnit) === key(source) || learnedHere);
   return {
     class: `mousa-form-highlight${fresh ? " mousa-new" : ""}`,
     "data-mousa-pos": entry ? colors[String(entry.pos || "").trim()] || "other" : "unknown"
   };
 }
-function wordData(index, source, id, word) {
+function wordData(index, source, id, word, learned) {
   const hit = index.resolveWord(word, id);
   const entry = word.target ? index.entries.find((e) => key(e.name) === target(word.target)) : hit?.entry;
   const anchor = word.target.includes("#") ? word.target.slice(word.target.indexOf("#")) : "";
   const file = entry ? `02 Lexicon/${entry.name}.md` : "";
   return {
-    ...highlightData(entry, source),
+    ...highlightData(
+      entry,
+      source,
+      entry && learned?.has(lessonFormKey(entry.name, word.form))
+    ),
     "data-mousa-key": `${id}:${word.ordinal}:${word.form}`,
     "data-mousa-file": file,
     "data-mousa-form": word.form,
@@ -1892,7 +1905,7 @@ function projection(line) {
   for (; cursor < line.length; cursor++) positions.push(cursor);
   return { text, positions };
 }
-function plan(index, source, row, db) {
+function plan(index, source, row, db, learned = db?.learned?.get(source)) {
   const map = projection(row.line);
   const code = [...row.line.matchAll(/`+[^`]*`+/g)];
   const words = tokens(row.line).filter(
@@ -1908,7 +1921,7 @@ function plan(index, source, row, db) {
       start: start2,
       end: start2 + word.form.length,
       raw,
-      attrs: wordData(index, source, row.id, word)
+      attrs: wordData(index, source, row.id, word, learned)
     };
   }).filter((w) => w.start >= 0);
   return { ...map, words, spans: db ? waves(db, source, row) : [] };
@@ -1962,10 +1975,16 @@ function renderBlock(el, index, source, hooks, row, db) {
     let at = offset2;
     for (const item of model.words) {
       if (item.start < offset2 || item.end > end2) continue;
-      const attrs = file ? wordData(index, source, current.id, {
-        ...item.word,
-        target: file.slice("02 Lexicon/".length, -3) + (dest?.includes("#") ? dest.slice(dest.indexOf("#")) : "")
-      }) : item.attrs;
+      const attrs = file ? wordData(
+        index,
+        source,
+        current.id,
+        {
+          ...item.word,
+          target: file.slice("02 Lexicon/".length, -3) + (dest?.includes("#") ? dest.slice(dest.indexOf("#")) : "")
+        },
+        db?.learned?.get(source)
+      ) : item.attrs;
       if (!attrs["data-mousa-file"] && (!row || item.word.target)) continue;
       append2(frag, at, item.start);
       const mark = doc.createElement("span");
@@ -2107,12 +2126,17 @@ function editorBridge(host) {
   const refresh = import_state.StateEffect.define();
   const views = /* @__PURE__ */ new Set();
   const infoFor = (view) => view.state.field(import_obsidian4.editorInfoField, false);
+  const snapshots = /* @__PURE__ */ new WeakMap();
   function decorate(view) {
     const source = infoFor(view)?.file?.path, db = host.db();
     const corpus = source?.startsWith("07 Corpus/Sentences/");
     if (!source || !source.startsWith("01 Reading/") && !corpus || !db)
       return import_view.Decoration.none;
     const excluded = corpus ? excludedLines(view.state.doc) : void 0;
+    const doc = view.state.doc;
+    if (!corpus && snapshots.get(doc)?.db !== db)
+      snapshots.set(doc, { db, forms: lessonForms(doc.toString(), db.index) });
+    const learned = corpus ? void 0 : snapshots.get(doc)?.forms;
     const marks = [];
     let last = -1;
     for (const visible of view.visibleRanges) {
@@ -2124,7 +2148,7 @@ function editorBridge(host) {
         if (excluded?.has(last)) continue;
         const row = readLine(view.state.doc, line.from, corpus);
         if (!row) continue;
-        const model = plan(db.index, source, row, db);
+        const model = plan(db.index, source, row, db, learned);
         for (const { word, raw, attrs } of model.words) {
           if ((corpus || word.target) && !attrs["data-mousa-file"]) continue;
           const { class: cls, ...attributes } = attrs;
@@ -2525,6 +2549,14 @@ var Mousa = class extends import_obsidian5.Plugin {
   async loadReading() {
     const version = ++this.dataVersion;
     const db = await this.relations();
+    await Promise.all(
+      this.files(texts).map(async (file) => {
+        db.learned.set(
+          file.path,
+          lessonForms(await this.v().cachedRead(file), db.index)
+        );
+      })
+    );
     if (this.readingStopped || version !== this.dataVersion) return;
     this.closeTools();
     this.readingDB = db;
@@ -3144,7 +3176,9 @@ ${detail}`);
     });
     const watch = (f, prev = "") => {
       updateGraph(f.path, prev);
-      if ([lex, examples].some((d) => f.path.startsWith(d) || prev.startsWith(d))) {
+      if ([lex, examples, texts].some(
+        (d) => f.path.startsWith(d) || prev.startsWith(d)
+      )) {
         window.clearTimeout(repaint);
         repaint = window.setTimeout(
           () => this.loadReading().catch(problem),

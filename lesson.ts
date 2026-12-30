@@ -16,7 +16,29 @@ export function target(s: any) {
       .split(/[\]#|]/)[0],
   );
 }
+// 词条首见与新增词形是两种独立事实。用词条名和规范化拼写联合定位，
+// 既让全课重复词次共享荧光，也避免同形异义词或同词条的其他格位被误标。
+export const lessonFormKey = (name: string, form: string) =>
+  JSON.stringify([key(name), formKey(form)]);
+function* formEvents(
+  raw: string,
+  index: Index,
+  rows = sentences(raw.split(start, 1)[0]),
+) {
+  const byBlock = new Map(rows.map((r) => [r.id, tokens(r.line)]));
+  for (const { id, ordinal, form, label } of records(raw, "lexis:form")) {
+    const w = byBlock.get(id)?.[ordinal - 1];
+    if (!w || formKey(w.form) !== formKey(form)) continue;
+    const k = target(w.target) || index.resolveWord(w, id)?.entry.name;
+    if (!k) continue;
+    yield { group: lessonFormKey(k, form), k, w, label, id };
+  }
+}
+export function lessonForms(raw: string, index: Index) {
+  return new Set([...formEvents(raw, index)].map((event) => event.group));
+}
 export class Relations {
+  learned = new Map<string, Set<string>>();
   index: Index;
   origins = new Map<string, { doc: Doc; span: Span }[]>();
   constructor(
@@ -194,13 +216,7 @@ export function summarize(name: string, raw: string, db: Relations) {
   // 只在当前课文的派生视图合并。先按词条和规范化词形分组，再按分析去重，
   // 因而前后顺序不影响具体分析的优先级，也不会把同形异义词或不同格位合并。
   const groups = new Map<string, Map<string, string[]>>();
-  const byBlock = new Map(rows.map((r) => [r.id, tokens(r.line)]));
-  for (const { id, ordinal, form, label } of records(raw, "lexis:form")) {
-    const w = byBlock.get(id)?.[ordinal - 1];
-    if (!w || formKey(w.form) !== formKey(form)) continue;
-    const k = target(w.target) || db.index.resolveWord(w, id)?.entry.name;
-    if (!k) continue;
-    const group = JSON.stringify([k, formKey(form)]);
+  for (const { group, k, w, label, id } of formEvents(raw, db.index, rows)) {
     if (!groups.has(group)) groups.set(group, new Map());
     const entries = groups.get(group)!;
     if (!entries.has(label))

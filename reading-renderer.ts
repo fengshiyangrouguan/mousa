@@ -26,7 +26,13 @@ export function projection(line: string) {
   for (; cursor < line.length; cursor++) positions.push(cursor);
   return { text, positions };
 }
-export function plan(index: Index, source: string, row: Row, db?: Relations) {
+export function plan(
+  index: Index,
+  source: string,
+  row: Row,
+  db?: Relations,
+  learned = db?.learned?.get(source),
+) {
   const map = projection(row.line);
   const code = [...row.line.matchAll(/`+[^`]*`+/g)];
   const words = tokens(row.line)
@@ -48,7 +54,7 @@ export function plan(index: Index, source: string, row: Row, db?: Relations) {
         start,
         end: start + word.form.length,
         raw,
-        attrs: wordData(index, source, row.id, word),
+        attrs: wordData(index, source, row.id, word, learned),
       };
     })
     .filter((w) => w.start >= 0);
@@ -129,12 +135,18 @@ export function renderBlock(
     for (const item of model.words) {
       if (item.start < offset || item.end > end) continue;
       const attrs = file
-        ? wordData(index, source, current.id, {
-            ...item.word,
-            target:
-              file.slice("02 Lexicon/".length, -3) +
-              (dest?.includes("#") ? dest.slice(dest.indexOf("#")) : ""),
-          })
+        ? wordData(
+            index,
+            source,
+            current.id,
+            {
+              ...item.word,
+              target:
+                file.slice("02 Lexicon/".length, -3) +
+                (dest?.includes("#") ? dest.slice(dest.indexOf("#")) : ""),
+            },
+            db?.learned?.get(source),
+          )
         : item.attrs;
       if (!attrs["data-mousa-file"] && (!row || item.word.target)) continue;
       append(frag, at, item.start);
