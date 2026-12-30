@@ -23,3 +23,23 @@
 .lexis-box p {
   white-space: pre-wrap;
 }
+/* 阅读页高亮与悬浮卡：只作用于渲染 DOM，不改动 Markdown 源文。 */
+.mousa-form-highlight {
+  text-decoration: underline dotted var(--interactive-accent);
+  text-underline-offset: 0.18em;
+  cursor: help;
+}
+.mousa-hover-card {
+  position: fixed;
+  z-index: var(--layer-popover);
+  width: min(280px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: 0 6px 24px #0003;
+  cursor: pointer;
+}
+.mousa-hover-form { font-weight: 700; margin-bottom: 4px; }
+.mousa-hover-gloss { margin-bottom: 4px; }

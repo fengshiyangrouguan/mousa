@@ -1,3 +1,5 @@
+import { ReaderHover } from "./reader-hover";
+import { overlayDocumentFor, readerRectInDocument } from "./reader-frame-geometry";
 import {
   stems,
   paradigms,
@@ -202,6 +204,79 @@ function append(raw: string, s: string) {
     : raw.slice(0, i).trimEnd() + "\n\n" + s + "\n\n" + raw.slice(i);
 }
 export default class Lexis extends Plugin {
+  // 阅读模式中只添加临时 DOM 装饰，不写回课文 Markdown。
+  _popover: HTMLElement | null = null;
+  private hover!: ReaderHover;
+
+  async showPopover(target: HTMLElement) {
+    this.removePopover();
+    const path = target.dataset.mousaFile;
+    if (!path) return;
+    const file = this.v().getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    const raw = await this.v().cachedRead(file);
+    if (!target.isConnected) return;
+    const data = meta(raw);
+    // 取锚点所在窗口作为卡片宿主，兼容 Obsidian 内嵌阅读视图。
+    const hostDoc = overlayDocumentFor(target);
+    const hostWin = hostDoc.defaultView || window;
+    const card = hostDoc.body.createDiv({ cls: "mousa-hover-card" });
+    card.dataset.mousaKey = target.dataset.mousaKey || "";
+    card.createEl("div", { text: target.dataset.mousaForm || file.basename, cls: "mousa-hover-form" });
+    const gloss = data.释义 || data.gloss || "（尚未填写释义）";
+    card.createEl("div", { text: String(gloss), cls: "mousa-hover-gloss" });
+    if (data.词性) card.createEl("small", { text: String(data.词性) });
+    card.addEventListener("mouseenter", () => this.hover.keepOpen());
+    card.addEventListener("mouseleave", () => this.hover.scheduleHide());
+    card.addEventListener("click", () => this.openFile(file));
+    this._popover = card;
+    const rect = readerRectInDocument(target.getBoundingClientRect(), target.ownerDocument, hostDoc);
+    card.style.left = `${Math.max(8, Math.min(rect.left, hostWin.innerWidth - 300))}px`;
+    card.style.top = `${Math.min(hostWin.innerHeight - 24, rect.bottom + 8)}px`;
+  }
+  removePopover() {
+    this._popover?.remove();
+    this._popover = null;
+  }
+
+  private decorateReading(el: HTMLElement, index: Index) {
+    // 跳过链接、代码、控件等交互或语法敏感区域，防止重复包裹和误触。
+    const owner = el.ownerDocument;
+    const walker = owner.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      const parent = node.parentElement;
+      if (!parent || parent.closest("a, code, pre, textarea, script, style, .mousa-form-highlight, .mousa-hover-card")) continue;
+      nodes.push(node);
+    }
+    for (const node of nodes) {
+      const text = node.nodeValue || "";
+      const words = tokens(text).filter((word) => {
+        const hits = new Map(index.get(word.form).map((hit) => [hit.entry.name, hit.entry]));
+        return hits.size === 1;
+      });
+      if (!words.length || !node.parentNode) continue;
+      const fragment = owner.createDocumentFragment();
+      let at = 0;
+      for (const word of words) {
+        fragment.append(owner.createTextNode(text.slice(at, word.start)));
+        const hit = index.get(word.form)[0].entry;
+        const span = owner.createElement("span");
+        span.className = "mousa-form-highlight";
+        span.textContent = text.slice(word.start, word.end);
+        span.dataset.mousaKey = `${hit.name}:${word.form}`;
+        span.dataset.mousaFile = `${lex}${hit.name}.md`;
+        span.dataset.mousaForm = word.form;
+        span.addEventListener("mouseenter", () => this.hover.enter(span, 180));
+        span.addEventListener("mouseleave", () => this.hover.leave(span));
+        fragment.append(span);
+        at = word.end;
+      }
+      fragment.append(owner.createTextNode(text.slice(at)));
+      node.parentNode.replaceChild(fragment, node);
+    }
+  }
   v() {
     return this.app.vault;
   }
@@ -401,7 +476,9 @@ export default class Lexis extends Plugin {
     b.open();
   }
   async onload() {
+    this.hover = new ReaderHover(this);
     this.register(() => window.clearTimeout(this.timer));
+    this.register(() => { this.hover?.dispose(); this.removePopover(); });
     const watch = (f: { path: string }, prev = "") => {
       if (
         [texts, lex, grammar, examples, stems, paradigms, relations].some(
@@ -413,6 +490,11 @@ export default class Lexis extends Plugin {
     for (const event of ["modify", "delete", "create"] as const)
       this.registerEvent(this.v().on(event as "modify", (file) => watch(file)));
     this.registerEvent(this.v().on("rename", watch));
+    this.registerMarkdownPostProcessor(async (el, context) => {
+      // 首轮只在课文与已实体化例句中展示，词条、模板和其他笔记保持原样。
+      if (!context.sourcePath.startsWith(texts) && !context.sourcePath.startsWith(examples)) return;
+      try { this.decorateReading(el, await this.index()); } catch (error) { problem(error); }
+    });
     this.app.workspace.onLayoutReady(() => this.schedule());
     this.addCommand({
       id: "refresh-lessons",

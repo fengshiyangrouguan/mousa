@@ -321,7 +321,19 @@ async function ok() {
   const snapshot2 = verb.raw;
   await plugin.refresh();
   assert.equal(verb.raw, snapshot2);
-  console.log("PASS: 范式覆盖、继承、反向查询、仅索引已学形式");
+  // 阅读视图高亮必须只改临时 DOM：保留原文字节，并跳过链接/代码及歧义词形。
+  global.window = window;
+  global.document = document;
+  global.NodeFilter = window.NodeFilter;
+  const reading = document.createElement("div");
+  reading.innerHTML = "<p>παῖς</p><code>παῖς</code><a>παῖς</a>";
+  const readingIndex = { get: (form) => form === "παῖς" ? [{ entry: { name: "παῖς" } }] : [] };
+  plugin.decorateReading(reading, readingIndex);
+  assert.equal(reading.querySelectorAll(".mousa-form-highlight").length, 1);
+  assert.equal(reading.textContent, "παῖςπαῖςπαῖς");
+  plugin.decorateReading(reading, readingIndex);
+  assert.equal(reading.querySelectorAll(".mousa-form-highlight").length, 1);
+  console.log("PASS: 阅读高亮仅作用于唯一词形，跳过代码/链接且不重复包裹");  console.log("PASS: 范式覆盖、继承、反向查询、仅索引已学形式");
   console.log(
     "PASS: 导入、分句、占位、补正、重命名、词形增量、跨句摘录、整句、知识点多选与清空、消歧、重复扫描",
   );
@@ -330,4 +342,3 @@ async function ok() {
   console.error(e);
   process.exitCode = 1;
 });
-

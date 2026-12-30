@@ -23,6 +23,102 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
+// reader-frame-geometry.ts
+function overlayAnchorFor(element) {
+  let anchor = element;
+  while (anchor.ownerDocument.defaultView?.frameElement) {
+    anchor = anchor.ownerDocument.defaultView.frameElement;
+  }
+  return anchor;
+}
+function overlayDocumentFor(element) {
+  return overlayAnchorFor(element).ownerDocument;
+}
+function readerRectInDocument(rect, source, destination) {
+  let result = rect;
+  let current = source;
+  while (current !== destination) {
+    const frame = current.defaultView?.frameElement;
+    if (!frame) break;
+    const bounds = frame.getBoundingClientRect();
+    const scaleX = frame.offsetWidth ? bounds.width / frame.offsetWidth : 1;
+    const scaleY = frame.offsetHeight ? bounds.height / frame.offsetHeight : 1;
+    const left = bounds.left + (frame.clientLeft + result.left) * scaleX;
+    const top = bounds.top + (frame.clientTop + result.top) * scaleY;
+    const width = result.width * scaleX, height = result.height * scaleY;
+    result = { left, top, width, height, right: left + width, bottom: top + height };
+    current = frame.ownerDocument;
+  }
+  return result;
+}
+
+// reader-hover.ts
+var ReaderHover = class {
+  constructor(host, clock = window) {
+    this.host = host;
+    this.clock = clock;
+  }
+  host;
+  clock;
+  showing = null;
+  hiding = null;
+  target = null;
+  surfaceTarget = null;
+  // 指针停留达到延迟后才显示；快速扫过词形时不弹卡片。
+  enter(target2, delay) {
+    this.keepOpen();
+    if (this.host._popover?.dataset.mousaKey === target2.dataset.mousaKey || this.target === target2) return;
+    this.cancelOpen();
+    this.target = target2;
+    const open = () => {
+      this.showing = null;
+      if (this.target === target2 && target2.isConnected) void this.host.showPopover(target2);
+    };
+    if (delay) {
+      const clock = overlayDocumentFor(target2).defaultView || this.clock;
+      this.showing = { clock, id: clock.setTimeout(open, delay) };
+    } else open();
+  }
+  // 鼠标离开目标后延迟关闭，给用户移动到卡片上的时间。
+  leave(target2) {
+    if (this.target === target2) this.cancelOpen();
+    if (this.host._popover?.dataset.mousaKey === target2.dataset.mousaKey) this.scheduleHide();
+  }
+  // 更新卡片表面目标，避免同一目标重复触发进入/离开处理。
+  move(target2, insidePopover) {
+    if (target2 === this.surfaceTarget) return false;
+    if (this.surfaceTarget) {
+      this.cancelOpen();
+      if (!insidePopover) this.scheduleHide();
+    }
+    this.surfaceTarget = target2;
+    return true;
+  }
+  keepOpen() {
+    if (this.hiding) this.hiding.clock.clearTimeout(this.hiding.id);
+    this.hiding = null;
+  }
+  scheduleHide() {
+    this.keepOpen();
+    const clock = this.host._popover?.ownerDocument.defaultView || this.clock;
+    this.hiding = { clock, id: clock.setTimeout(() => {
+      this.hiding = null;
+      const popover = this.host._popover;
+      if (popover?.dataset.mousaResizing !== "1" && popover?.dataset.mousaEditing !== "1") this.host.removePopover();
+    }, 220) };
+  }
+  cancelOpen() {
+    if (this.showing) this.showing.clock.clearTimeout(this.showing.id);
+    this.showing = null;
+    this.target = null;
+  }
+  dispose() {
+    this.cancelOpen();
+    this.keepOpen();
+    this.surfaceTarget = null;
+  }
+};
+
 // core.ts
 var norm = (s) => s.trim().normalize("NFC");
 var greek = /\p{Script=Greek}/u;
@@ -573,6 +669,75 @@ function append(raw, s) {
   return i < 0 ? raw.trimEnd() + "\n\n" + s + "\n" : raw.slice(0, i).trimEnd() + "\n\n" + s + "\n\n" + raw.slice(i);
 }
 var Lexis = class extends import_obsidian.Plugin {
+  // 阅读模式中只添加临时 DOM 装饰，不写回课文 Markdown。
+  _popover = null;
+  hover;
+  async showPopover(target2) {
+    this.removePopover();
+    const path = target2.dataset.mousaFile;
+    if (!path) return;
+    const file = this.v().getAbstractFileByPath(path);
+    if (!(file instanceof import_obsidian.TFile)) return;
+    const raw = await this.v().cachedRead(file);
+    if (!target2.isConnected) return;
+    const data = meta(raw);
+    const hostDoc = overlayDocumentFor(target2);
+    const hostWin = hostDoc.defaultView || window;
+    const card = hostDoc.body.createDiv({ cls: "mousa-hover-card" });
+    card.dataset.mousaKey = target2.dataset.mousaKey || "";
+    card.createEl("div", { text: target2.dataset.mousaForm || file.basename, cls: "mousa-hover-form" });
+    const gloss = data.\u91CA\u4E49 || data.gloss || "\uFF08\u5C1A\u672A\u586B\u5199\u91CA\u4E49\uFF09";
+    card.createEl("div", { text: String(gloss), cls: "mousa-hover-gloss" });
+    if (data.\u8BCD\u6027) card.createEl("small", { text: String(data.\u8BCD\u6027) });
+    card.addEventListener("mouseenter", () => this.hover.keepOpen());
+    card.addEventListener("mouseleave", () => this.hover.scheduleHide());
+    card.addEventListener("click", () => this.openFile(file));
+    this._popover = card;
+    const rect = readerRectInDocument(target2.getBoundingClientRect(), target2.ownerDocument, hostDoc);
+    card.style.left = `${Math.max(8, Math.min(rect.left, hostWin.innerWidth - 300))}px`;
+    card.style.top = `${Math.min(hostWin.innerHeight - 24, rect.bottom + 8)}px`;
+  }
+  removePopover() {
+    this._popover?.remove();
+    this._popover = null;
+  }
+  decorateReading(el, index) {
+    const owner = el.ownerDocument;
+    const walker = owner.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const parent = node.parentElement;
+      if (!parent || parent.closest("a, code, pre, textarea, script, style, .mousa-form-highlight, .mousa-hover-card")) continue;
+      nodes.push(node);
+    }
+    for (const node of nodes) {
+      const text = node.nodeValue || "";
+      const words = tokens(text).filter((word) => {
+        const hits = new Map(index.get(word.form).map((hit) => [hit.entry.name, hit.entry]));
+        return hits.size === 1;
+      });
+      if (!words.length || !node.parentNode) continue;
+      const fragment = owner.createDocumentFragment();
+      let at = 0;
+      for (const word of words) {
+        fragment.append(owner.createTextNode(text.slice(at, word.start)));
+        const hit = index.get(word.form)[0].entry;
+        const span = owner.createElement("span");
+        span.className = "mousa-form-highlight";
+        span.textContent = text.slice(word.start, word.end);
+        span.dataset.mousaKey = `${hit.name}:${word.form}`;
+        span.dataset.mousaFile = `${lex}${hit.name}.md`;
+        span.dataset.mousaForm = word.form;
+        span.addEventListener("mouseenter", () => this.hover.enter(span, 180));
+        span.addEventListener("mouseleave", () => this.hover.leave(span));
+        fragment.append(span);
+        at = word.end;
+      }
+      fragment.append(owner.createTextNode(text.slice(at)));
+      node.parentNode.replaceChild(fragment, node);
+    }
+  }
   v() {
     return this.app.vault;
   }
@@ -745,7 +910,12 @@ var Lexis = class extends import_obsidian.Plugin {
     b.open();
   }
   async onload() {
+    this.hover = new ReaderHover(this);
     this.register(() => window.clearTimeout(this.timer));
+    this.register(() => {
+      this.hover?.dispose();
+      this.removePopover();
+    });
     const watch = (f, prev = "") => {
       if ([texts, lex, grammar, examples, stems, paradigms, relations].some(
         (d) => f.path.startsWith(d) || prev.startsWith(d)
@@ -755,6 +925,14 @@ var Lexis = class extends import_obsidian.Plugin {
     for (const event of ["modify", "delete", "create"])
       this.registerEvent(this.v().on(event, (file) => watch(file)));
     this.registerEvent(this.v().on("rename", watch));
+    this.registerMarkdownPostProcessor(async (el, context) => {
+      if (!context.sourcePath.startsWith(texts) && !context.sourcePath.startsWith(examples)) return;
+      try {
+        this.decorateReading(el, await this.index());
+      } catch (error) {
+        problem(error);
+      }
+    });
     this.app.workspace.onLayoutReady(() => this.schedule());
     this.addCommand({
       id: "refresh-lessons",

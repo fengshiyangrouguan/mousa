@@ -8,3 +8,8 @@
 - Any copied or substantially derived files must retain the copyright and license notice. Each such file should include a short provenance header and a record in this document describing the upstream path and local changes.
 
 No upstream code is considered incorporated until its provenance is listed here.
+
+## Selectively ported code
+
+- `reader-hover.ts` and `reader-frame-geometry.ts` are adapted from upstream `src/reader-hover.ts` and `src/reader-frame-geometry.ts` at `cccb232827b42340fa00ada846e2e0c89d27b40a`.
+- Adaptation: renamed Lexis-specific DOM data keys to Moûsa keys; retained the small timer/iframe geometry utilities for use by the future hover-card adapter. Greek matching and entry data are not included.
