@@ -23,6 +23,9 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
+// relation-graph.ts
+var import_obsidian = require("obsidian");
+
 // markers.json
 var markers_default = {
   \u540D\u8BCD: {
@@ -258,22 +261,22 @@ function morphologyGrid(root, raw, form, changed) {
         return;
       }
       const label = [title2, cells[0], cols[j]].filter(Boolean).join(" \xB7 ");
-      const button = cell2.createEl("button", { text: "\uFF0B" });
-      button.type = "button";
-      button.title = label;
-      button.setAttribute("aria-label", label);
-      button.setAttribute("aria-pressed", "false");
-      button.dataset.slot = `${i}:${j + 1}`;
-      button.onclick = () => {
+      const button2 = cell2.createEl("button", { text: "\uFF0B" });
+      button2.type = "button";
+      button2.title = label;
+      button2.setAttribute("aria-label", label);
+      button2.setAttribute("aria-pressed", "false");
+      button2.dataset.slot = `${i}:${j + 1}`;
+      button2.onclick = () => {
         const prior = selected;
         if (prior) {
           prior.setAttribute("aria-pressed", "false");
           prior.textContent = "\uFF0B";
         }
-        selected = prior === button ? void 0 : button;
+        selected = prior === button2 ? void 0 : button2;
         if (selected) {
-          button.setAttribute("aria-pressed", "true");
-          button.textContent = form;
+          button2.setAttribute("aria-pressed", "true");
+          button2.textContent = form;
         }
         changed();
       };
@@ -284,7 +287,7 @@ function morphologyGrid(root, raw, form, changed) {
 function cardFields(root, form) {
   const panel = root.createEl("div");
   panel.addClass("mousa-fields");
-  function select(label) {
+  function select2(label) {
     const el = panel.createEl("label", { text: label }).createEl("select");
     el.dataset.field = label;
     return el;
@@ -303,18 +306,18 @@ function cardFields(root, form) {
     el.value = value;
     el.dataset.initial = value;
   }
-  const gender = select("\u6027"), decl = select("\u53D8\u683C\u6CD5"), sense = select("\u6B64\u5904\u4E49\u9879"), zh = input("\u91CA\u4E49"), en = input("\u82F1\u6587\u91CA\u4E49");
+  const gender = select2("\u6027"), decl = select2("\u53D8\u683C\u6CD5"), sense = select2("\u6B64\u5904\u4E49\u9879"), zh = input("\u91CA\u4E49"), en = input("\u82F1\u6587\u91CA\u4E49");
   const tip = panel.createEl("small");
-  const draft = /* @__PURE__ */ new Map();
+  const draft2 = /* @__PURE__ */ new Map();
   let key2 = "", prior = "", list = [], locked = false;
   function remember2() {
-    if (key2 && prior) draft.set(key2 + "\n" + prior, [zh.value, en.value]);
+    if (key2 && prior) draft2.set(key2 + "\n" + prior, [zh.value, en.value]);
   }
   function switchSense() {
     remember2();
     prior = sense.value;
     const item = list.find((s) => s.id === prior);
-    [zh.value, en.value] = draft.get(key2 + "\n" + prior) ?? [
+    [zh.value, en.value] = draft2.get(key2 + "\n" + prior) ?? [
       item?.zh || "",
       item?.en || ""
     ];
@@ -618,9 +621,9 @@ function parseEntry(name, raw, meta2) {
     for (const variant of compile(v)) {
       const k = formKey(variant.surface);
       if (!forms.has(k)) forms.set(k, /* @__PURE__ */ new Map());
-      const slots = forms.get(k);
-      if (!slots.has(label)) slots.set(label, []);
-      slots.get(label).push(variant);
+      const slots2 = forms.get(k);
+      if (!slots2.has(label)) slots2.set(label, []);
+      slots2.get(label).push(variant);
     }
   }
   let section = "", head = [];
@@ -902,182 +905,300 @@ var systems = [
   "\u5B8C\u6210\u4E2D\u88AB\u52A8\u7CFB\u7EDF",
   "\u4E0D\u5B9A\u8FC7\u53BB\u88AB\u52A8\u7CFB\u7EDF"
 ];
+var roots = "03 Morphology/Roots/";
+var features = "03 Morphology/Features/";
 function rows(raw) {
   return raw.split(/\r?\n/).map((line) => {
-    const cells = line.trim().split("|").map((s) => s.trim());
-    const links2 = [...line.matchAll(/\[\[([^\]|]+)\]\]/g)].map(
-      (m) => key(m[1])
-    );
+    const cells = line.trim().split("|").map((x) => x.trim());
+    const link = (i) => key(cells[i]?.match(/^\[\[([^\]|]+)\]\]$/)?.[1] || "");
     return {
       line,
-      from: links2[0],
-      to: links2[1],
-      type: cells[2],
-      system: cells[4]
+      from: link(1),
+      to: link(3),
+      type: cells[2] || "",
+      system: cells[4] || ""
     };
   });
+}
+var same = (a, b) => a.from === b.from && a.to === b.to && a.type === b.type && (a.type !== "follows_paradigm" || a.system === b.system);
+function editEdge(raw, edge, add) {
+  const { from, type, to, system } = edge;
+  if (!from || from === to || [from, to, system].some((x) => /[\[\]|\r\n]/.test(x)))
+    throw Error("\u8BF7\u6838\u5BF9\u5173\u7CFB\u7AEF\u70B9\u4E0E\u5F62\u6001\u7CFB\u7EDF");
+  const data = rows(raw), lines = data.map((r) => r.line);
+  const match = data.filter(
+    (r) => r.from === from && r.type === type && (type === "follows_paradigm" ? r.system === system : r.to === to)
+  );
+  if (match.length > 1) throw Error("\u6709\u91CD\u590D\u7684\u6784\u8BCD\u5173\u7CFB\uFF0C\u8BF7\u5148\u6838\u5BF9\uFF1A" + from);
+  const old = match[0];
+  if (add && old?.to === to) return raw;
+  if (!add && (!old || to && old.to !== to))
+    throw Error("\u5173\u8054\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
+  if (add && !to) throw Error("\u7F3A\u5C11\u5173\u7CFB\u76EE\u6807");
+  const value = `| [[${from}]] | ${type} | [[${to}]] | ${system} |`;
+  if (old) lines.splice(data.indexOf(old), 1, ...add ? [value] : []);
+  else {
+    let last = lines.findIndex(
+      (l) => /^\s*\|\s*起点\s*\|\s*关系\s*\|\s*终点\s*\|/.test(l)
+    );
+    if (last < 0) last = data.findIndex((r) => r.from && r.to && r.type);
+    if (last < 0) throw Error("\u6784\u8BCD\u5173\u7CFB\u7F3A\u5C11\u8868\u683C");
+    while (lines[last + 1]?.trim().startsWith("|")) last++;
+    lines.splice(last + 1, 0, value);
+  }
+  return lines.join(raw.includes("\r\n") ? "\r\n" : "\n");
 }
 function setEdge(raw, name, system, dest) {
-  let found = false;
-  const line = `| [[${name}]] | follows_paradigm | [[${dest}]] | ${system} |`;
-  const lines = rows(raw).flatMap((r) => {
-    if (r.from !== name || r.type !== "follows_paradigm" || r.system !== system)
-      return [r.line];
-    if (found) throw Error("\u540C\u7CFB\u7EDF\u91CD\u590D\u6307\u5B9A\u8303\u5F0F\uFF0C\u8BF7\u5148\u68C0\u67E5\u6784\u8BCD\u5173\u7CFB\u8868");
-    found = true;
-    return dest ? [line] : [];
-  });
-  if (!found && dest) {
-    const i = lines.map((s) => s.trim().startsWith("|")).lastIndexOf(true);
-    if (i < 0) throw Error("\u6784\u8BCD\u5173\u7CFB\u7F3A\u5C11\u8868\u683C");
-    lines.splice(i + 1, 0, line);
-  }
-  return lines.join("\n");
+  if (!dest && !rows(raw).some(
+    (e) => e.from === name && e.type === "follows_paradigm" && e.system === system
+  ))
+    return raw;
+  return editEdge(
+    raw,
+    { from: name, to: dest, type: "follows_paradigm", system },
+    !!dest
+  );
 }
-function resolve(raw, nodes) {
-  const types = new Map(nodes.map((n) => [n.name, n]));
-  const data = rows(raw);
-  const views = /* @__PURE__ */ new Map();
-  function put(name, item) {
-    if (!views.has(name)) views.set(name, /* @__PURE__ */ new Set());
-    views.get(name).add(item);
+function routes(edges) {
+  const out = /* @__PURE__ */ new Map();
+  for (const e of edges) {
+    if (!out.has(e.from)) out.set(e.from, []);
+    out.get(e.from).push(e);
   }
-  const direct = data.filter((r) => r.type === "follows_paradigm");
-  for (const r of direct) {
-    const n = types.get(r.from), p = types.get(r.to);
-    if (!n || n.kind === "paradigm" || p?.kind !== "paradigm" || !r.system)
-      throw Error("\u68C0\u67E5\u8303\u5F0F\u5173\u7CFB\uFF1A" + r.line);
-    if (p.system && p.system !== r.system || n.kind === "stem" && n.system !== r.system)
-      throw Error("\u8303\u5F0F\u4E0E\u5F62\u6001\u7CFB\u7EDF\u4E0D\u5339\u914D\uFF1A" + r.line);
-  }
-  for (const n of nodes) {
-    if (n.kind === "paradigm") continue;
-    const parents2 = new Set(
-      data.filter((r) => r.type === "has_stem" && r.from === n.name).map((r) => r.to)
+  const result = [];
+  for (const [name, own] of out) {
+    const available = own.filter((e) => e.type === "has_stem").flatMap((s) => out.get(s.to) || []).filter((e) => ["has_root", "follows_paradigm"].includes(e.type));
+    const inherited = available.filter(
+      (e) => !own.some(
+        (o) => o.type === e.type && (e.type === "has_root" ? o.to === e.to : o.system === e.system)
+      )
     );
-    for (const system of new Set(direct.map((d) => d.system))) {
-      const own = direct.filter(
-        (r) => r.from === n.name && r.system === system
+    const active = [...own, ...inherited];
+    for (const e of active) {
+      const conflict = e.type === "follows_paradigm" && active.some(
+        (a) => a.type === e.type && a.system === e.system && a.to !== e.to
       );
-      if (own.length > 1) throw Error(n.name + " \u7684 " + system + " \u6709\u91CD\u590D\u6307\u5B9A");
-      const chosen = own.length ? own : direct.filter(
-        (r) => parents2.has(r.from) && types.get(r.from)?.kind === "stem" && r.system === system
+      const redundant = e.from === name && available.some((a) => same({ ...a, from: name }, e)) && !available.some(
+        (a) => a.type === "follows_paradigm" && e.type === a.type && e.system === a.system && a.to !== e.to
       );
-      const conflict = new Set(chosen.map((r) => r.to)).size > 1;
-      for (const r of chosen) {
-        const src = own.length ? "\u76F4\u63A5\u6307\u5B9A" : `\u7EE7\u627F\u81EA [[${r.from}]]`;
-        put(
-          n.name,
-          `- ${system}\uFF1A[[${r.to}]]\uFF08${conflict ? "\u5019\u9009\u51B2\u7A81\uFF0C\u5F85\u6307\u5B9A\uFF1B" : ""}${src}\uFF09`
-        );
-        if (!conflict)
-          put(
-            r.to,
-            `- ${n.kind === "stem" ? "\u8BCD\u5E72" : "\u52A8\u8BCD"}\uFF1A[[${n.name}]] \xB7 ${system} \xB7 ${src}`
-          );
-      }
+      result.push({
+        edge: { ...e, from: name },
+        via: e.from === name ? void 0 : e.from,
+        conflict,
+        redundant
+      });
     }
   }
-  return views;
+  return result;
 }
-function render(raw, items) {
-  const a = "<!-- lexis:paradigm -->", b = "<!-- /lexis:paradigm -->";
-  const block = items?.size ? [a, "", "## \u53D8\u4F4D\u8303\u5F0F\u5173\u8054", "", ...[...items].sort(), "", b].join("\n") : "";
-  if (!raw.includes(a) && !raw.includes(b))
-    return block ? raw.trimEnd() + "\n\n" + block + "\n" : raw;
-  if (raw.split(a).length !== 2 || raw.split(b).length !== 2 || raw.indexOf(a) > raw.indexOf(b))
-    throw Error("\u8303\u5F0F\u7D22\u5F15\u6807\u8BB0\u4E0D\u5B8C\u6574");
-  return raw.slice(0, raw.indexOf(a)) + block + raw.slice(raw.indexOf(b) + b.length);
+function parents(raw, name) {
+  return routes(rows(raw).filter((r) => r.from && r.to)).filter(
+    ({ edge }) => edge.from === key(name) && ["follows_paradigm", "has_feature"].includes(edge.type)
+  ).map(({ edge, via }) => ({ ...edge, from: via || edge.from }));
+}
+function stripIndexes(raw, name, table3) {
+  const edges = rows(table3).filter((r) => r.from && r.to);
+  const allowed = /* @__PURE__ */ new Set();
+  for (const e of edges) {
+    if (e.type === "has_stem" || e.type === "has_root") {
+      if (e.from === name)
+        allowed.add(
+          `- ${e.type === "has_stem" ? "\u8BCD\u5E72" : "\u8BCD\u6839"}\uFF1A[[${e.to}]]`
+        );
+      if (e.to === name)
+        allowed.add(
+          `- ${e.type === "has_stem" ? "\u8BCD\u6761" : "\u8BCD\u5E72"}\uFF1A[[${e.from}]]`
+        );
+    }
+  }
+  for (const { edge: e, via, conflict } of routes(edges)) {
+    if (e.type !== "follows_paradigm" || conflict) continue;
+    const src = via ? `\u7EE7\u627F\u81EA [[${via}]]` : "\u76F4\u63A5\u6307\u5B9A";
+    if (e.from === name) allowed.add(`- ${e.system}\uFF1A[[${e.to}]]\uFF08${src}\uFF09`);
+    if (e.to === name)
+      allowed.add(
+        `- ${e.from.startsWith("STEM-") ? "\u8BCD\u5E72" : "\u52A8\u8BCD"}\uFF1A[[${e.from}]] \xB7 ${e.system} \xB7 ${src}`
+      );
+  }
+  return raw.replace(
+    /^<!-- (lex-index:start|lexis:paradigm) -->\r?\n([\s\S]*?)^<!-- (lex-index:end|\/lexis:paradigm) -->[ \t]*(?:\r?\n|$)/gm,
+    (block, begin, body, end2) => {
+      const index = begin === "lex-index:start";
+      const [heading2, ...lines] = body.split(/\r?\n/).filter(Boolean);
+      return end2 === (index ? "lex-index:end" : "/lexis:paradigm") && heading2 === (index ? "## \u5173\u8054\u7D22\u5F15" : "## \u53D8\u4F4D\u8303\u5F0F\u5173\u8054") && lines.length && lines.every((s) => allowed.has(s)) ? "" : block;
+    }
+  );
 }
 
-// parent-picker.ts
-var features = "03 Morphology/Features/";
-function parents(raw, name) {
-  const all = rows(raw), direct = all.filter((e) => e.from === name);
-  const stems2 = new Set(
-    direct.filter((e) => e.type === "has_stem").map((e) => e.to)
-  );
-  const own = direct.filter((e) => e.type === "follows_paradigm");
-  const inherited = all.filter(
-    (e) => stems2.has(e.from) && e.type === "follows_paradigm" && !own.some((o) => o.system === e.system)
-  );
-  return [
-    ...own,
-    ...inherited,
-    ...direct.filter((e) => e.type === "has_feature")
-  ].filter((e) => e.to);
-}
-function parentPicker(panel, raw, nodes, name, kind) {
-  panel.empty();
-  const linked = parents(raw, name);
-  const boxes = [];
-  for (const node of nodes) {
-    if (node.system && kind !== "\u52A8\u8BCD") continue;
-    const edge = linked.find(
-      (e) => e.to === node.name && (node.system ? e.system === node.system : e.type === "has_feature")
-    );
-    const inherited = edge && edge.from !== name;
-    const label = panel.createEl("label");
-    const box = label.createEl("input");
-    box.type = "checkbox";
-    box.dataset.parent = node.name;
-    box.checked = !!edge;
-    box.disabled = !!inherited;
-    label.appendText(node.name + (inherited ? `\uFF08\u7EE7\u627F\u81EA ${edge.from}\uFF09` : ""));
-    boxes.push({ node, box, prior: box.checked });
-    box.onchange = () => {
-      if (!node.system) return;
-      const group = boxes.filter((x) => x.node.system === node.system);
-      if (box.checked) {
-        for (const item of group)
-          if (item.box !== box) item.box.checked = false;
-      }
-      if (!group.some((x) => !x.box.disabled && x.box.checked)) {
-        for (const item of group)
-          if (item.box.disabled) item.box.checked = item.prior;
-      }
-    };
-  }
-  panel.hidden = !boxes.length;
-  if (boxes.length)
-    panel.prepend(panel.createEl("legend", { text: "\u5173\u8054\u7236\u8282\u70B9 \xB7 \u53EF\u9009" }));
-  return (entry) => {
-    let result = raw;
-    for (const sys of new Set(
-      boxes.map((x) => x.node.system).filter(Boolean)
-    )) {
-      const choices = boxes.filter(
-        (x) => x.node.system === sys && !x.box.disabled
-      );
-      if (choices.some((x) => x.prior !== x.box.checked))
-        result = setEdge(
-          result,
-          entry,
-          sys,
-          choices.find((x) => x.box.checked)?.node.name || ""
-        );
-    }
-    for (const { node, box, prior } of boxes) {
-      if (node.system || box.checked === prior) continue;
-      const lines = rows(result);
-      if (box.checked) {
-        const last = lines.map((r) => r.line.trim().startsWith("|")).lastIndexOf(true);
-        if (last < 0) throw Error("\u6784\u8BCD\u5173\u7CFB\u8868\u7F3A\u5C11\u8868\u5934");
-        const text = lines.map((r) => r.line);
-        text.splice(
-          last + 1,
-          0,
-          `| [[${entry}]] | has_feature | [[${node.name}]] | |`
-        );
-        result = text.join("\n");
-      } else
-        result = lines.filter(
-          (r) => !(r.from === entry && r.type === "has_feature" && r.to === node.name)
-        ).map((r) => r.line).join("\n");
-    }
-    return result;
+// relation-graph.ts
+var dirs = {
+  \u8BCD\u6761: "02 Lexicon/",
+  \u8BCD\u6839: roots,
+  \u8BCD\u5E72: stems,
+  \u8303\u5F0F: paradigms,
+  \u7279\u5F81: features
+};
+var kindOf = (path) => Object.keys(dirs).find((k) => path.startsWith(dirs[k]));
+var types = {
+  \u8BCD\u6839: "has_root",
+  \u8BCD\u5E72: "has_stem",
+  \u8303\u5F0F: "follows_paradigm",
+  \u7279\u5F81: "has_feature"
+};
+function describe(path, raw) {
+  const kind = kindOf(path), name = key(path), meta2 = (0, import_obsidian.parseYaml)(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
+  const pos = String(meta2.\u8BCD\u6027 || meta2.\u8BCD\u5E72\u7C7B\u578B?.replace(/词干$/, "") || "");
+  const system = String(meta2.\u5F62\u6001\u7CFB\u7EDF || "");
+  const label = String(meta2.\u8BCD\u6839\u5F62\u5F0F || meta2.\u8BCD\u5E72\u5F62\u5F0F || meta2.lemma || name);
+  const gloss = kind === "\u8BCD\u6761" ? meaning({ name, meta: meta2, raw }) : meta2.\u6838\u5FC3\u542B\u4E49 || raw.split(/\r?\n---\r?\n/).pop()?.split(/\r?\n/).find((x) => /^[\p{L}]/u.test(x));
+  return {
+    kind,
+    name,
+    path,
+    label,
+    pos,
+    system,
+    detail: [meta2.\u8BCD\u5E72\u7C7B\u578B || pos, system, gloss].filter(Boolean).join(" \xB7 ").slice(0, 140)
   };
 }
+function slots(n) {
+  const forward = n.kind === "\u8BCD\u6761" ? ["\u8BCD\u6839", "\u8BCD\u5E72", "\u7279\u5F81"] : n.kind === "\u8BCD\u5E72" ? ["\u8BCD\u6839"] : [];
+  if (n.kind === "\u8BCD\u6761" && n.pos === "\u52A8\u8BCD" || n.kind === "\u8BCD\u5E72" && systems.includes(n.system))
+    forward.push("\u8303\u5F0F");
+  const back = n.kind === "\u8BCD\u6761" ? [] : ["\u8BCD\u6761"];
+  if (n.kind === "\u8BCD\u6839" || n.kind === "\u8303\u5F0F") back.unshift("\u8BCD\u5E72");
+  return [
+    ...forward.map((kind) => ({ kind, reverse: false })),
+    ...back.map((kind) => ({ kind, reverse: true }))
+  ];
+}
+function connect(a, b) {
+  if (b.kind === "\u8BCD\u6761" || !slots(a).some((s) => !s.reverse && s.kind === b.kind))
+    return;
+  if (b.kind === "\u8BCD\u5E72" && a.pos && a.pos !== "\u672A\u5206\u7C7B" && b.pos && b.pos !== a.pos)
+    return;
+  if (b.kind === "\u8303\u5F0F" && (!systems.includes(b.system) || a.kind === "\u8BCD\u5E72" && a.system !== b.system))
+    return;
+  return {
+    from: a.name,
+    to: b.name,
+    type: types[b.kind],
+    system: ["\u8303\u5F0F", "\u8BCD\u5E72"].includes(b.kind) ? b.system : ""
+  };
+}
+function graph(raw, all) {
+  const items = /* @__PURE__ */ new Map();
+  for (const n of all) {
+    if (items.has(n.name)) throw Error("\u5B58\u5728\u540C\u540D\u8282\u70B9\uFF0C\u65E0\u6CD5\u5B89\u5168\u5199\u5165\uFF1A" + n.name);
+    items.set(n.name, n);
+  }
+  const edges = rows(raw).filter(
+    (r) => items.has(r.from) && items.has(r.to) && Object.values(types).includes(r.type)
+  );
+  return { raw, items, links: routes(edges) };
+}
+function draft(kind, value, pos, system, template) {
+  let text = value.trim().normalize("NFC");
+  if (kind === "\u8BCD\u5E72" || kind === "\u8BCD\u6839") text = text.replace(/-+$/, "");
+  if (!text || text.length > 90 || !/^([\p{L}\p{M}\d][\p{L}\p{M}\d ·()._-]*)$/u.test(text) || text.endsWith(".") || kind === "\u8BCD\u5E72" && !/^[\p{L}]{1,16}$/u.test(pos) || ["\u8BCD\u6761", "\u7279\u5F81"].includes(kind))
+    throw Error("\u8BF7\u8F93\u5165\u6709\u6548\u7684\u8BCD\u6839\u3001\u8BCD\u5E72\u6216\u8303\u5F0F\u540D\u79F0");
+  const stem = kind === "\u8BCD\u5E72", root = kind === "\u8BCD\u6839", form = text + "-";
+  if ((kind === "\u8303\u5F0F" || stem && pos === "\u52A8\u8BCD") && !systems.includes(system))
+    throw Error("\u8BF7\u9009\u62E9\u52A8\u8BCD\u7684\u5F62\u6001\u7CFB\u7EDF");
+  const name = root ? "ROOT-" + text : stem ? `STEM-${text}-${pos}` + (pos === "\u52A8\u8BCD" && system !== systems[0] ? "-" + system : "") : text;
+  const title2 = root ? `${form} \xB7 \u8BCD\u6839` : stem ? `${form} \xB7 ${pos}\u8BCD\u5E72` : text;
+  const fields = root ? { \u8BCD\u6839\u5F62\u5F0F: form } : stem ? { \u8BCD\u5E72\u5F62\u5F0F: form, \u8BCD\u5E72\u7C7B\u578B: pos + "\u8BCD\u5E72", \u5F62\u6001\u7CFB\u7EDF: system } : { \u5F62\u6001\u7CFB\u7EDF: system };
+  let body = template.replaceAll("{{title}}", title2).replace(
+    "\u786E\u8BA4\u540E\u518D\u53BB\u6784\u8BCD\u5173\u7CFB\u8868\u6DFB\u52A0\u94FE\u63A5\u3002",
+    "\u786E\u8BA4\u540E\u5728\u5173\u7CFB\u680F\u5173\u8054\u8BCD\u6839\u6216\u8303\u5F0F\u3002"
+  );
+  for (const [k, v] of Object.entries(fields)) {
+    const field2 = new RegExp("^" + k + ":[^\\r\\n]*", "m");
+    if (!field2.test(body)) throw Error("\u8BF7\u68C0\u67E5\u6A21\u677F\u5B57\u6BB5\uFF1A" + k);
+    body = body.replace(field2, k + ": " + JSON.stringify(v));
+  }
+  const item = describe(dirs[kind] + name + ".md", body);
+  return { item, body };
+}
+var GraphStore = class {
+  constructor(app) {
+    this.app = app;
+  }
+  app;
+  file(path) {
+    const f = this.app.vault.getAbstractFileByPath(path);
+    if (!(f instanceof import_obsidian.TFile)) throw Error("\u672A\u627E\u5230 " + path);
+    return f;
+  }
+  async load() {
+    const v = this.app.vault;
+    const notes = v.getMarkdownFiles().filter((f) => kindOf(f.path));
+    const raw = await v.read(this.file(relations));
+    return graph(
+      raw,
+      await Promise.all(
+        notes.map(async (f) => describe(f.path, await v.cachedRead(f)))
+      )
+    );
+  }
+  async template(kind) {
+    if (kind === "\u8303\u5F0F")
+      return "---\ntype: paradigm\n\u5F62\u6001\u7CFB\u7EDF:\n---\n\n# {{title}}\n\n## \u6211\u5B66\u8FC7\u7684\u89C4\u5F8B\n";
+    return this.app.vault.read(this.file(`90 Templates/${kind}\u6A21\u677F.md`));
+  }
+  // 三个入口（关系栏、词条卡片、范式命令）都先检查编辑器缓冲区，再以磁盘快照为准提交。
+  async check(raw) {
+    const table3 = this.file(relations);
+    if (this.app.workspace.getLeavesOfType?.("markdown").some(
+      (l) => l.view instanceof import_obsidian.MarkdownView && l.view.file === table3 && l.view.editor.getValue().replace(/\r\n/g, "\n") !== raw.replace(/\r\n/g, "\n")
+    ))
+      throw Error("\u8BF7\u5148\u4FDD\u5B58\u6784\u8BCD\u5173\u7CFB\u8868");
+    if (await this.app.vault.read(table3) !== raw)
+      throw Error("\u5173\u7CFB\u8868\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+    return table3;
+  }
+  async update(raw, next) {
+    if (next === raw) return;
+    const table3 = await this.check(raw);
+    await this.app.vault.process(table3, (current) => {
+      if (current !== raw) throw Error("\u5173\u7CFB\u8868\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+      return next;
+    });
+  }
+  async commit(g, e, add, create) {
+    const v = this.app.vault;
+    if (create) await this.check(g.raw);
+    const next = editEdge(g.raw, e, add);
+    const endpoints = [];
+    for (const id of [e.from, e.to]) {
+      if (create?.item.name === id) {
+        if (g.items.has(id) || v.getAbstractFileByPath(create.item.path))
+          throw Error("\u5DF2\u5B58\u5728\u540C\u540D\u8282\u70B9\uFF0C\u8BF7\u9009\u62E9\u5DF2\u6709\u8282\u70B9");
+        endpoints.push(create.item);
+        continue;
+      }
+      const n = g.items.get(id);
+      if (!n) throw Error("\u8282\u70B9\u5DF2\u4E0D\u5B58\u5728");
+      endpoints.push(describe(n.path, await v.read(this.file(n.path))));
+    }
+    const expected = connect(endpoints[0], endpoints[1]);
+    if (add && (!expected || !same(expected, e) || expected.system !== e.system))
+      throw Error("\u7C7B\u578B\u6216\u5F62\u6001\u7CFB\u7EDF\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+    if (create) await v.create(create.item.path, create.body);
+    try {
+      await this.update(g.raw, next);
+    } catch (error) {
+      if (create)
+        throw Error(
+          "\u5DF2\u521B\u5EFA " + create.item.name + "\uFF0C\u4F46\u5199\u5165\u5173\u8054\u5931\u8D25\uFF0C\u8BF7\u4ECE\u5DF2\u6709\u8282\u70B9\u91CD\u65B0\u5173\u8054\u3002" + String(error)
+        );
+      throw error;
+    }
+  }
+};
+
+// relation-bar.ts
+var import_obsidian2 = require("obsidian");
 
 // supplements.ts
 var title = "## \u8865\u5145\u8BCD\u5F62";
@@ -1164,6 +1285,452 @@ var latin = {
 };
 function searchKey(value) {
   return formKey(value).normalize("NFD").replace(/\p{M}/gu, "").replace(/[α-ω]/g, (c) => latin[c] || c);
+}
+
+// relation-bar.ts
+var fail = (err) => new import_obsidian2.Notice(
+  "Mo\xFBsa \xB7 " + (err instanceof Error ? err.message : String(err)),
+  7500
+);
+function button(el, label, action, description = label) {
+  const b = el.createEl("button", { text: label });
+  b.type = "button";
+  b.title = description;
+  b.setAttribute("aria-label", description);
+  b.onclick = action;
+  return b;
+}
+function select(el, title2, options) {
+  const field2 = el.createEl("label", { text: title2 }).createEl("select");
+  for (const value of options) field2.createEl("option", { value, text: value });
+  return field2;
+}
+function confirmChange(app, title2, note, label, action) {
+  const modal = new import_obsidian2.Modal(app);
+  modal.setTitle(title2);
+  modal.contentEl.createEl("p", { text: note });
+  const row = modal.contentEl.createEl("div");
+  row.addClass("mousa-rel-actions");
+  button(row, "\u53D6\u6D88", () => modal.close());
+  const ok = button(row, label, async () => {
+    ok.disabled = true;
+    try {
+      await action();
+      modal.close();
+    } catch (err) {
+      fail(err);
+      ok.disabled = false;
+    }
+  });
+  ok.addClass("mod-cta");
+  modal.open();
+}
+function choose(store, g, source, slot, save) {
+  const { kind, reverse } = slot, modal = new import_obsidian2.Modal(store.app), host = modal.contentEl;
+  modal.setTitle(`\u5173\u8054${kind} \xB7 ${source.label}`);
+  host.addClass("mousa-rel-picker");
+  const input = host.createEl("input");
+  input.type = "search";
+  input.placeholder = `\u641C\u7D22${kind} \xB7 \u5E0C\u814A\u6587\u3001\u8F6C\u5199\u6216\u8BF4\u660E`;
+  input.setAttribute("aria-label", input.placeholder);
+  const list = host.createEl("div");
+  list.addClass("mousa-rel-results");
+  const footer = host.createEl("div");
+  let busy = false;
+  const make = (target2) => reverse ? connect(target2, source) : connect(source, target2);
+  const options = [...g.items.values()].filter((n) => n.kind === kind && make(n)).sort((a, b) => a.label.localeCompare(b.label, "el"));
+  const submit = async (e, create) => {
+    if (busy) return;
+    busy = true;
+    try {
+      await save(e, true, create);
+      modal.close();
+    } catch (err) {
+      fail(err);
+    } finally {
+      busy = false;
+    }
+  };
+  const pick = (e, create) => {
+    const old = g.links.find(
+      (r) => !r.via && r.edge.from === e.from && r.edge.type === "follows_paradigm" && e.type === r.edge.type && r.edge.system === e.system
+    );
+    if (old)
+      confirmChange(
+        store.app,
+        "\u66FF\u6362\u76F4\u63A5\u8303\u5F0F\uFF1F",
+        `${e.from} \xB7 ${e.system}\uFF1A${old.edge.to} \u2192 ${e.to}\u3002\u4E0D\u4FEE\u6539\u53D8\u4F4D\u8868\u3002`,
+        "\u66FF\u6362",
+        () => submit(e, create)
+      );
+    else void submit(e, create);
+  };
+  const form = () => {
+    footer.replaceChildren();
+    const entry = footer.createEl("label", { text: kind === "\u8303\u5F0F" ? "\u8303\u5F0F\u540D\u79F0" : kind + "\u5F62\u5F0F" }).createEl("input");
+    entry.value = input.value.trim();
+    const stem = kind === "\u8BCD\u5E72";
+    const pos = stem ? source.kind === "\u8BCD\u6761" && source.pos && source.pos !== "\u672A\u5206\u7C7B" ? [source.pos] : source.kind === "\u8303\u5F0F" ? ["\u52A8\u8BCD"] : ["\u52A8\u8BCD", "\u540D\u8BCD", "\u5F62\u5BB9\u8BCD", "\u4EE3\u8BCD", "\u6570\u8BCD", "\u5176\u4ED6"] : [];
+    const category = pos.length > 1 ? select(footer, "\u8BCD\u5E72\u7C7B\u578B", pos) : void 0;
+    const sys = kind === "\u8303\u5F0F" || stem ? select(
+      footer,
+      "\u5F62\u6001\u7CFB\u7EDF",
+      source.system && systems.includes(source.system) ? [source.system] : systems
+    ) : void 0;
+    const part = () => category?.value || pos[0] || "";
+    const update = () => {
+      if (sys) sys.parentElement.hidden = stem && part() !== "\u52A8\u8BCD";
+    };
+    if (category) category.onchange = update;
+    update();
+    const bar = footer.createEl("div");
+    bar.addClass("mousa-rel-actions");
+    button(bar, "\u8FD4\u56DE", refresh);
+    const create = button(bar, "\u521B\u5EFA\u5E76\u5173\u8054", async () => {
+      create.disabled = true;
+      try {
+        const system = stem && part() !== "\u52A8\u8BCD" ? ["\u540D\u8BCD", "\u5F62\u5BB9\u8BCD", "\u4EE3\u8BCD", "\u51A0\u8BCD", "\u6570\u8BCD"].includes(part()) ? part() + "\u53D8\u683C" : "" : sys?.value || "";
+        const d = draft(
+          kind,
+          entry.value,
+          part(),
+          system,
+          await store.template(kind)
+        );
+        if (g.items.has(d.item.name)) throw Error("\u5DF2\u5B58\u5728\u540C\u540D\u8282\u70B9\uFF0C\u8BF7\u8FD4\u56DE\u641C\u7D22");
+        const edge = make(d.item);
+        if (!edge) throw Error("\u8282\u70B9\u4E0D\u7B26\u5408\u5F53\u524D\u8BCD\u6027\u6216\u5F62\u6001\u7CFB\u7EDF");
+        pick(edge, d);
+      } catch (err) {
+        fail(err);
+      } finally {
+        create.disabled = false;
+      }
+    });
+    create.addClass("mod-cta");
+    entry.focus();
+  };
+  function refresh() {
+    list.replaceChildren();
+    footer.replaceChildren();
+    const q2 = searchKey(input.value);
+    const hits = options.filter(
+      (n) => searchKey([n.label, n.name, n.detail].join(" ")).includes(q2)
+    );
+    for (const n of hits.slice(0, 60)) {
+      const edge = make(n);
+      const linked = g.links.find(
+        (r) => r.edge.from === edge.from && r.edge.to === edge.to && r.edge.type === edge.type
+      );
+      const btn = button(
+        list,
+        n.label,
+        () => pick(edge),
+        [n.label, n.detail].filter(Boolean).join(" \xB7 ")
+      );
+      btn.disabled = !!linked && !linked.conflict;
+      btn.createEl("small", {
+        text: [
+          linked ? linked.conflict ? "\u6307\u5B9A\u4E3A\u76F4\u63A5\u8303\u5F0F" : linked.via ? "\u5DF2\u7EE7\u627F" : "\u5DF2\u5173\u8054" : "",
+          n.detail
+        ].filter(Boolean).join(" \xB7 ")
+      });
+    }
+    if (!hits.length) list.createEl("p", { text: "\u6CA1\u6709\u5339\u914D\u7684" + kind });
+    if (hits.length > 60)
+      list.createEl("small", { text: "\u4EC5\u663E\u793A\u524D 60 \u9879\uFF0C\u8BF7\u7EE7\u7EED\u8F93\u5165\u7F29\u5C0F\u8303\u56F4\u3002" });
+    if (["\u8BCD\u6839", "\u8BCD\u5E72", "\u8303\u5F0F"].includes(kind))
+      button(footer, `\uFF0B \u65B0\u5EFA${kind}`, form);
+  }
+  input.oninput = refresh;
+  input.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      list.querySelector("button:enabled")?.click();
+    }
+  };
+  refresh();
+  modal.open();
+  input.focus();
+}
+function paint(el, store, g, n, refresh) {
+  const save = async (e, add, d) => {
+    await store.commit(g, e, add, d);
+    refresh();
+  };
+  const jump = (i) => void store.app.workspace.openLinkText(i.path, n.path, "tab").catch(fail);
+  el.replaceChildren();
+  el.addClass("mousa-rel");
+  el.setAttribute("role", "group");
+  el.setAttribute("aria-label", "\u6784\u8BCD\u5173\u7CFB");
+  el.contentEditable = "false";
+  const all = slots(n);
+  for (const slot of all) {
+    const { kind, reverse } = slot;
+    const links2 = g.links.filter(
+      (r) => reverse ? r.edge.to === n.name && g.items.get(r.edge.from)?.kind === kind : r.edge.from === n.name && g.items.get(r.edge.to)?.kind === kind
+    );
+    if (reverse)
+      links2.sort((a, b) => {
+        const left = g.items.get(a.edge.from), right = g.items.get(b.edge.from);
+        return left.pos.localeCompare(right.pos, "zh") || left.label.localeCompare(right.label, "el");
+      });
+    const row = el.createEl("div");
+    row.addClass("mousa-rel-row");
+    row.createEl("span", { text: kind }).addClass("mousa-rel-kind");
+    const group = row.createEl("div");
+    group.addClass("mousa-rel-group");
+    for (const r of links2) {
+      const { edge, via, conflict, redundant } = r;
+      const target2 = g.items.get(reverse ? edge.from : edge.to);
+      const origin = via ? g.items.get(via) : void 0;
+      const path = [
+        g.items.get(edge.from)?.label,
+        origin?.label,
+        g.items.get(edge.to)?.label
+      ].filter(Boolean).join(" \u2192 ");
+      const chip = group.createEl("span");
+      chip.addClass("mousa-rel-chip");
+      const info = [
+        target2.detail,
+        edge.type === "follows_paradigm" && !target2.detail.includes(edge.system) ? edge.system : "",
+        conflict ? "\u5019\u9009\u51B2\u7A81\uFF0C\u8BF7\u76F4\u63A5\u6307\u5B9A" : "",
+        path
+      ].filter(Boolean).join("\n");
+      const link = button(chip, target2.label, () => jump(target2), info);
+      if (reverse && target2.kind === "\u8BCD\u6761" && target2.pos)
+        link.createEl("small", { text: target2.pos });
+      if (conflict) chip.createEl("small", { text: "\u5F85\u6307\u5B9A" });
+      if (origin) {
+        chip.addClass("is-inherited");
+        button(
+          chip,
+          "\u2197",
+          () => jump(origin),
+          "\u7EE7\u627F\u81EA " + origin.label + " \xB7 " + path
+        );
+      } else
+        button(
+          chip,
+          redundant ? "\u53BB\u91CD" : "\xD7",
+          () => confirmChange(
+            store.app,
+            redundant ? "\u6539\u4E3A\u7531\u8BCD\u5E72\u7EE7\u627F\uFF1F" : "\u89E3\u9664\u76F4\u63A5\u5173\u8054\uFF1F",
+            path + (redundant ? "\u3002\u79FB\u9664\u91CD\u590D\u7684\u76F4\u63A5\u5173\u7CFB\uFF0C\u4FDD\u7559\u7EE7\u627F\u8DEF\u5F84\u3002" : "\u3002\u53EA\u89E3\u9664\u8FD9\u6761\u5173\u7CFB\uFF0C\u4E0D\u5220\u9664\u7B14\u8BB0\u3002"),
+            "\u786E\u8BA4\u89E3\u9664",
+            () => save(edge, false)
+          ),
+          redundant ? "\u5DF2\u6709\u76F8\u540C\u7684\u8BCD\u5E72\u7EE7\u627F\uFF0C\u68C0\u67E5\u91CD\u590D\u5173\u7CFB" : "\u89E3\u9664\u5173\u8054\uFF1A" + path
+        );
+    }
+    button(
+      group,
+      "\uFF0B",
+      () => choose(store, g, n, slot, save),
+      "\u5173\u8054" + kind
+    ).addClass("mousa-rel-add");
+  }
+}
+function place(view, bar) {
+  const mode = view.getMode() === "preview", root = view.contentEl;
+  const outer = root.querySelector(
+    mode ? ".markdown-preview-view" : ".markdown-source-view"
+  );
+  if (!outer) return;
+  const header2 = outer.querySelector(
+    mode ? ".markdown-preview-sizer > .mod-header" : ".cm-sizer > .inline-title"
+  );
+  if (header2) {
+    if (mode) {
+      if (bar.parentElement !== header2) header2.append(bar);
+    } else if (header2.nextElementSibling !== bar) header2.after(bar);
+  } else {
+    const host = outer.querySelector(
+      mode ? ".markdown-preview-sizer" : ".cm-sizer"
+    ) || outer;
+    if (bar.parentElement !== host) host.prepend(bar);
+  }
+}
+function mountRelations(plugin) {
+  const store = new GraphStore(plugin.app), ws = plugin.app.workspace;
+  const mounted = /* @__PURE__ */ new Map();
+  let snapshot, pending, timer, stopped = false, revision = 0;
+  function schedule(invalidate = false) {
+    if (stopped) return;
+    if (invalidate) {
+      snapshot = void 0;
+      pending = void 0;
+      revision++;
+    }
+    window.clearTimeout(timer);
+    timer = window.setTimeout(
+      () => void draw().catch(fail),
+      invalidate ? 120 : 25
+    );
+  }
+  async function draw() {
+    const views = ws.getLeavesOfType("markdown").map((l) => l.view).filter(
+      (v) => v instanceof import_obsidian2.MarkdownView && !!v.file && !!kindOf(v.file.path)
+    );
+    for (const [v, m] of mounted)
+      if (!views.includes(v) || m.path !== v.file?.path) {
+        m.observer.disconnect();
+        m.bar.remove();
+        mounted.delete(v);
+      }
+    if (!views.length) return;
+    const version = revision;
+    if (!snapshot) {
+      const request = pending ??= store.load();
+      let result;
+      try {
+        result = await request;
+      } finally {
+        if (request === pending) pending = void 0;
+      }
+      if (stopped || version !== revision) return;
+      snapshot = result;
+    }
+    for (const v of views) {
+      if (!v.file) continue;
+      const node = snapshot.items.get(key(v.file.basename));
+      if (!node || node.path !== v.file.path) continue;
+      let m = mounted.get(v);
+      if (!m) {
+        const doc = v.contentEl.ownerDocument, bar = doc.createElement("div");
+        const observer = new doc.defaultView.MutationObserver(() => {
+          if (v.file?.path !== node.path) schedule();
+          else place(v, bar);
+        });
+        observer.observe(v.contentEl, { childList: true, subtree: true });
+        m = { observer, bar, path: node.path };
+        mounted.set(v, m);
+      }
+      if (m.data !== snapshot) {
+        paint(m.bar, store, snapshot, node, () => schedule(true));
+        m.data = snapshot;
+      }
+      place(v, m.bar);
+    }
+  }
+  for (const evt of [
+    "file-open",
+    "layout-change",
+    "active-leaf-change"
+  ])
+    plugin.registerEvent(ws.on(evt, () => schedule()));
+  ws.onLayoutReady(() => schedule());
+  plugin.register(() => {
+    stopped = true;
+    window.clearTimeout(timer);
+    for (const m of mounted.values()) {
+      m.observer.disconnect();
+      m.bar.remove();
+    }
+    mounted.clear();
+  });
+  return (path, prev) => {
+    if ([path, prev].some((p) => p === relations || kindOf(p))) schedule(true);
+  };
+}
+async function cleanLegacy(app) {
+  const store = new GraphStore(app), table3 = store.file(relations), v = app.vault, edges = await v.read(table3);
+  const plans = [];
+  for (const f of v.getMarkdownFiles().filter((f2) => kindOf(f2.path))) {
+    const raw = await v.read(f);
+    if (!/<!-- (lex-index:start|lexis:paradigm) -->/.test(raw)) continue;
+    const next = stripIndexes(raw, key(f.basename), edges);
+    if (raw !== next) plans.push({ f, raw, next });
+  }
+  if (!plans.length) {
+    new import_obsidian2.Notice("\u6CA1\u6709\u53EF\u5B89\u5168\u6E05\u7406\u7684\u65E7\u7D22\u5F15");
+    return;
+  }
+  confirmChange(
+    app,
+    "\u6E05\u7406\u65E7\u7248\u81EA\u52A8\u7D22\u5F15\uFF1F",
+    `\u5171 ${plans.length} \u4EFD\u7B14\u8BB0\u3002\u4EC5\u79FB\u9664\u53EF\u7531\u5F53\u524D\u5173\u7CFB\u8868\u8FD8\u539F\u7684\u300C\u5173\u8054\u7D22\u5F15\u300D\u548C\u300C\u53D8\u4F4D\u8303\u5F0F\u5173\u8054\u300D\u533A\u5757\u3002\u542B\u989D\u5916\u6587\u5B57\u3001\u672A\u4FDD\u5B58\u6216\u5DF2\u53D8\u5316\u7684\u5185\u5BB9\u4F1A\u4FDD\u7559\u3002`,
+    "\u6E05\u7406\u65E7\u7D22\u5F15",
+    async () => {
+      let count = 0;
+      for (const { f, raw, next } of plans) {
+        if (await v.read(table3) !== edges) break;
+        if (app.workspace.getLeavesOfType("markdown").some(
+          (l) => l.view instanceof import_obsidian2.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
+        ))
+          continue;
+        await v.process(f, (now) => {
+          if (now !== raw) return now;
+          count++;
+          return next;
+        });
+      }
+      new import_obsidian2.Notice(`\u5DF2\u6E05\u7406 ${count} \u4EFD\u7B14\u8BB0\uFF0C\u8DF3\u8FC7 ${plans.length - count} \u4EFD`);
+    }
+  );
+}
+
+// parent-picker.ts
+function parentPicker(panel, raw, nodes, name, kind) {
+  panel.empty();
+  const linked = parents(raw, name);
+  const boxes = [];
+  for (const node of nodes) {
+    if (node.system && kind !== "\u52A8\u8BCD") continue;
+    const edge = linked.find(
+      (e) => e.to === node.name && (node.system ? e.system === node.system : e.type === "has_feature")
+    );
+    const inherited = edge && edge.from !== name;
+    const label = panel.createEl("label");
+    const box = label.createEl("input");
+    box.type = "checkbox";
+    box.dataset.parent = node.name;
+    box.checked = !!edge;
+    box.disabled = !!inherited;
+    label.appendText(node.name + (inherited ? `\uFF08\u7EE7\u627F\u81EA ${edge.from}\uFF09` : ""));
+    boxes.push({ node, box, prior: box.checked });
+    box.onchange = () => {
+      if (!node.system) return;
+      const group = boxes.filter((x) => x.node.system === node.system);
+      if (box.checked) {
+        for (const item of group)
+          if (item.box !== box) item.box.checked = false;
+      }
+      if (!group.some((x) => !x.box.disabled && x.box.checked)) {
+        for (const item of group)
+          if (item.box.disabled) item.box.checked = item.prior;
+      }
+    };
+  }
+  panel.hidden = !boxes.length;
+  if (boxes.length)
+    panel.prepend(panel.createEl("legend", { text: "\u5173\u8054\u7236\u8282\u70B9 \xB7 \u53EF\u9009" }));
+  return (entry) => {
+    let result = raw;
+    for (const sys of new Set(
+      boxes.map((x) => x.node.system).filter(Boolean)
+    )) {
+      const choices = boxes.filter(
+        (x) => x.node.system === sys && !x.box.disabled
+      );
+      if (choices.some((x) => x.prior !== x.box.checked))
+        result = setEdge(
+          result,
+          entry,
+          sys,
+          choices.find((x) => x.box.checked)?.node.name || ""
+        );
+    }
+    for (const { node, box, prior } of boxes) {
+      if (node.system || box.checked === prior) continue;
+      result = editEdge(
+        result,
+        { from: entry, type: "has_feature", to: node.name, system: "" },
+        box.checked
+      );
+    }
+    return result;
+  };
 }
 
 // interaction.ts
@@ -1443,7 +2010,7 @@ var SourceIndex = class {
 // editor-bridge.ts
 var import_view = require("@codemirror/view");
 var import_state = require("@codemirror/state");
-var import_obsidian = require("obsidian");
+var import_obsidian3 = require("obsidian");
 function readLine(doc, at, corpus = false) {
   const line = doc.lineAt(at);
   if (corpus) {
@@ -1487,7 +2054,7 @@ function excludedLines(doc) {
 function editorBridge(host) {
   const refresh = import_state.StateEffect.define();
   const views = /* @__PURE__ */ new Set();
-  const infoFor = (view) => view.state.field(import_obsidian.editorInfoField, false);
+  const infoFor = (view) => view.state.field(import_obsidian3.editorInfoField, false);
   function decorate(view) {
     const source = infoFor(view)?.file?.path, db = host.db();
     const corpus = source?.startsWith("07 Corpus/Sentences/");
@@ -1570,7 +2137,7 @@ function editorBridge(host) {
       }
       update(u) {
         this.syncTables();
-        if (u.docChanged || u.viewportChanged || infoFor(u.view)?.file?.path !== u.startState.field(import_obsidian.editorInfoField, false)?.file?.path || u.transactions.some((t) => t.effects.some((e) => e.is(refresh))))
+        if (u.docChanged || u.viewportChanged || infoFor(u.view)?.file?.path !== u.startState.field(import_obsidian3.editorInfoField, false)?.file?.path || u.transactions.some((t) => t.effects.some((e) => e.is(refresh))))
           this.decorations = decorate(this.view);
         if (u.docChanged || u.selectionSet) {
           this.view.dom.ownerDocument.defaultView.clearTimeout(this.timer);
@@ -1780,7 +2347,7 @@ var ReaderHover = class {
 };
 
 // main.ts
-var import_obsidian2 = require("obsidian");
+var import_obsidian4 = require("obsidian");
 var lex = "02 Lexicon/";
 var texts = "01 Reading/";
 var examples = "07 Corpus/Sentences/";
@@ -1791,7 +2358,7 @@ var day = () => {
   return new Date(t.valueOf() - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 };
 var uid = () => crypto.randomUUID().slice(0, 12);
-var meta = (raw) => (0, import_obsidian2.parseYaml)(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
+var meta = (raw) => (0, import_obsidian4.parseYaml)(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
 var safe = (s) => {
   s = norm(s);
   if (!s || /[\\/:*?"<>|#^[\]\r\n]/.test(s) || s.endsWith("."))
@@ -1806,7 +2373,7 @@ function field(raw, key2, value) {
   const row = key2 + ": " + (value ? q(value) : ""), re = new RegExp("^" + key2 + ":.*$", "m");
   return (re.test(m[0]) ? m[0].replace(re, () => row) : m[0].replace(/\n---$/, "\n" + row + "\n---")) + raw.slice(m[0].length);
 }
-var Box = class extends import_obsidian2.Modal {
+var Box = class extends import_obsidian4.Modal {
   busy = false;
   constructor(app, title2) {
     super(app);
@@ -1848,7 +2415,7 @@ var Box = class extends import_obsidian2.Modal {
   }
 };
 function problem(e) {
-  new import_obsidian2.Notice("Mo\xFBsa \xB7 " + (e instanceof Error ? e.message : String(e)), 8e3);
+  new import_obsidian4.Notice("Mo\xFBsa \xB7 " + (e instanceof Error ? e.message : String(e)), 8e3);
 }
 function remember(raw, id, n, form, label, sense = "") {
   const prefix = "<!-- mousa:word " + JSON.stringify([id, n]).slice(0, -1) + ",";
@@ -1882,7 +2449,7 @@ function append(raw, s) {
   const i = raw.indexOf("<!-- lex-index:start -->");
   return i < 0 ? raw.trimEnd() + "\n\n" + s + "\n" : raw.slice(0, i).trimEnd() + "\n\n" + s + "\n\n" + raw.slice(i);
 }
-var Mousa = class extends import_obsidian2.Plugin {
+var Mousa = class extends import_obsidian4.Plugin {
   // 阅读模式中只添加临时 DOM 装饰，不写回课文 Markdown。
   _popover = null;
   hover;
@@ -1941,7 +2508,7 @@ var Mousa = class extends import_obsidian2.Plugin {
         throw Error("\u8BFE\u6587\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
       if (!ed) {
         const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
-          (l) => l.view instanceof import_obsidian2.MarkdownView && l.view.file === f && l.view.getMode() === "source" && l.view.editor.getValue() !== raw
+          (l) => l.view instanceof import_obsidian4.MarkdownView && l.view.file === f && l.view.getMode() === "source" && l.view.editor.getValue() !== raw
         );
         if (dirty || await this.v().read(f) !== raw)
           throw Error("\u8BFE\u6587\u5DF2\u6539\u53D8\uFF0C\u8BF7\u4FDD\u5B58\u540E\u91CD\u65B0\u9009\u62E9");
@@ -1994,7 +2561,7 @@ var Mousa = class extends import_obsidian2.Plugin {
         );
       } else {
         const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
-          (l) => l.view instanceof import_obsidian2.MarkdownView && l.view.file === file && l.view.getMode() === "source" && l.view.editor.getValue() !== snapshot
+          (l) => l.view instanceof import_obsidian4.MarkdownView && l.view.file === file && l.view.getMode() === "source" && l.view.editor.getValue() !== snapshot
         );
         if (dirty || this.v().getAbstractFileByPath(file.path) !== file)
           throw Error("\u7B14\u8BB0\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u4FDD\u5B58\u540E\u91CD\u65B0\u9009\u62E9");
@@ -2013,7 +2580,7 @@ ${detail}`);
         });
         confirm.button("\u786E\u8BA4" + title2, async () => {
           await patch(file, snapshot, rec);
-          new import_obsidian2.Notice(`\u5DF2${title2}\uFF0C\u8BCD\u6761\u548C\u8BCD\u5F62\u8868\u672A\u6539\u52A8`);
+          new import_obsidian4.Notice(`\u5DF2${title2}\uFF0C\u8BCD\u6761\u548C\u8BCD\u5F62\u8868\u672A\u6539\u52A8`);
         });
         confirm.open();
       });
@@ -2053,16 +2620,16 @@ ${detail}`);
     for (const rec of events) {
       const options = [.../* @__PURE__ */ new Set([rec.label, collectOnly, ...labels])];
       if (options.length > 1) {
-        const select = b.select("\u672C\u8BFE\u6C47\u603B\u4E2D\u7684\u5206\u6790", options);
+        const select2 = b.select("\u672C\u8BFE\u6C47\u603B\u4E2D\u7684\u5206\u6790", options);
         const save = b.button("\u4FEE\u6539\u8FD9\u6761\u5B66\u4E60\u8BB0\u5F55", async () => {
           const ending = ctx.raw.slice(rec.from, rec.to).match(/\r?\n$/)?.[0] || "";
-          const line = "<!-- lexis:form " + JSON.stringify([rec.id, rec.ordinal, rec.form, select.value]) + " -->" + ending;
+          const line = "<!-- lexis:form " + JSON.stringify([rec.id, rec.ordinal, rec.form, select2.value]) + " -->" + ending;
           await patch(ctx.f, ctx.raw, rec, line);
-          new import_obsidian2.Notice("\u5DF2\u4FEE\u6539\u5B66\u4E60\u8BB0\u5F55\uFF0C\u4E0D\u5F71\u54CD\u672C\u6B21\u4EBA\u5DE5\u5206\u6790");
+          new import_obsidian4.Notice("\u5DF2\u4FEE\u6539\u5B66\u4E60\u8BB0\u5F55\uFF0C\u4E0D\u5F71\u54CD\u672C\u6B21\u4EBA\u5DE5\u5206\u6790");
         });
         save.disabled = true;
-        select.onchange = () => {
-          save.disabled = select.value === rec.label;
+        select2.onchange = () => {
+          save.disabled = select2.value === rec.label;
         };
       } else b.note(rec.label);
       remove(
@@ -2085,7 +2652,7 @@ ${detail}`);
     const activeWord = selected || intent && selectedWord(intent.pick);
     const matches = (activeWord && intent ? this.readingDB?.index.matches(activeWord, intent.pick.first.id) : this.readingDB?.index.get(form || "")) || [];
     const file = path && this.v().getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian2.TFile) && !intent) return;
+    if (!(file instanceof import_obsidian4.TFile) && !intent) return;
     const hostDoc = overlayDocumentFor(target2), hostWin = hostDoc.defaultView || window;
     const card = hostDoc.createElement("div");
     card.className = "mousa-hover-card";
@@ -2094,17 +2661,17 @@ ${detail}`);
     actions.className = "mousa-tools";
     actions.setAttribute("role", "toolbar");
     actions.setAttribute("aria-label", sentence ? "\u4F8B\u53E5\u64CD\u4F5C" : "\u8BCD\u6C47\u64CD\u4F5C");
-    const button = (label, fn) => {
-      const button2 = hostDoc.createElement("button");
-      button2.type = "button";
-      button2.textContent = label;
-      button2.addEventListener("mousedown", (ev) => ev.preventDefault());
-      button2.addEventListener("click", (ev) => {
+    const button2 = (label, fn) => {
+      const button3 = hostDoc.createElement("button");
+      button3.type = "button";
+      button3.textContent = label;
+      button3.addEventListener("mousedown", (ev) => ev.preventDefault());
+      button3.addEventListener("click", (ev) => {
         ev.stopPropagation();
         this.closeTools();
         void fn().catch(problem);
       });
-      actions.append(button2);
+      actions.append(button3);
     };
     const anchorLink = selected?.target?.includes("#") ? selected.target.slice(selected.target.indexOf("#")) : target2.dataset.mousaAnchor || "";
     const openEntry = (file2) => anchorLink ? this.app.workspace.openLinkText(
@@ -2114,14 +2681,14 @@ ${detail}`);
     ) : this.openFile(file2);
     if (intent) {
       if (sentence) {
-        button("\u6458\u5F55\u4F8B\u53E5", () => this.runTool(intent, "extract"));
-        button("\u67E5\u770B\u5173\u8054\u4F8B\u53E5", () => this.runTool(intent, "related"));
-      } else if (file instanceof import_obsidian2.TFile) {
-        button("\u6253\u5F00\u8BCD\u6761", () => openEntry(file));
+        button2("\u6458\u5F55\u4F8B\u53E5", () => this.runTool(intent, "extract"));
+        button2("\u67E5\u770B\u5173\u8054\u4F8B\u53E5", () => this.runTool(intent, "related"));
+      } else if (file instanceof import_obsidian4.TFile) {
+        button2("\u6253\u5F00\u8BCD\u6761", () => openEntry(file));
         const labels = analyses(
           matches.filter((h) => h.entry.name === file.basename).map((h) => h.label)
         );
-        button(
+        button2(
           labels.length > 1 ? "\u8BCD\u5F62\u6D88\u6B67\u4E0E\u4E49\u9879" : "\u7F16\u8F91\u8BCD\u6761",
           () => this.runTool(intent, "edit")
         );
@@ -2134,20 +2701,20 @@ ${detail}`);
           hint.textContent = "\u5019\u9009\uFF1A" + names.join(" / ") + " \xB7 \u6216\u65B0\u5EFA\u8BCD\u6761";
           card.append(hint);
         }
-        button(
+        button2(
           ambiguous ? "\u9009\u62E9\u8BCD\u6761" : "\u65B0\u5EFA\u6216\u5173\u8054\u8BCD\u6761",
           () => this.runTool(intent, "word")
         );
       }
-      if (!sentence && activeWord && (file instanceof import_obsidian2.TFile || this.readingDB?.index.entries.some(
+      if (!sentence && activeWord && (file instanceof import_obsidian4.TFile || this.readingDB?.index.entries.some(
         (e) => e.occurrences.some(
           sameOccurrence(intent.pick.first.id, activeWord)
         )
       )))
-        button("\u7BA1\u7406\u5173\u8054", () => this.manageWord(intent));
+        button2("\u7BA1\u7406\u5173\u8054", () => this.manageWord(intent));
       card.append(actions);
     }
-    if (file instanceof import_obsidian2.TFile) {
+    if (file instanceof import_obsidian4.TFile) {
       const raw = await this.v().cachedRead(file), data = meta(raw);
       const entry = { name: file.basename, raw, meta: data };
       const lemma = data.lemma || file.basename;
@@ -2167,7 +2734,7 @@ ${detail}`);
         "mousa-hover-form"
       );
       const edgeFile = this.v().getAbstractFileByPath(relations);
-      const parentNames = edgeFile instanceof import_obsidian2.TFile ? parents(await this.v().cachedRead(edgeFile), file.basename).map(
+      const parentNames = edgeFile instanceof import_obsidian4.TFile ? parents(await this.v().cachedRead(edgeFile), file.basename).map(
         (e) => e.to
       ) : [];
       const info = [
@@ -2302,8 +2869,8 @@ ${detail}`);
     return this.app.vault;
   }
   file(path) {
-    const f = this.v().getAbstractFileByPath((0, import_obsidian2.normalizePath)(path));
-    if (!(f instanceof import_obsidian2.TFile)) throw Error("\u672A\u627E\u5230 " + path);
+    const f = this.v().getAbstractFileByPath((0, import_obsidian4.normalizePath)(path));
+    if (!(f instanceof import_obsidian4.TFile)) throw Error("\u672A\u627E\u5230 " + path);
     return f;
   }
   files(prefix) {
@@ -2341,42 +2908,6 @@ ${detail}`);
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.refresh().catch(problem), 900);
   }
-  // 派生视图可重建；写入前检查是否有未保存编辑，防止刷新时覆盖正在填写的变位表。
-  async syncParadigms() {
-    const table3 = this.v().getAbstractFileByPath(relations);
-    if (!(table3 instanceof import_obsidian2.TFile)) return;
-    const notes = [];
-    for (const [dir, kind] of [
-      [lex, "verb"],
-      [stems, "stem"],
-      [paradigms, "paradigm"]
-    ])
-      for (const f of this.files(dir)) {
-        const raw = await this.v().cachedRead(f), info = meta(raw);
-        if (kind === "verb" && info.\u8BCD\u6027 !== "\u52A8\u8BCD") continue;
-        notes.push({
-          f,
-          raw,
-          node: { name: norm(f.basename), kind, system: info.\u5F62\u6001\u7CFB\u7EDF }
-        });
-      }
-    const views = resolve(
-      await this.v().cachedRead(table3),
-      notes.map((x) => x.node)
-    );
-    for (const { f, raw, node } of notes) {
-      const updated = render(raw, views.get(node.name));
-      if (updated === raw) continue;
-      if (this.app.workspace.getLeavesOfType?.("markdown").some(
-        (l) => l.view instanceof import_obsidian2.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
-      ))
-        continue;
-      await this.v().process(
-        f,
-        (current) => current === raw ? updated : current
-      );
-    }
-  }
   async paradigm(v) {
     const f = v.file;
     await v.save();
@@ -2411,11 +2942,10 @@ ${detail}`);
     fill();
     b.note("\u76F4\u63A5\u6307\u5B9A\u4F18\u5148\u3002\u4E0D\u4F1A\u586B\u5145\u53D8\u4F4D\u8868\uFF0C\u4E5F\u4E0D\u4F1A\u5C06\u8303\u5F0F\u4E2D\u7684\u5F62\u5F0F\u5F53\u4F5C\u5DF2\u5B66\u3002");
     b.button("\u4FDD\u5B58\u8303\u5F0F\u5173\u7CFB", async () => {
-      await this.v().process(file, (s) => {
-        if (s !== old) throw Error("\u5173\u7CFB\u8868\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u8BD5");
-        return setEdge(s, norm(f.basename), sys.value, opt.value);
-      });
-      await this.syncParadigms();
+      await new GraphStore(this.app).update(
+        old,
+        setEdge(old, norm(f.basename), sys.value, opt.value)
+      );
     });
     b.open();
   }
@@ -2439,7 +2969,7 @@ ${detail}`);
       const updated = index.repair(raw, file.path.startsWith(examples));
       if (updated === raw) continue;
       if (updated === null || this.app.workspace.getLeavesOfType?.("markdown").some(
-        ({ view }) => view instanceof import_obsidian2.MarkdownView && view.file === file && view.editor.getValue() !== raw
+        ({ view }) => view instanceof import_obsidian4.MarkdownView && view.file === file && view.editor.getValue() !== raw
       )) {
         skipped2.push(file.basename);
         continue;
@@ -2457,7 +2987,7 @@ ${detail}`);
     }
     if (this.hover && !this.readingStopped) await this.loadReading();
     if (report || changed || skipped2.length)
-      new import_obsidian2.Notice(
+      new import_obsidian4.Notice(
         `Mo\xFBsa \xB7 \u5DF2\u4FEE\u590D ${changed} \u7BC7\u6765\u6E90` + (skipped2.length ? `\uFF0C\u8DF3\u8FC7 ${skipped2.length} \u7BC7\uFF08\u6765\u6E90\u4E0D\u552F\u4E00\u3001\u7F3A\u5931\u6216\u6B63\u5728\u7F16\u8F91\uFF09\uFF1A${skipped2.slice(0, 4).join("\u3001")}` : "")
       );
   }
@@ -2473,7 +3003,6 @@ ${detail}`);
         this.rebuildPending = this.reportPending = false;
         await this.repairSources(report);
       }
-      await this.syncParadigms();
       const db = await this.relations();
       for (const f of this.files(texts)) {
         const raw = await this.v().cachedRead(f);
@@ -2481,7 +3010,7 @@ ${detail}`);
         const updated = summarize(f.basename, raw, db);
         if (updated === raw) continue;
         const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
-          (l) => l.view instanceof import_obsidian2.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
+          (l) => l.view instanceof import_obsidian4.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
         );
         if (!dirty)
           await this.v().process(
@@ -2505,7 +3034,7 @@ ${detail}`);
     if (!ranges.length) throw Error("\u8BF7\u5C06\u5149\u6807\u653E\u56DE\u539F\u53E5\u6216\u9009\u62E9\u6B63\u6587\u7247\u6BB5");
     const matches = (await this.relations()).find(f.basename, ranges);
     if (!matches.length) {
-      new import_obsidian2.Notice("\u6CA1\u6709\u8986\u76D6\u6B64\u5904\u7684\u4F8B\u53E5");
+      new import_obsidian4.Notice("\u6CA1\u6709\u8986\u76D6\u6B64\u5904\u7684\u4F8B\u53E5");
       return;
     }
     if (matches.length === 1)
@@ -2550,7 +3079,14 @@ ${detail}`);
     });
     let repaint;
     this.register(() => window.clearTimeout(repaint));
+    const updateGraph = mountRelations(this);
+    this.addCommand({
+      id: "clean-legacy-indexes",
+      name: "\u6E05\u7406\u65E7\u7248\u6784\u8BCD\u7D22\u5F15\uFF08\u5148\u9884\u89C8\u6570\u91CF\uFF09",
+      callback: () => cleanLegacy(this.app).catch(problem)
+    });
     const watch = (f, prev = "") => {
+      updateGraph(f.path, prev);
       if ([lex, examples].some((d) => f.path.startsWith(d) || prev.startsWith(d))) {
         window.clearTimeout(repaint);
         repaint = window.setTimeout(
@@ -2558,7 +3094,7 @@ ${detail}`);
           160
         );
       }
-      if ([texts, lex, grammar, examples, stems, paradigms, relations].some(
+      if ([texts, lex, grammar, examples].some(
         (d) => f.path.startsWith(d) || prev.startsWith(d)
       ))
         this.schedule();
@@ -2638,7 +3174,7 @@ ${detail}`);
       const source = context.sourcePath;
       if (source.startsWith(lex)) return markDual(el);
       if (!source.startsWith(texts) && !source.startsWith(examples)) return;
-      const child = new import_obsidian2.MarkdownRenderChild(el);
+      const child = new import_obsidian4.MarkdownRenderChild(el);
       let restore;
       const part = context.getSectionInfo(el);
       const section = part?.text.split("\n").slice(part.lineStart, part.lineEnd + 1).join("\n") || "";
@@ -2693,13 +3229,13 @@ ${detail}`);
     this.addCommand({
       id: "refresh-lessons",
       name: "\u5237\u65B0\u9605\u8BFB\u7B14\u8BB0\u6C47\u603B",
-      callback: () => this.refresh().then(() => new import_obsidian2.Notice("\u9605\u8BFB\u6C47\u603B\u5DF2\u68C0\u67E5")).catch(problem)
+      callback: () => this.refresh().then(() => new import_obsidian4.Notice("\u9605\u8BFB\u6C47\u603B\u5DF2\u68C0\u67E5")).catch(problem)
     });
     const action = (id, name, fn) => this.addCommand({
       id,
       name,
       editorCallback: (_, view) => {
-        if (view instanceof import_obsidian2.MarkdownView) fn(view).catch(problem);
+        if (view instanceof import_obsidian4.MarkdownView) fn(view).catch(problem);
       }
     });
     this.addCommand({
@@ -2777,7 +3313,7 @@ ${detail}`);
       check();
       ed.replaceRange(result, ed.offsetToPos(0), ed.offsetToPos(raw.length));
       await v.save();
-      new import_obsidian2.Notice(`\u5DF2\u539F\u5730\u8F6C\u6362 ${lines.length} \u4E2A\u53E5\u5757`);
+      new import_obsidian4.Notice(`\u5DF2\u539F\u5730\u8F6C\u6362 ${lines.length} \u4E2A\u53E5\u5757`);
     });
     b.open();
   }
@@ -2825,7 +3361,7 @@ ${detail}`);
         summarize(t, page(u, body, day()), await this.relations())
       );
       await this.openFile(f);
-      new import_obsidian2.Notice(
+      new import_obsidian4.Notice(
         `\u5DF2\u5BFC\u5165 ${lines.length} \u4E2A\u53E5\u5757\uFF0C${lines.flatMap(tokens).length} \u4E2A\u5E0C\u814A\u8BED\u8BCD\u6B21\u3002`
       );
     });
@@ -2862,7 +3398,7 @@ ${detail}`);
       (n, r) => n + tokens(r.line).filter((w) => idx.resolveWord(w, r.id)).length,
       0
     );
-    new import_obsidian2.Notice(`\u5339\u914D\u5230 ${count} \u4E2A\u8BCD\u6B21\uFF0C\u672A\u5199\u5165\u6B63\u6587\u3002`);
+    new import_obsidian4.Notice(`\u5339\u914D\u5230 ${count} \u4E2A\u8BCD\u6B21\uFF0C\u672A\u5199\u5165\u6B63\u6587\u3002`);
   }
   async word(v, edit = false) {
     return this.wordAt(this.context(v), edit);
@@ -2880,7 +3416,7 @@ ${detail}`);
     const exact = [...new Set(hits.map((h) => h.entry.name))];
     const known = analyses(hits.map((h) => h.label));
     if (!edit && exact.length === 1 && current === exact[0] && known.length === 1) {
-      new import_obsidian2.Notice(
+      new import_obsidian4.Notice(
         `${w.form} \u2192 ${current} \xB7 ${known[0]}\u3002\u5982\u9700\u66F4\u6539\uFF0C\u8BF7\u4F7F\u7528\u300C\u9009\u8BCD\uFF1A\u4FEE\u6B63\u5173\u8054\u6216\u8865\u5145\u5F62\u6001\u300D\u3002`
       );
       return;
@@ -2921,7 +3457,7 @@ ${detail}`);
     const parentPanel = b.contentEl.createEl("fieldset");
     parentPanel.addClass("mousa-parents");
     const edgeFile = this.v().getAbstractFileByPath(relations);
-    const edgeRaw = edgeFile instanceof import_obsidian2.TFile ? await this.v().read(edgeFile) : "";
+    const edgeRaw = edgeFile instanceof import_obsidian4.TFile ? await this.v().read(edgeFile) : "";
     const nodes = this.files(features).map((f2) => ({
       name: f2.basename
     }));
@@ -2982,7 +3518,7 @@ ${detail}`);
         // 优先使用同名专用模板。没有模板的词性共用基础词条，后续新增模板无需改代码。
         this.v().getAbstractFileByPath(
           `90 Templates/${pos.value}\u6A21\u677F.md`
-        ) instanceof import_obsidian2.TFile ? pos.value : "\u8BCD\u6761",
+        ) instanceof import_obsidian4.TFile ? pos.value : "\u8BCD\u6761",
         "{{title}}"
       );
       if (seq !== id) return;
@@ -3084,10 +3620,8 @@ ${detail}`);
       }
       const changedForm = cell2 ? data !== original : !old || !recognized;
       const updatedEdges = changedEdges(name);
-      if (updatedEdges !== edgeRaw && (!(edgeFile instanceof import_obsidian2.TFile) || this.app.workspace.getLeavesOfType?.("markdown").some(
-        (l2) => l2.view instanceof import_obsidian2.MarkdownView && l2.view.file === edgeFile && l2.view.editor.getValue() !== edgeRaw
-      ) || await this.v().read(edgeFile) !== edgeRaw))
-        throw Error("\u6784\u8BCD\u5173\u7CFB\u6709\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u5361\u7247");
+      const store = new GraphStore(this.app);
+      if (updatedEdges !== edgeRaw) await store.check(edgeRaw);
       const result = fields.apply(data, source, field);
       data = result.raw;
       const selected = cell2?.title || (mode === "choose" ? analysis.value : priorAnalysis);
@@ -3122,14 +3656,12 @@ ${detail}`);
         const event = "<!-- lexis:form " + JSON.stringify([row.id, w.ordinal, w.form, choice]) + " -->";
         await addEvent(event);
       }
-      if (updatedEdges !== edgeRaw && edgeFile instanceof import_obsidian2.TFile) {
-        await this.v().process(edgeFile, (now) => {
-          if (now !== edgeRaw)
-            throw Error("\u8BCD\u6761\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u6784\u8BCD\u5173\u7CFB\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u52FE\u9009\u7236\u8282\u70B9");
-          return updatedEdges;
-        });
+      try {
+        await store.update(edgeRaw, updatedEdges);
+      } catch (e) {
+        throw Error("\u8BCD\u6761\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u91CD\u65B0\u52FE\u9009\u7236\u8282\u70B9\uFF1A" + String(e));
       }
-      new import_obsidian2.Notice("\u5DF2\u5173\u8054 " + name);
+      new import_obsidian4.Notice("\u5DF2\u5173\u8054 " + name);
     });
     await change();
     b.open();
@@ -3159,7 +3691,7 @@ ${detail}`);
         "## \u539F\u6587\u4F4D\u7F6E\n\n" + origins + "\n\n## \u539F\u53E5\n\n" + parts.map((p) => p.text).join("\n\n")
       );
       await this.v().create(examples + t + ".md", data);
-      new import_obsidian2.Notice("\u5DF2\u6458\u5F55 " + t + "\uFF0C\u53EF\u7EE7\u7EED\u9605\u8BFB\u3002");
+      new import_obsidian4.Notice("\u5DF2\u6458\u5F55 " + t + "\uFF0C\u53EF\u7EE7\u7EED\u9605\u8BFB\u3002");
     });
     b.open();
   }
@@ -3234,7 +3766,7 @@ ${detail}`);
           const src = await this.v().read(note);
           if (patch(src) !== src) await this.v().process(note, patch);
         }
-      new import_obsidian2.Notice("\u5DF2\u66F4\u65B0\u8BCD\u5934\uFF0C\u539F\u6587\u663E\u793A\u5F62\u5F0F\u4FDD\u7559\u3002");
+      new import_obsidian4.Notice("\u5DF2\u66F4\u65B0\u8BCD\u5934\uFF0C\u539F\u6587\u663E\u793A\u5F62\u5F0F\u4FDD\u7559\u3002");
     });
     b.open();
   }

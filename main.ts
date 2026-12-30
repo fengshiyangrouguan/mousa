@@ -1,4 +1,6 @@
-import { features, parents, parentPicker, type Parent } from "./parent-picker";
+import { GraphStore } from "./relation-graph";
+import { mountRelations,cleanLegacy } from "./relation-bar";
+import { parentPicker, type Parent } from "./parent-picker";
 import { sourceLine } from "./origins";
 import { gridDraft, cardFields, morphologyGrid, senses } from "./word-card";
 import { usage, supplement, searchKey } from "./supplements";
@@ -42,9 +44,8 @@ import {
   systems,
   setEdge,
   rows,
-  resolve,
-  render,
-  Node,
+  features,
+  parents,
 } from "./paradigm";
 import {
   key,
@@ -806,49 +807,6 @@ export default class Mousa extends Plugin {
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.refresh().catch(problem), 900);
   }
-  // 派生视图可重建；写入前检查是否有未保存编辑，防止刷新时覆盖正在填写的变位表。
-  async syncParadigms() {
-    const table = this.v().getAbstractFileByPath(relations);
-    if (!(table instanceof TFile)) return;
-    const notes = [];
-    for (const [dir, kind] of [
-      [lex, "verb"],
-      [stems, "stem"],
-      [paradigms, "paradigm"],
-    ] as const)
-      for (const f of this.files(dir)) {
-        const raw = await this.v().cachedRead(f),
-          info = meta(raw);
-        if (kind === "verb" && info.词性 !== "动词") continue;
-        notes.push({
-          f,
-          raw,
-          node: { name: norm(f.basename), kind, system: info.形态系统 } as Node,
-        });
-      }
-    const views = resolve(
-      await this.v().cachedRead(table),
-      notes.map((x) => x.node),
-    );
-    for (const { f, raw, node } of notes) {
-      const updated = render(raw, views.get(node.name));
-      if (updated === raw) continue;
-      if (
-        this.app.workspace
-          .getLeavesOfType?.("markdown")
-          .some(
-            (l) =>
-              l.view instanceof MarkdownView &&
-              l.view.file === f &&
-              l.view.editor.getValue() !== raw,
-          )
-      )
-        continue;
-      await this.v().process(f, (current) =>
-        current === raw ? updated : current,
-      );
-    }
-  }
   async paradigm(v: MarkdownView) {
     const f = v.file!;
     await v.save();
@@ -890,11 +848,10 @@ export default class Mousa extends Plugin {
     fill();
     b.note("直接指定优先。不会填充变位表，也不会将范式中的形式当作已学。");
     b.button("保存范式关系", async () => {
-      await this.v().process(file, (s) => {
-        if (s !== old) throw Error("关系表已改变，请重试");
-        return setEdge(s, norm(f.basename), sys.value, opt.value);
-      });
-      await this.syncParadigms();
+      await new GraphStore(this.app).update(
+        old,
+        setEdge(old, norm(f.basename), sys.value, opt.value),
+      );
     });
     b.open();
   }
@@ -964,7 +921,6 @@ export default class Mousa extends Plugin {
         this.rebuildPending = this.reportPending = false;
         await this.repairSources(report);
       }
-      await this.syncParadigms();
       const db = await this.relations();
       for (const f of this.files(texts)) {
         const raw = await this.v().cachedRead(f);
@@ -1051,7 +1007,14 @@ export default class Mousa extends Plugin {
     });
     let repaint: number | undefined;
     this.register(() => window.clearTimeout(repaint));
+    const updateGraph = mountRelations(this);
+    this.addCommand({
+      id: "clean-legacy-indexes",
+      name: "清理旧版构词索引（先预览数量）",
+      callback: () => cleanLegacy(this.app).catch(problem),
+    });
     const watch = (f: { path: string }, prev = "") => {
+      updateGraph(f.path, prev);
       if (
         [lex, examples].some((d) => f.path.startsWith(d) || prev.startsWith(d))
       ) {
@@ -1062,7 +1025,7 @@ export default class Mousa extends Plugin {
         );
       }
       if (
-        [texts, lex, grammar, examples, stems, paradigms, relations].some(
+        [texts, lex, grammar, examples].some(
           (d) => f.path.startsWith(d) || prev.startsWith(d),
         )
       )
@@ -1756,20 +1719,8 @@ export default class Mousa extends Plugin {
       }
       const changedForm = cell ? data !== original : !old || !recognized;
       const updatedEdges = changedEdges(name);
-      if (
-        updatedEdges !== edgeRaw &&
-        (!(edgeFile instanceof TFile) ||
-          this.app.workspace
-            .getLeavesOfType?.("markdown")
-            .some(
-              (l) =>
-                l.view instanceof MarkdownView &&
-                l.view.file === edgeFile &&
-                l.view.editor.getValue() !== edgeRaw,
-            ) ||
-          (await this.v().read(edgeFile)) !== edgeRaw)
-      )
-        throw Error("构词关系有变化，请重新打开卡片");
+      const store = new GraphStore(this.app);
+      if (updatedEdges !== edgeRaw) await store.check(edgeRaw);
       const result = fields.apply(data, source, field);
       data = result.raw;
       const selected =
@@ -1816,12 +1767,10 @@ export default class Mousa extends Plugin {
           " -->";
         await addEvent(event);
       }
-      if (updatedEdges !== edgeRaw && edgeFile instanceof TFile) {
-        await this.v().process(edgeFile, (now) => {
-          if (now !== edgeRaw)
-            throw Error("词条已保存，但构词关系已变化，请重新勾选父节点");
-          return updatedEdges;
-        });
+      try {
+        await store.update(edgeRaw, updatedEdges);
+      } catch (e) {
+        throw Error("词条已保存，请重新勾选父节点：" + String(e));
       }
       new Notice("已关联 " + name);
     });

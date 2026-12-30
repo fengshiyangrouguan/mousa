@@ -546,36 +546,39 @@ lemma: ἀγρός
     "06 Relations/构词关系.md",
     "| [[οἰκέω]] | has_stem | [[词干]] | 现在系统 |\n",
   );
+  const originalVerb = verb.raw,
+    originalParadigm = para.raw;
   await plugin.paradigm(view(st));
   controls()[1].selectedIndex = 1;
   await ok();
-  assert(verb.raw.includes("继承自 [[词干]]"));
-  assert(para.raw.includes("[[οἰκέω]]"));
+  assert(edges.raw.includes("[[词干]] | follows_paradigm | [[ε-缩约动词]]"));
+  assert.equal(verb.raw, originalVerb);
+  assert.equal(para.raw, originalParadigm);
   await plugin.paradigm(view(verb));
   controls()[1].selectedIndex = 2;
   await ok();
-  assert(verb.raw.includes("[[另一范式]]"));
+  assert(edges.raw.includes("[[οἰκέω]] | follows_paradigm | [[另一范式]]"));
   assert(!para.raw.includes("[[οἰκέω]]"));
   await plugin.paradigm(view(verb));
   controls()[1].selectedIndex = 0;
   await ok();
-  assert(verb.raw.includes("继承自"));
+  assert.equal(verb.raw, originalVerb);
   assert.equal(edges.raw.match(/follows_paradigm/g).length, 1);
   {
     const feature = await vault.create(
-      "03 Morphology/Features/前置词.md",
-      "# 前置词",
+      "03 Morphology/Features/后置词.md",
+      "# 后置词",
     );
     const lesson = await paste("父节点测试", "οἰκεῖ.");
     const at = view(lesson, lesson.raw.indexOf("οἰκεῖ"));
     await plugin.word(at, true);
     const inherited = box.querySelector('[data-parent="ε-缩约动词"]');
     assert(inherited.disabled && inherited.checked);
-    box.querySelector('[data-parent="前置词"]').click();
+    box.querySelector('[data-parent="后置词"]').click();
     await ok();
-    assert(edges.raw.includes("[[οἰκέω]] | has_feature | [[前置词]]"));
+    assert(edges.raw.includes("[[οἰκέω]] | has_feature | [[后置词]]"));
     await plugin.word(at, true);
-    const check = box.querySelector('[data-parent="前置词"]');
+    const check = box.querySelector('[data-parent="后置词"]');
     assert(check.checked);
     check.click();
     await ok();
@@ -900,6 +903,7 @@ lemma: ἀγρός
     registerEvent: noop,
     addRibbonIcon: noop,
     addCommand: (cmd) => {
+      if (cmd.id === "clean-legacy-indexes") plugin.cleanup = cmd.callback;
       if (cmd.id === "preview-markers") plugin.preview = cmd.callback;
     },
     registerEditorExtension: (ext) => (plugin.cmExt = ext),
@@ -910,7 +914,11 @@ lemma: ἀγρός
     },
   });
   vault.on = noop;
-  plugin.app.workspace.on = (e) => events.push(e);
+  let onFile;
+  plugin.app.workspace.on = (e, fn) => {
+    if (e === "file-open") onFile = fn;
+    events.push(e);
+  };
   plugin.app.workspace.onLayoutReady = noop;
   await plugin.onload();
   // 从发布的 CSS 反读设置，确保每个选项都确实有对应规则，而非只在面板展示。
@@ -1139,6 +1147,129 @@ lemma: ἀγρός
   );
   assert.equal(plugin._popover, null);
   cm.destroy();
+  // 用发布 bundle 的实际监听器验证两个并排打开的视图；仅模拟 Obsidian 页面外壳。
+  {
+    mock.MarkdownView = class {};
+    const pane = (file, mode) => {
+      const contentEl = document.createElement("div");
+      contentEl.innerHTML =
+        '<div class="markdown-preview-view"><div class="markdown-preview-sizer"><div class="mod-header"></div></div></div><div class="markdown-source-view"><div class="cm-sizer"><div class="inline-title"></div><div class="cm-content">手写文本</div></div></div>';
+      return Object.assign(new mock.MarkdownView(), view(file), {
+        contentEl,
+        getMode: () => mode,
+      });
+    };
+    const left = pane(verb, "preview"),
+      right = pane(para, "source");
+    const leaves = [left, right];
+    plugin.app.workspace.getLeavesOfType = () =>
+      leaves.map((view) => ({ view }));
+    const show = async (file) => {
+      left.file = file;
+      onFile();
+      await pause(80);
+    };
+    const bar = (v) => v.contentEl.querySelector(".mousa-rel");
+    const add = (v, kind) =>
+      bar(v).querySelector(`[aria-label="关联${kind}"]`).click();
+    const click = async (text) => {
+      const btn = [...box.querySelectorAll("button")].find(
+        (b) => b.textContent === text,
+      );
+      assert(btn, text + " " + box.textContent);
+      await btn.onclick();
+    };
+    const raw = (verb.raw = originalVerb + "\n");
+    await show(verb);
+    assert(left.contentEl.querySelector(".mod-header .mousa-rel"));
+    assert(right.contentEl.querySelector(".inline-title + .mousa-rel"));
+    assert.equal(
+      right.contentEl.querySelector(".cm-content").textContent,
+      "手写文本",
+    );
+    assert(bar(right).textContent.includes("οἰκέω"));
+    assert(
+      bar(left)
+        .querySelector(".is-inherited button")
+        .title.includes("οἰκέω → 词干 → ε-缩约动词"),
+    );
+    bar(left).querySelector(".is-inherited button + button").click();
+    assert.equal(opened.at(-1)[0], st.path);
+    add(left, "词根");
+    box.querySelector("input").value = "οἰκ-";
+    await click("＋ 新建词根");
+    await click("创建并关联");
+    await pause(190);
+    const root = files.get("03 Morphology/Roots/ROOT-οἰκ.md");
+    assert(root.raw.includes('词根形式: "οἰκ-"'));
+    assert(edges.raw.includes("[[οἰκέω]] | has_root | [[ROOT-οἰκ]]"));
+    await show(st);
+    add(left, "词根");
+    const query = box.querySelector("input");
+    query.value = "oik";
+    query.oninput();
+    box.querySelector(".mousa-rel-results button").click();
+    await pause(180);
+    await show(verb);
+    assert(bar(left).textContent.includes("去重"));
+    [...bar(left).querySelectorAll("button")]
+      .find((b) => b.textContent === "去重")
+      .click();
+    await click("确认解除");
+    await pause(190);
+    assert(!edges.raw.includes("[[οἰκέω]] | has_root"));
+    assert(
+      bar(left).querySelector(".is-inherited").textContent.includes("οἰκ-"),
+    );
+    await show(root);
+    assert(bar(left).textContent.includes("οἰκέω"));
+    add(left, "词干");
+    await click("＋ 新建词干");
+    box.querySelector("label input").value = "οἰκε-";
+    await click("创建并关联");
+    await pause(180);
+    assert(edges.raw.includes("[[STEM-οἰκε-动词]] | has_root | [[ROOT-οἰκ]]"));
+    assert(
+      files
+        .get("03 Morphology/Stems/STEM-οἰκε-动词.md")
+        .raw.includes("现在系统"),
+    );
+    await show(verb);
+    add(left, "范式");
+    box.querySelector(".mousa-rel-results button:enabled").click();
+    await pause(190);
+    assert(!bar(right).textContent.includes("οἰκέω"));
+    assert(bar(left).textContent.includes("另一范式"));
+    bar(left)
+      .querySelector('[aria-label*="解除关联：οἰκέω → 另一范式"]')
+      .click();
+    await click("确认解除");
+    await pause(180);
+    assert(bar(right).textContent.includes("οἰκέω"));
+    assert.equal(verb.raw, raw);
+    assert.equal(para.raw, originalParadigm);
+    add(left, "范式");
+    edges.raw += "\n外部编辑";
+    box.querySelector(".mousa-rel-results button:enabled").click();
+    await pause(30);
+    assert(notices.pop().includes("关系表已更新"));
+    assert(edges.raw.endsWith("外部编辑"));
+    await show(sample);
+    assert(!bar(left));
+    const old =
+      "<!-- lexis:paradigm -->\n\n## 变位范式关联\n\n- 现在系统：[[ε-缩约动词]]（继承自 [[词干]]）\n\n<!-- /lexis:paradigm -->\n";
+    verb.raw = raw + old;
+    const custom = old.replace("## 变位范式关联", "## 变位范式关联\n手写");
+    st.raw += custom;
+    await plugin.cleanup();
+    await click("清理旧索引");
+    assert.equal(verb.raw, raw);
+    assert(st.raw.endsWith(custom));
+    console.log(
+      "PASS: 双视图构词关系栏、继承跳转、就地创建、反向关联、去重、替换、并发保护和旧索引清理",
+    );
+  }
+
   dispose.forEach((fn) => fn());
   assert(!page.querySelector(".mousa-form-highlight"));
   assert.deepEqual(

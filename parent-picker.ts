@@ -1,26 +1,5 @@
-import { rows, setEdge } from "./paradigm";
-// 范式沿已有词干边继承；语序和附着特征独立多选，不从某个词次推断整张变位表。
-export const features = "03 Morphology/Features/";
+import { parents, editEdge, setEdge } from "./paradigm";
 export type Parent = { name: string; system?: string };
-export function parents(raw: string, name: string) {
-  const all = rows(raw),
-    direct = all.filter((e) => e.from === name);
-  const stems = new Set(
-    direct.filter((e) => e.type === "has_stem").map((e) => e.to),
-  );
-  const own = direct.filter((e) => e.type === "follows_paradigm");
-  const inherited = all.filter(
-    (e) =>
-      stems.has(e.from) &&
-      e.type === "follows_paradigm" &&
-      !own.some((o) => o.system === e.system),
-  );
-  return [
-    ...own,
-    ...inherited,
-    ...direct.filter((e) => e.type === "has_feature"),
-  ].filter((e) => e.to);
-}
 export function parentPicker(
   panel: HTMLElement,
   raw: string,
@@ -81,31 +60,11 @@ export function parentPicker(
     }
     for (const { node, box, prior } of boxes) {
       if (node.system || box.checked === prior) continue;
-      const lines = rows(result);
-      if (box.checked) {
-        const last = lines
-          .map((r) => r.line.trim().startsWith("|"))
-          .lastIndexOf(true);
-        if (last < 0) throw Error("构词关系表缺少表头");
-        const text = lines.map((r) => r.line);
-        text.splice(
-          last + 1,
-          0,
-          `| [[${entry}]] | has_feature | [[${node.name}]] | |`,
-        );
-        result = text.join("\n");
-      } else
-        result = lines
-          .filter(
-            (r) =>
-              !(
-                r.from === entry &&
-                r.type === "has_feature" &&
-                r.to === node.name
-              ),
-          )
-          .map((r) => r.line)
-          .join("\n");
+      result = editEdge(
+        result,
+        { from: entry, type: "has_feature", to: node.name, system: "" },
+        box.checked,
+      );
     }
     return result;
   };
