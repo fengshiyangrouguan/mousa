@@ -330,7 +330,7 @@ function cardFields(root, form) {
     key2 = name;
     prior = "";
     panel.hidden = false;
-    const nominal = ["\u540D\u8BCD", "\u5F62\u5BB9\u8BCD", "\u4EE3\u8BCD", "\u6570\u8BCD"].includes(kind);
+    const nominal = ["\u540D\u8BCD", "\u4EE3\u8BCD", "\u6570\u8BCD"].includes(kind);
     gender.parentElement.hidden = !nominal;
     decl.parentElement.hidden = !nominal;
     fill(gender, ["", "\u9633\u6027", "\u4E2D\u6027", "\u9634\u6027", "\u901A\u6027"], String(meta2.\u6027 || ""));

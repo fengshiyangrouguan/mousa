@@ -244,7 +244,8 @@ export function cardFields(root: HTMLElement, form: string) {
     key = name;
     prior = "";
     panel.hidden = false;
-    const nominal = ["名词", "形容词", "代词", "数词"].includes(kind);
+    // 形容词的性随具体格位记录，不给整个词条指定单一的性和变格法。
+    const nominal = ["名词", "代词", "数词"].includes(kind);
     gender.parentElement!.hidden = !nominal;
     decl.parentElement!.hidden = !nominal;
     fill(gender, ["", "阳性", "中性", "阴性", "通性"], String(meta.性 || ""));
