@@ -71,14 +71,14 @@ function table(head: string[], rows: string[][]) {
     ...rows.map((r) => "| " + r.map(cell).join(" | ") + " |"),
   ].join("\n");
 }
-function meaning(doc: Doc) {
-  return (
-    doc.meta.释义 ||
-    [...doc.raw.matchAll(/^(?!英文).*?释义[：:][ \t]*([^\n]*?)[ \t]*$/gm)]
-      .map((m) => m[1].replace(/\^sense-\d+$/, "").trim())
-      .filter(Boolean)
-      .join("；")
-  );
+// 卡片与单元汇总共用同一套释义解析。横向空白不能跨行，否则空义项会吞掉下一行英文。
+export function meaning(doc: Doc, english = false) {
+  const body = doc.raw.replace(/<!--[^]*?-->/g, "").replace(/\r/g, "");
+  const section = body.split(/^##[ \t]+释义[ \t]*$/m)[1]?.split(/^##? /m)[0] ?? body;
+  const values = [...section.matchAll(/^[ \t　]*(?:\*\*\d+\*\*[ \t　]*)?(英文)?释义[：:]([^\n]*)/gm)]
+    .filter(m => Boolean(m[1]) === english)
+    .map(m => m[2].replace(/\^sense-\d+\s*$/, "").trim()).filter(Boolean);
+  return values.join("；") || String(english ? doc.meta.英文释义 || "" : doc.meta.释义 || doc.meta.gloss || "").trim();
 }
 function links(raw: string) {
   return [...raw.matchAll(/\[\[([^\]#|\n]+)/g)].map((m) => key(m[1]));

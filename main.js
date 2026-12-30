@@ -364,8 +364,11 @@ function table(head, rows2) {
     ...rows2.map((r) => "| " + r.map(cell).join(" | ") + " |")
   ].join("\n");
 }
-function meaning(doc) {
-  return doc.meta.\u91CA\u4E49 || [...doc.raw.matchAll(/^(?!英文).*?释义[：:][ \t]*([^\n]*?)[ \t]*$/gm)].map((m) => m[1].replace(/\^sense-\d+$/, "").trim()).filter(Boolean).join("\uFF1B");
+function meaning(doc, english = false) {
+  const body = doc.raw.replace(/<!--[^]*?-->/g, "").replace(/\r/g, "");
+  const section = body.split(/^##[ \t]+释义[ \t]*$/m)[1]?.split(/^##? /m)[0] ?? body;
+  const values = [...section.matchAll(/^[ \t　]*(?:\*\*\d+\*\*[ \t　]*)?(英文)?释义[：:]([^\n]*)/gm)].filter((m) => Boolean(m[1]) === english).map((m) => m[2].replace(/\^sense-\d+\s*$/, "").trim()).filter(Boolean);
+  return values.join("\uFF1B") || String(english ? doc.meta.\u82F1\u6587\u91CA\u4E49 || "" : doc.meta.\u91CA\u4E49 || doc.meta.gloss || "").trim();
 }
 function links(raw) {
   return [...raw.matchAll(/\[\[([^\]#|\n]+)/g)].map((m) => key(m[1]));
@@ -672,36 +675,65 @@ var Lexis = class extends import_obsidian.Plugin {
   // 阅读模式中只添加临时 DOM 装饰，不写回课文 Markdown。
   _popover = null;
   hover;
+  cardVersion = 0;
   async showPopover(target2) {
     this.removePopover();
+    const version = this.cardVersion;
     const path = target2.dataset.mousaFile;
     if (!path) return;
     const file = this.v().getAbstractFileByPath(path);
     if (!(file instanceof import_obsidian.TFile)) return;
     const raw = await this.v().cachedRead(file);
-    if (!target2.isConnected) return;
+    if (!target2.isConnected || version !== this.cardVersion) return;
     const data = meta(raw);
     const hostDoc = overlayDocumentFor(target2);
     const hostWin = hostDoc.defaultView || window;
-    const card = hostDoc.body.createDiv({ cls: "mousa-hover-card" });
+    const card = hostDoc.createElement("div");
+    card.className = "mousa-hover-card";
     card.dataset.mousaKey = target2.dataset.mousaKey || "";
-    card.createEl("div", { text: target2.dataset.mousaForm || file.basename, cls: "mousa-hover-form" });
-    const gloss = data.\u91CA\u4E49 || data.gloss || "\uFF08\u5C1A\u672A\u586B\u5199\u91CA\u4E49\uFF09";
-    card.createEl("div", { text: String(gloss), cls: "mousa-hover-gloss" });
-    if (data.\u8BCD\u6027) card.createEl("small", { text: String(data.\u8BCD\u6027) });
+    const entry = { name: file.basename, raw, meta: data };
+    const lemma = data.lemma || file.basename, form = target2.dataset.mousaForm;
+    const zh = meaning(entry), en = meaning(entry, true);
+    const line = (text, cls) => {
+      const row = hostDoc.createElement("div");
+      row.className = cls;
+      row.textContent = text;
+      card.append(row);
+    };
+    line(form && form !== lemma ? `${form} \u2192 ${lemma}` : lemma, "mousa-hover-form");
+    if (data.\u8BCD\u6027) line(String(data.\u8BCD\u6027), "mousa-hover-meta");
+    if (zh || !en) line(zh || "\uFF08\u5C1A\u672A\u586B\u5199\u91CA\u4E49\uFF09", "mousa-hover-gloss");
+    if (en) line(en, "mousa-hover-meta");
+    hostDoc.body.append(card);
     card.addEventListener("mouseenter", () => this.hover.keepOpen());
     card.addEventListener("mouseleave", () => this.hover.scheduleHide());
     card.addEventListener("click", () => this.openFile(file));
     this._popover = card;
     const rect = readerRectInDocument(target2.getBoundingClientRect(), target2.ownerDocument, hostDoc);
-    card.style.left = `${Math.max(8, Math.min(rect.left, hostWin.innerWidth - 300))}px`;
-    card.style.top = `${Math.min(hostWin.innerHeight - 24, rect.bottom + 8)}px`;
+    card.style.left = `${Math.max(8, Math.min(rect.left, hostWin.innerWidth - card.offsetWidth - 8))}px`;
+    card.style.top = `${Math.max(8, rect.bottom + card.offsetHeight + 16 <= hostWin.innerHeight ? rect.bottom + 8 : rect.top - card.offsetHeight - 8)}px`;
   }
   removePopover() {
+    this.cardVersion++;
     this._popover?.remove();
     this._popover = null;
   }
-  decorateReading(el, index) {
+  decorateReading(el, index, source = "") {
+    const bind = (node, path, form) => {
+      node.classList.add("mousa-form-highlight");
+      node.dataset.mousaKey = `${path}:${form}`;
+      node.dataset.mousaFile = path;
+      node.dataset.mousaForm = form;
+      node.addEventListener("mouseenter", () => this.hover.enter(node, 180));
+      node.addEventListener("mouseleave", () => this.hover.leave(node));
+    };
+    for (const link of el.querySelectorAll("a.internal-link[data-href]:not(.mousa-form-highlight)")) {
+      const form = link.textContent?.trim() || "";
+      const dest = link.dataset.href;
+      if (!simple.test(form) || dest.includes("#") || link.closest("pre,code,.metadata-container")) continue;
+      const file = this.app.metadataCache.getFirstLinkpathDest(dest, source);
+      if (file?.path.startsWith(lex)) bind(link, file.path, form);
+    }
     const owner = el.ownerDocument;
     const walker = owner.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const nodes = [];
@@ -724,13 +756,8 @@ var Lexis = class extends import_obsidian.Plugin {
         fragment.append(owner.createTextNode(text.slice(at, word.start)));
         const hit = index.get(word.form)[0].entry;
         const span = owner.createElement("span");
-        span.className = "mousa-form-highlight";
         span.textContent = text.slice(word.start, word.end);
-        span.dataset.mousaKey = `${hit.name}:${word.form}`;
-        span.dataset.mousaFile = `${lex}${hit.name}.md`;
-        span.dataset.mousaForm = word.form;
-        span.addEventListener("mouseenter", () => this.hover.enter(span, 180));
-        span.addEventListener("mouseleave", () => this.hover.leave(span));
+        bind(span, `${lex}${hit.name}.md`, word.form);
         fragment.append(span);
         at = word.end;
       }
@@ -928,7 +955,7 @@ var Lexis = class extends import_obsidian.Plugin {
     this.registerMarkdownPostProcessor(async (el, context) => {
       if (!context.sourcePath.startsWith(texts) && !context.sourcePath.startsWith(examples)) return;
       try {
-        this.decorateReading(el, await this.index());
+        this.decorateReading(el, await this.index(), context.sourcePath);
       } catch (error) {
         problem(error);
       }

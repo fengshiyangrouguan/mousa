@@ -11,7 +11,7 @@ import {
   render,
   Node,
 } from "./paradigm";
-import { Relations, Doc, page, summarize, start } from "./lesson";
+import { meaning, Relations, Doc, page, summarize, start } from "./lesson";
 import {
   App,
   Plugin,
@@ -208,38 +208,70 @@ export default class Lexis extends Plugin {
   _popover: HTMLElement | null = null;
   private hover!: ReaderHover;
 
+  private cardVersion = 0;
   async showPopover(target: HTMLElement) {
     this.removePopover();
+    const version = this.cardVersion;
     const path = target.dataset.mousaFile;
     if (!path) return;
     const file = this.v().getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
     const raw = await this.v().cachedRead(file);
-    if (!target.isConnected) return;
+    if (!target.isConnected || version !== this.cardVersion) return;
     const data = meta(raw);
     // 取锚点所在窗口作为卡片宿主，兼容 Obsidian 内嵌阅读视图。
     const hostDoc = overlayDocumentFor(target);
     const hostWin = hostDoc.defaultView || window;
-    const card = hostDoc.body.createDiv({ cls: "mousa-hover-card" });
+    const card = hostDoc.createElement("div");
+    card.className = "mousa-hover-card";
     card.dataset.mousaKey = target.dataset.mousaKey || "";
-    card.createEl("div", { text: target.dataset.mousaForm || file.basename, cls: "mousa-hover-form" });
-    const gloss = data.释义 || data.gloss || "（尚未填写释义）";
-    card.createEl("div", { text: String(gloss), cls: "mousa-hover-gloss" });
-    if (data.词性) card.createEl("small", { text: String(data.词性) });
+    const entry = { name: file.basename, raw, meta: data };
+    const lemma = data.lemma || file.basename, form = target.dataset.mousaForm;
+    const zh = meaning(entry), en = meaning(entry, true);
+    // 展示词典形与文中形式，不把一条可能有多个义项的记录自动消歧。
+    const line = (text: string, cls: string) => {
+      const row = hostDoc.createElement("div");
+      row.className = cls;
+      row.textContent = text;
+      card.append(row);
+    };
+    line(form && form !== lemma ? `${form} → ${lemma}` : lemma, "mousa-hover-form");
+    if (data.词性) line(String(data.词性), "mousa-hover-meta");
+    if (zh || !en) line(zh || "（尚未填写释义）", "mousa-hover-gloss");
+    if (en) line(en, "mousa-hover-meta");
+    hostDoc.body.append(card);
     card.addEventListener("mouseenter", () => this.hover.keepOpen());
     card.addEventListener("mouseleave", () => this.hover.scheduleHide());
     card.addEventListener("click", () => this.openFile(file));
     this._popover = card;
     const rect = readerRectInDocument(target.getBoundingClientRect(), target.ownerDocument, hostDoc);
-    card.style.left = `${Math.max(8, Math.min(rect.left, hostWin.innerWidth - 300))}px`;
-    card.style.top = `${Math.min(hostWin.innerHeight - 24, rect.bottom + 8)}px`;
+    card.style.left = `${Math.max(8, Math.min(rect.left, hostWin.innerWidth - card.offsetWidth - 8))}px`;
+    card.style.top = `${Math.max(8, rect.bottom + card.offsetHeight + 16 <= hostWin.innerHeight ? rect.bottom + 8 : rect.top - card.offsetHeight - 8)}px`;
   }
   removePopover() {
+    this.cardVersion++;
     this._popover?.remove();
     this._popover = null;
   }
 
-  private decorateReading(el: HTMLElement, index: Index) {
+  private decorateReading(el: HTMLElement, index: Index, source = "") {
+    // 手工双链优先：用 Obsidian 解析真实目标，只增强显示为希腊词形的词条链接。
+    // 直接附加事件，保留原来的 href、点击、修饰键和反向引用，不再嵌套一层链接。
+    const bind = (node: HTMLElement, path: string, form: string) => {
+      node.classList.add("mousa-form-highlight");
+      node.dataset.mousaKey = `${path}:${form}`;
+      node.dataset.mousaFile = path;
+      node.dataset.mousaForm = form;
+      node.addEventListener("mouseenter", () => this.hover.enter(node, 180));
+      node.addEventListener("mouseleave", () => this.hover.leave(node));
+    };
+    for (const link of el.querySelectorAll<HTMLElement>("a.internal-link[data-href]:not(.mousa-form-highlight)")) {
+      const form = link.textContent?.trim() || "";
+      const dest = link.dataset.href!;
+      if (!simple.test(form) || dest.includes("#") || link.closest("pre,code,.metadata-container")) continue;
+      const file = this.app.metadataCache.getFirstLinkpathDest(dest, source);
+      if (file?.path.startsWith(lex)) bind(link, file.path, form);
+    }
     // 跳过链接、代码、控件等交互或语法敏感区域，防止重复包裹和误触。
     const owner = el.ownerDocument;
     const walker = owner.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -263,13 +295,8 @@ export default class Lexis extends Plugin {
         fragment.append(owner.createTextNode(text.slice(at, word.start)));
         const hit = index.get(word.form)[0].entry;
         const span = owner.createElement("span");
-        span.className = "mousa-form-highlight";
         span.textContent = text.slice(word.start, word.end);
-        span.dataset.mousaKey = `${hit.name}:${word.form}`;
-        span.dataset.mousaFile = `${lex}${hit.name}.md`;
-        span.dataset.mousaForm = word.form;
-        span.addEventListener("mouseenter", () => this.hover.enter(span, 180));
-        span.addEventListener("mouseleave", () => this.hover.leave(span));
+        bind(span, `${lex}${hit.name}.md`, word.form);
         fragment.append(span);
         at = word.end;
       }
@@ -493,7 +520,7 @@ export default class Lexis extends Plugin {
     this.registerMarkdownPostProcessor(async (el, context) => {
       // 首轮只在课文与已实体化例句中展示，词条、模板和其他笔记保持原样。
       if (!context.sourcePath.startsWith(texts) && !context.sourcePath.startsWith(examples)) return;
-      try { this.decorateReading(el, await this.index()); } catch (error) { problem(error); }
+      try { this.decorateReading(el, await this.index(), context.sourcePath); } catch (error) { problem(error); }
     });
     this.app.workspace.onLayoutReady(() => this.schedule());
     this.addCommand({

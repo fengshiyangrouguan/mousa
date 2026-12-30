@@ -333,7 +333,29 @@ async function ok() {
   assert.equal(reading.textContent, "παῖςπαῖςπαῖς");
   plugin.decorateReading(reading, readingIndex);
   assert.equal(reading.querySelectorAll(".mousa-form-highlight").length, 1);
-  console.log("PASS: 阅读高亮仅作用于唯一词形，跳过代码/链接且不重复包裹");  console.log("PASS: 范式覆盖、继承、反向查询、仅索引已学形式");
+  // 复现同一课文中手工双链与普通文字并存，且释义位于 Markdown 正文的情况。
+  plugin.app.metadataCache = { getFirstLinkpathDest: name => files.get(`02 Lexicon/${name}.md`) };
+  verb.raw += "\n## 释义\n\n**01**　释义：  居住，栖身\n英文释义： live, dwell ^sense-01\n";
+  reading.innerHTML = '<a class="internal-link" data-href="οἰκέω" href="οἰκέω">οἰκεῖ</a> οἰκεῖ';
+  document.body.append(reading);
+  plugin.decorateReading(reading, idx);
+  plugin.decorateReading(reading, idx);
+  assert.equal(reading.querySelector("a").getAttribute("href"), "οἰκέω");
+  const marks = reading.querySelectorAll(".mousa-form-highlight");
+  assert.equal(marks.length, 2);
+  for (const mark of marks) {
+    await plugin.showPopover(mark);
+    assert.equal(plugin._popover.querySelector(".mousa-hover-gloss").textContent, "居住，栖身");
+    assert.match(plugin._popover.textContent, /live, dwell/);
+    assert.doesNotMatch(plugin._popover.textContent, /sense-01/);
+  }
+  verb.raw = "## 释义\n**01**　释义：  \n英文释义： ^sense-01";
+  await plugin.showPopover(marks[0]);
+  assert.match(plugin._popover.textContent, /尚未填写释义/);
+  plugin.removePopover();
+  console.log("PASS: 双链和纯文本共用正文中英文释义，保留跳转，空义项不串行");
+  console.log("PASS: 阅读高亮仅作用于唯一词形，跳过代码/链接且不重复包裹");
+  console.log("PASS: 范式覆盖、继承、反向查询、仅索引已学形式");
   console.log(
     "PASS: 导入、分句、占位、补正、重命名、词形增量、跨句摘录、整句、知识点多选与清空、消歧、重复扫描",
   );

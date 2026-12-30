@@ -24,11 +24,19 @@
   white-space: pre-wrap;
 }
 /* 阅读页高亮与悬浮卡：只作用于渲染 DOM，不改动 Markdown 源文。 */
-.mousa-form-highlight {
-  text-decoration: underline dotted var(--interactive-accent);
-  text-underline-offset: 0.18em;
-  cursor: help;
+/* 移植 Lexis 的双渐变波浪线。实链保留主题链接色，自动匹配保留正文色。 */
+.mousa-form-highlight, a.internal-link.mousa-form-highlight {
+  --wave: var(--text-accent);
+  text-decoration: none !important;
+  background-image: linear-gradient(135deg,transparent 40%,var(--wave) 40%,var(--wave) 60%,transparent 60%),linear-gradient(45deg,transparent 40%,var(--wave) 40%,var(--wave) 60%,transparent 60%);
+  background-position: 0 100%, 2px 100%;
+  background-repeat: repeat-x;
+  background-size: 4px 2px, 4px 2px;
+  padding-bottom: 0.12em;
 }
+span.mousa-form-highlight { cursor: help; }
+.mousa-form-highlight:hover { background-color: var(--background-modifier-hover); }
+.mousa-hover-meta { color: var(--text-muted); font-size: 0.9em; margin-bottom: 4px; }
 .mousa-hover-card {
   position: fixed;
   z-index: var(--layer-popover);
