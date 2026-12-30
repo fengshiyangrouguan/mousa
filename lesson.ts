@@ -1,4 +1,4 @@
-import { strip, sentences, tokens } from "./core";
+import { Index, parseEntry, strip, sentences, tokens } from "./core";
 // 统一的来源索引：由例句保存的「文件 + 块 ID + 字符区间」推导反向边，不在课文里插入第二份来源数据。
 export type Doc = { name: string; raw: string; meta: any };
 export type Span = { id: string; from: number; to: number };
@@ -13,12 +13,15 @@ export function target(s: any) {
   );
 }
 export class Relations {
+  index: Index;
   origins = new Map<string, { doc: Doc; span: Span }[]>();
   constructor(
     public examples: Doc[],
     public lex: Doc[],
     public grammar: Doc[],
   ) {
+    // 单元汇总不依赖正文双链，复用词条中的已学形式和人工定位。
+    this.index = new Index(lex.flatMap(doc => parseEntry(doc.name, doc.raw, doc.meta) ?? []));
     for (const doc of examples) {
       const area =
         doc.raw.split(/^## 原文位置\s*$/m)[1]?.split(/^## /m)[0] || "";
@@ -62,7 +65,7 @@ export function page(unit: string, body: string, date: string) {
   return `---\n单元: ${JSON.stringify(unit)}\n学习日期: ${date}\n---\n\n# ${heading(unit)}\n\n## 一、课文\n\n${body}\n\n${start}\n${end}\n\n## 六、个人笔记与疑问\n\n`;
 }
 function cell(s: string) {
-  return s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim() || "—";
+  return s.replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ").trim() || "—";
 }
 function table(head: string[], rows: string[][]) {
   return [
@@ -99,7 +102,7 @@ export function summarize(name: string, raw: string, db: Relations) {
     first = new Map<string, string>();
   for (const r of rows)
     for (const w of tokens(r.line)) {
-      const k = target(w.target);
+      const k = target(w.target) || db.index.resolve(w.form, r.id, w.ordinal)?.entry.name;
       if (k && !order.has(k)) {
         order.set(k, order.size);
         first.set(k, w.form);
@@ -123,8 +126,9 @@ export function summarize(name: string, raw: string, db: Relations) {
       const row = rows.find((r) => r.id === id);
       if (!row) continue;
       const w = tokens(row.line)[i - 1];
-      if (!w || !w.target || w.form !== form) continue;
-      const k = target(w.target);
+      if (!w || w.form !== form) continue;
+      const k = target(w.target) || db.index.resolve(w.form, id, i)?.entry.name;
+      if (!k) continue;
       const sig = JSON.stringify([k, form, label]);
       if (!seen.has(sig)) {
         seen.add(sig);

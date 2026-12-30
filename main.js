@@ -199,13 +199,22 @@ function parseEntry(name, raw, meta2) {
       continue;
     }
     cells.slice(1).forEach(
-      (v, i) => add(v, `${section} ${cells[0]} ${head[i + 1]}`.trim())
+      (v, i) => add(v, [section, cells[0], head[i + 1]].filter(Boolean).join(" \xB7 "))
     );
   }
   if (typeof meta2.lemma === "string" && !forms.has(norm(meta2.lemma)))
     add(meta2.lemma, "\u8BCD\u5934");
   return {
     name,
+    occurrences: [...raw.matchAll(/^<!-- mousa:word (.+) -->$/gm)].flatMap((m) => {
+      try {
+        const [id, ordinal, form, label] = JSON.parse(m[1]);
+        if (typeof id === "string" && Number.isInteger(ordinal) && typeof form === "string" && typeof label === "string")
+          return [{ id, ordinal, form, label }];
+      } catch {
+      }
+      return [];
+    }),
     pos: meta2.\u8BCD\u6027 || "",
     pending: !meta2.lemma || ["\u5F85\u8865 lemma", "\u5F85\u786E\u8BA4"].includes(meta2.\u72B6\u6001),
     forms
@@ -242,13 +251,15 @@ var Index = class {
     }
     return [...hits].sort((a, b) => b[1] - a[1]).map((x) => x[0]);
   }
-  link(line) {
-    for (const w of tokens(line).reverse()) {
-      const a = this.get(w.form);
-      if (w.target || a.length !== 1) continue;
-      line = line.slice(0, w.start) + `[[${a[0].entry.name}|${w.form}]]` + line.slice(w.end);
+  // 所有阅读入口共用同一个精确索引；局部选择不能扩散成全库通用的已学词形。
+  resolve(form, id = "", ordinal = 0) {
+    const exact = this.get(form);
+    if (id) {
+      const picks = this.entries.flatMap((entry) => entry.occurrences.filter((o) => o.id === id && o.ordinal === ordinal && norm(o.form) === norm(form)).map((o) => ({ entry, label: o.label })));
+      if (picks.length > 1) return;
+      if (picks.length === 1) return picks[0];
     }
-    return line;
+    if (new Set(exact.map((h) => h.entry)).size === 1) return { entry: exact[0].entry, label: "" };
   }
 };
 function sentences(raw) {
@@ -299,6 +310,7 @@ var Relations = class {
     this.examples = examples2;
     this.lex = lex2;
     this.grammar = grammar2;
+    this.index = new Index(lex2.flatMap((doc) => parseEntry(doc.name, doc.raw, doc.meta) ?? []));
     for (const doc of examples2) {
       const area = doc.raw.split(/^## 原文位置\s*$/m)[1]?.split(/^## /m)[0] || "";
       for (const hit of area.matchAll(
@@ -320,6 +332,7 @@ var Relations = class {
   examples;
   lex;
   grammar;
+  index;
   origins = /* @__PURE__ */ new Map();
   // 区间为左闭右开，端点相接不算重叠。同一例句引用多个块只返回一次。
   find(name, ranges) {
@@ -356,7 +369,7 @@ ${end}
 `;
 }
 function cell(s) {
-  return s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim() || "\u2014";
+  return s.replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ").trim() || "\u2014";
 }
 function table(head, rows2) {
   return [
@@ -382,7 +395,7 @@ function summarize(name, raw, db) {
   const order = /* @__PURE__ */ new Map(), first = /* @__PURE__ */ new Map();
   for (const r of rows2)
     for (const w of tokens(r.line)) {
-      const k = target(w.target);
+      const k = target(w.target) || db.index.resolve(w.form, r.id, w.ordinal)?.entry.name;
       if (k && !order.has(k)) {
         order.set(k, order.size);
         first.set(k, w.form);
@@ -400,8 +413,9 @@ function summarize(name, raw, db) {
       const row = rows2.find((r) => r.id === id);
       if (!row) continue;
       const w = tokens(row.line)[i - 1];
-      if (!w || !w.target || w.form !== form) continue;
-      const k = target(w.target);
+      if (!w || w.form !== form) continue;
+      const k = target(w.target) || db.index.resolve(w.form, id, i)?.entry.name;
+      if (!k) continue;
       const sig = JSON.stringify([k, form, label]);
       if (!seen.has(sig)) {
         seen.add(sig);
@@ -605,19 +619,11 @@ var Box = class extends import_obsidian.Modal {
 function problem(e) {
   new import_obsidian.Notice("Lexis \xB7 " + (e instanceof Error ? e.message : String(e)), 8e3);
 }
-function rawAnnotation(raw, origin, label, surface) {
-  const prefix = "- " + origin;
-  const items = raw.split("\n");
-  const pos = items.findIndex((x) => x.startsWith(prefix));
-  const line = prefix + surface + " \xB7 " + label;
-  if (pos >= 0) {
-    if (label) items[pos] = line;
-    else items.splice(pos, 1);
-    return items.join("\n");
-  }
-  if (!label) return raw;
-  const header = "### \u8BCD\u5F62\u6D88\u6B67";
-  return raw.includes(header) ? raw.replace(header, header + "\n" + line) : raw.includes(start) ? raw.replace(start, header + "\n" + line + "\n\n" + start) : raw.trimEnd() + "\n\n" + header + "\n" + line + "\n";
+function remember(raw, id, n, form, label) {
+  const prefix = "<!-- mousa:word " + JSON.stringify([id, n]).slice(0, -1) + ",";
+  const line = "<!-- mousa:word " + JSON.stringify([id, n, form, label]) + " -->";
+  if (!raw.includes(prefix)) return append(raw, line);
+  return raw.split("\n").map((x) => x.startsWith(prefix) ? line : x).join("\n");
 }
 function verbTable(title, imperative = false) {
   return `
@@ -651,7 +657,7 @@ function slots(raw) {
   ]);
   let title = "", head = [];
   raw.split("\n").forEach((line, i) => {
-    if (line.startsWith("#")) title = line.replace(/^#+ /, "");
+    if (line.startsWith("#")) title = line.replace(/^#+ /, "").trim();
     if (!line.startsWith("|")) {
       head = [];
       return;
@@ -702,9 +708,14 @@ var Lexis = class extends import_obsidian.Plugin {
       card.append(row);
     };
     line(form && form !== lemma ? `${form} \u2192 ${lemma}` : lemma, "mousa-hover-form");
-    if (data.\u8BCD\u6027) line(String(data.\u8BCD\u6027), "mousa-hover-meta");
+    const info = [data.\u8BCD\u6027, data.\u6027].filter(Boolean).join(" \xB7 ");
+    if (info) line(info, "mousa-hover-meta");
     if (zh || !en) line(zh || "\uFF08\u5C1A\u672A\u586B\u5199\u91CA\u4E49\uFF09", "mousa-hover-gloss");
     if (en) line(en, "mousa-hover-meta");
+    const labels = [...parseEntry(file.basename, raw, data)?.forms.get(norm(form || "")) || []].filter((label) => !["\u8BCD\u5934", "\u5DF2\u786E\u8BA4", "\u5DF2\u786E\u8BA4\u8BCD\u5F62\uFF08\u6682\u4E0D\u5206\u6790\uFF09"].includes(label));
+    const selected = target2.dataset.mousaAnalysis;
+    const shown = selected && labels.includes(selected) ? [selected] : labels;
+    if (shown.length) line((shown.length > 1 ? "\u5019\u9009\uFF1A" : "") + shown.join(" / "), "mousa-hover-analysis");
     hostDoc.body.append(card);
     card.addEventListener("mouseenter", () => this.hover.keepOpen());
     card.addEventListener("mouseleave", () => this.hover.scheduleHide());
@@ -722,9 +733,9 @@ var Lexis = class extends import_obsidian.Plugin {
   // 每个渲染片段独立回收；插件热关闭时也要归还 Obsidian 原来的链接节点。
   readingStopped = false;
   readingCleanups = /* @__PURE__ */ new Set();
-  decorateReading(el, index, source = "") {
+  decorateReading(el, index, source = "", block = "") {
     const originals = /* @__PURE__ */ new Map();
-    const mark = (original, path, form) => {
+    const mark = (original, path, form, analysis = "") => {
       const node = el.ownerDocument.createElement("span");
       node.textContent = original.textContent;
       node.className = "mousa-form-highlight";
@@ -733,6 +744,7 @@ var Lexis = class extends import_obsidian.Plugin {
       node.dataset.mousaKey = `${path}:${form}`;
       node.dataset.mousaFile = path;
       node.dataset.mousaForm = form;
+      node.dataset.mousaAnalysis = analysis;
       node.addEventListener("mouseenter", () => this.hover.enter(node, 180));
       node.addEventListener("mouseleave", () => this.hover.leave(node));
       const open = (event) => {
@@ -769,20 +781,21 @@ var Lexis = class extends import_obsidian.Plugin {
       if (!parent || parent.closest("a, code, pre, textarea, script, style, .mousa-form-highlight, .mousa-hover-card")) continue;
       nodes.push(node);
     }
+    let ordinal = 0;
     for (const node of nodes) {
       const text = node.nodeValue || "";
-      const words = tokens(text).filter((word) => {
-        const hits = new Map(index.get(word.form).map((hit) => [hit.entry.name, hit.entry]));
-        return hits.size === 1;
+      const words = tokens(text).flatMap((word) => {
+        const hit = index.resolve(word.form, block, ++ordinal);
+        return hit ? [{ ...word, hit }] : [];
       });
       if (!words.length || !node.parentNode) continue;
       const fragment = owner.createDocumentFragment();
       let at = 0;
       for (const word of words) {
         fragment.append(owner.createTextNode(text.slice(at, word.start)));
-        const hit = index.get(word.form)[0].entry;
+        const hit = word.hit.entry;
         const original = owner.createTextNode(text.slice(word.start, word.end));
-        fragment.append(mark(original, `${lex}${hit.name}.md`, word.form));
+        fragment.append(mark(original, `${lex}${hit.name}.md`, word.form, word.hit.label));
         at = word.end;
       }
       fragment.append(owner.createTextNode(text.slice(at)));
@@ -1000,7 +1013,10 @@ var Lexis = class extends import_obsidian.Plugin {
       try {
         const index = await this.index();
         if (disposed || this.readingStopped) return;
-        restore = this.decorateReading(el, index, context.sourcePath);
+        const part = context.getSectionInfo(el);
+        const rows2 = part ? sentences(part.text.split("\n").slice(part.lineStart, part.lineEnd + 1).join("\n")) : [];
+        const block = rows2.length === 1 && el.textContent?.trim() === rows2[0].line.trim() ? rows2[0].id : "";
+        restore = this.decorateReading(el, index, context.sourcePath, block);
         this.readingCleanups.add(restore);
       } catch (error) {
         problem(error);
@@ -1113,10 +1129,10 @@ var Lexis = class extends import_obsidian.Plugin {
       const lines = area.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
       if (!lines.length) throw Error("\u8BF7\u4FDD\u7559\u6B63\u6587");
       const code = safe(unit.value), date = String(info.\u5B66\u4E60\u65E5\u671F || day()).slice(0, 10);
-      const idx = await this.index(), db = await this.relations();
+      const db = await this.relations();
       let result = page(
         code,
-        lines.map((s) => idx.link(s) + " ^lx-" + uid()).join("\n\n"),
+        lines.map((s) => s + " ^lx-" + uid()).join("\n\n"),
         date
       );
       if (h) result = result.replace(/^# .+$/m, () => h[0].trim());
@@ -1179,8 +1195,7 @@ var Lexis = class extends import_obsidian.Plugin {
       if (!lines.length) throw Error("\u8BF7\u5148\u653E\u5165\u8BFE\u6587");
       if (this.v().getMarkdownFiles().some((f2) => norm(f2.basename) === norm(t)))
         throw Error("\u540C\u540D\u8BFE\u6587\u5DF2\u5B58\u5728\uFF0C\u4E0D\u4F1A\u8986\u76D6");
-      const idx = await this.index();
-      const body = lines.map((s) => idx.link(s) + " ^lx-" + uid()).join("\n\n");
+      const body = lines.map((s) => s + " ^lx-" + uid()).join("\n\n");
       const f = await this.v().create(
         courses + t + ".md",
         summarize(t, page(u, body, day()), await this.relations())
@@ -1219,13 +1234,9 @@ var Lexis = class extends import_obsidian.Plugin {
     };
   }
   async scan(v) {
-    const { ed, raw, rows: rows2, check } = this.context(v), idx = await this.index();
-    let updated = raw;
-    for (const r of rows2.reverse())
-      updated = updated.slice(0, r.offset) + idx.link(r.line) + updated.slice(r.offset + r.line.length);
-    check();
-    if (updated !== raw) ed.setValue(updated);
-    new import_obsidian.Notice("\u5339\u914D\u5B8C\u6210\uFF0C\u5DF2\u4FDD\u7559\u4EBA\u5DE5\u94FE\u63A5\u3002");
+    const { rows: rows2 } = this.context(v), idx = await this.index();
+    const count = rows2.reduce((n, r) => n + tokens(r.line).filter((w) => idx.resolve(w.form, r.id, w.ordinal)).length, 0);
+    new import_obsidian.Notice(`\u5339\u914D\u5230 ${count} \u4E2A\u8BCD\u6B21\uFF0C\u672A\u5199\u5165\u6B63\u6587\u3002`);
   }
   async word(v) {
     const { row, f, a, z, ed, check, unit } = this.context(v);
@@ -1236,7 +1247,7 @@ var Lexis = class extends import_obsidian.Plugin {
     );
     if (ws.length !== 1) throw Error("\u8BF7\u53EA\u9009\u4E00\u4E2A\u8BCD\uFF0C\u6216\u628A\u5149\u6807\u653E\u5728\u8BCD\u5185");
     const w = ws[0], idx = await this.index(), hits = idx.get(w.form), candidates = idx.candidates(w.form), b = new Box(this.app, `${w.form} \xB7 \u7B2C ${w.ordinal} \u8BCD`);
-    const current = w.target.split("#")[0];
+    const current = w.target.split("#")[0] || idx.resolve(w.form, row.id, w.ordinal)?.entry.name || "";
     if (current && !candidates.includes(current)) candidates.unshift(current);
     b.note("\u70B9\u51FB\u5DF2\u6709\u8BCD\u6761\u4E0B\u62C9\u6846\u53EF\u67E5\u627E\u5019\u9009\uFF1B\u540C\u5F62\u591A\u89E3\u65F6\u8BF7\u9009\u5B9A\u8BE5\u8BCD\u53CA\u672C\u6B21\u5206\u6790\u3002");
     b.note(
@@ -1287,6 +1298,10 @@ var Lexis = class extends import_obsidian.Plugin {
       if (!old && l && !simple.test(l))
         throw Error("lemma \u8BF7\u586B\u4E00\u4E2A\u5E0C\u814A\u8BED\u5355\u8BCD\uFF0C\u6216\u7559\u7A7A");
       let data = record(original, w.form, map.get(slot.value));
+      const selected = analysis.value || (slot.selectedIndex > 1 ? slot.value : "");
+      const changedForm = data !== original;
+      if (!old || selected || current !== name)
+        data = remember(data, row.id, w.ordinal, w.form, selected);
       if (old) {
         const file = this.file(lex + name + ".md");
         if (data !== original)
@@ -1311,19 +1326,7 @@ var Lexis = class extends import_obsidian.Plugin {
         await this.v().create(lex + name + ".md", data);
       }
       check();
-      const origin = `[[#^${row.id}|\u539F\u53E5]] \xB7 \u7B2C ${w.ordinal} \u8BCD \xB7 `;
-      const annotation = analysis.value || (slot.selectedIndex > 1 ? slot.value : "");
-      if (annotation || current !== name) {
-        const note = rawAnnotation(ed.getValue(), origin, annotation, w.form);
-        if (note !== ed.getValue()) ed.setValue(note);
-      }
-      if (current !== name)
-        ed.replaceRange(
-          `[[${name}|${w.form}]]`,
-          ed.offsetToPos(row.offset + w.start),
-          ed.offsetToPos(row.offset + w.end)
-        );
-      if (slot.selectedIndex > 0 && (old ? data !== original : true)) {
+      if (slot.selectedIndex > 0 && (!old || changedForm)) {
         const now = ed.getValue();
         const event = "<!-- lexis:form " + JSON.stringify([row.id, w.ordinal, w.form, slot.value]) + " -->";
         const at = now.indexOf(start);
@@ -1467,7 +1470,7 @@ var Lexis = class extends import_obsidian.Plugin {
   }
   async review(v) {
     const { rows: rows2, f, ed, check } = this.context(v), idx = await this.index(), b = new Box(this.app, "\u56DE\u987E \xB7 " + f.basename);
-    const all = rows2.flatMap((r) => tokens(r.line).map((w) => ({ w, r }))), unknown = all.filter((x) => !x.w.target);
+    const all = rows2.flatMap((r) => tokens(r.line).map((w) => ({ w: { ...w, target: w.target || idx.resolve(w.form, r.id, w.ordinal)?.entry.name || "" }, r }))), unknown = all.filter((x) => !x.w.target);
     b.note(
       `${rows2.length} \u4E2A\u53E5\u5757 \xB7 ${all.length} \u8BCD\u6B21 \xB7 ${unknown.length} \u672A\u8FDE\u63A5\uFF08\u542B\u9700\u6D88\u6B67\uFF09`
     );

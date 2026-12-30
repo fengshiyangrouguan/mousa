@@ -61,6 +61,8 @@ export function tokens(line: string) {
 }
 export type Entry = {
   name: string;
+  // 只在词条侧记录首见位置或人工消歧。词序与原词必须同时吻合，避免改句后错配。
+  occurrences: {id:string; ordinal:number; form:string; label:string}[];
   pos: string;
   pending: boolean;
   forms: Map<string, Set<string>>;
@@ -115,7 +117,7 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
     cells
       .slice(1)
       .forEach((v, i) =>
-        add(v, `${section} ${cells[0]} ${head[i + 1]}`.trim()),
+        add(v, [section, cells[0], head[i + 1]].filter(Boolean).join(" · ")),
       );
   }
   // 只认词头和手动填写的形态；原文显示形式不会自动进入已学词形库。
@@ -123,6 +125,14 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
     add(meta.lemma, "词头");
   return {
     name,
+    occurrences: [...raw.matchAll(/^<!-- mousa:word (.+) -->$/gm)].flatMap(m => {
+      try {
+        const [id, ordinal, form, label] = JSON.parse(m[1]);
+        if (typeof id === "string" && Number.isInteger(ordinal) && typeof form === "string" && typeof label === "string")
+          return [{id, ordinal, form, label}];
+      } catch { /* 损坏的定位数据不参与扫描，仍可读取词形表。 */ }
+      return [];
+    }),
     pos: meta.词性 || "",
     pending: !meta.lemma || ["待补 lemma", "待确认"].includes(meta.状态),
     forms,
@@ -170,16 +180,17 @@ export class Index {
     }
     return [...hits].sort((a, b) => b[1] - a[1]).map((x) => x[0]);
   }
-  link(line: string) {
-    for (const w of tokens(line).reverse()) {
-      const a = this.get(w.form);
-      if (w.target || a.length !== 1) continue;
-      line =
-        line.slice(0, w.start) +
-        `[[${a[0].entry.name}|${w.form}]]` +
-        line.slice(w.end);
+  // 所有阅读入口共用同一个精确索引；局部选择不能扩散成全库通用的已学词形。
+  resolve(form: string, id = "", ordinal = 0) {
+    const exact = this.get(form);
+    if (id) {
+      const picks = this.entries.flatMap(entry => entry.occurrences
+        .filter(o => o.id === id && o.ordinal === ordinal && norm(o.form) === norm(form))
+        .map(o => ({entry, label:o.label})));
+      if (picks.length > 1) return;
+      if (picks.length === 1) return picks[0];
     }
-    return line;
+    if (new Set(exact.map(h => h.entry)).size === 1) return {entry:exact[0].entry, label:""};
   }
 }
 export function sentences(raw: string) {

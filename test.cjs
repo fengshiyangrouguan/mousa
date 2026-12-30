@@ -189,11 +189,11 @@ async function ok() {
   await plugin.lemma(view(n));
   controls()[0].value = "ἀγρός";
   await ok();
-  assert.match(f.raw, /\[\[ἀγρός\|ἀγρῷ\]\]/);
+  assert(f.raw.includes("ὁ ἀγρῷ· ^lx-") && !f.raw.includes("|ἀγρῷ]]"));
   assert.match(n.raw, /已确认/);
   assert.doesNotMatch(n.raw, /初见词形:|首见时间:/);
   const g = await paste("A2", "ἀγρῷ ἀγρός ἀγρόν. λόγος.");
-  assert.equal(g.raw.match(/\[\[ἀγρός/g).length, 1);
+  assert(!g.raw.includes("[[ἀγρός"));
   assert(!g.raw.includes("|ἀγρῷ"));
   assert(!g.raw.includes("|ἀγρόν"));
   await plugin.word(view(g, g.raw.indexOf("ἀγρόν")));
@@ -210,14 +210,14 @@ async function ok() {
   await ok();
   assert(n.raw.includes("ἀγρόν"));
   const h = await paste("A3", "ἀγρόν. ἀγρός.");
-  assert(h.raw.includes("[[ἀγρός|ἀγρόν]]"));
+  assert(h.raw.includes("ἀγρόν. ^lx-") && !h.raw.includes("[[ἀγρός|"));
   await plugin.extract(
     view(g, g.raw.indexOf("ἀγρῷ"), g.raw.indexOf("λόγος") + 3),
   );
   await ok();
   let ex = plugin.files("07 Corpus/Sentences/")[0];
   assert.equal(ex.raw.match(/回到原句/g).length, 2);
-  assert.match(ex.raw, /ἀγρῷ .*\[\[ἀγρός\|ἀγρόν\]\]/);
+  assert.match(ex.raw, /ἀγρῷ .*ἀγρόν/);
   assert.match(ex.raw, /λογ|λόγ/);
   assert(g.path.startsWith("01 Reading/Athenaze/"));
   assert(!plugin.files("01 Courses/").length);
@@ -274,7 +274,7 @@ async function ok() {
   await new Promise((resolve) => setImmediate(resolve));
   controls().at(-2).selectedIndex = 2;
   await ok();
-  assert(j.raw.includes("宾格"));
+  assert(!j.raw.includes("[[τό") && files.get("02 Lexicon/τό.md").raw.includes("宾格 · 单数"));
   const before = j.raw;
   await plugin.scan(view(j));
   assert.equal(j.raw, before);
@@ -327,7 +327,7 @@ async function ok() {
   global.NodeFilter = window.NodeFilter;
   const reading = document.createElement("div");
   reading.innerHTML = "<p>παῖς</p><code>παῖς</code><a>παῖς</a>";
-  const readingIndex = { get: (form) => form === "παῖς" ? [{ entry: { name: "παῖς" } }] : [] };
+  const readingIndex = { resolve: (form) => form === "παῖς" ? { entry: { name: "παῖς" } } : undefined };
   plugin.decorateReading(reading, readingIndex);
   assert.equal(reading.querySelectorAll(".mousa-form-highlight").length, 1);
   assert.equal(reading.textContent, "παῖςπαῖςπαῖς");
@@ -351,7 +351,15 @@ async function ok() {
     assert.equal(mark.closest("a.internal-link"), null);
     mark.click();
     assert.deepEqual(opened.at(-1), [verb.path, "01 Reading/test.md", false]);
+    mark.dispatchEvent(new window.MouseEvent("click", {ctrlKey:true}));
+    assert.deepEqual(opened.at(-1), [verb.path, "01 Reading/test.md", "tab"]);
+    const n = opened.length;
+    window.getSelection().selectAllChildren(mark);
+    mark.click();
+    assert.equal(opened.length,n);
+    window.getSelection().removeAllRanges();
     await plugin.showPopover(mark);
+    assert.match(plugin._popover.textContent, /第三人称 · 单数/);
     assert.equal(plugin._popover.querySelector(".mousa-hover-gloss").textContent, "居住，栖身");
     assert.match(plugin._popover.textContent, /live, dwell/);
     assert.doesNotMatch(plugin._popover.textContent, /sense-01/);

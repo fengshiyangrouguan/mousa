@@ -117,28 +117,12 @@ class Box extends Modal {
 function problem(e: unknown) {
   new Notice("Lexis · " + (e instanceof Error ? e.message : String(e)), 8000);
 }
-function rawAnnotation(
-  raw: string,
-  origin: string,
-  label: string,
-  surface: string,
-) {
-  const prefix = "- " + origin;
-  const items = raw.split("\n");
-  const pos = items.findIndex((x) => x.startsWith(prefix));
-  const line = prefix + surface + " · " + label;
-  if (pos >= 0) {
-    if (label) items[pos] = line;
-    else items.splice(pos, 1);
-    return items.join("\n");
-  }
-  if (!label) return raw;
-  const header = "### 词形消歧";
-  return raw.includes(header)
-    ? raw.replace(header, header + "\n" + line)
-    : raw.includes(start)
-      ? raw.replace(start, header + "\n" + line + "\n\n" + start)
-      : raw.trimEnd() + "\n\n" + header + "\n" + line + "\n";
+// 定位记录只属于词条，不将词条链接插入课文。手工纠正同一词次时原位替换。
+function remember(raw: string, id: string, n: number, form: string, label: string) {
+  const prefix = "<!-- mousa:word " + JSON.stringify([id,n]).slice(0,-1) + ",";
+  const line = "<!-- mousa:word " + JSON.stringify([id,n,form,label]) + " -->";
+  if (!raw.includes(prefix)) return append(raw, line);
+  return raw.split("\n").map(x => x.startsWith(prefix) ? line : x).join("\n");
 }
 function verbTable(title: string, imperative = false) {
   return (
@@ -177,7 +161,7 @@ function slots(raw: string) {
   let title = "",
     head: string[] = [];
   raw.split("\n").forEach((line, i) => {
-    if (line.startsWith("#")) title = line.replace(/^#+ /, "");
+    if (line.startsWith("#")) title = line.replace(/^#+ /, "").trim();
     if (!line.startsWith("|")) {
       head = [];
       return;
@@ -237,9 +221,16 @@ export default class Lexis extends Plugin {
       card.append(row);
     };
     line(form && form !== lemma ? `${form} → ${lemma}` : lemma, "mousa-hover-form");
-    if (data.词性) line(String(data.词性), "mousa-hover-meta");
+    const info = [data.词性, data.性].filter(Boolean).join(" · ");
+    if (info) line(info, "mousa-hover-meta");
     if (zh || !en) line(zh || "（尚未填写释义）", "mousa-hover-gloss");
     if (en) line(en, "mousa-hover-meta");
+    // 实时读当前词形表，不从历史事件或范式推测。没有格位时只显示基本信息。
+    const labels = [...(parseEntry(file.basename, raw, data)?.forms.get(norm(form || "")) || [])]
+      .filter(label => !["词头", "已确认", "已确认词形（暂不分析）"].includes(label));
+    const selected = target.dataset.mousaAnalysis;
+    const shown = selected && labels.includes(selected) ? [selected] : labels;
+    if (shown.length) line((shown.length > 1 ? "候选：" : "") + shown.join(" / "), "mousa-hover-analysis");
     hostDoc.body.append(card);
     card.addEventListener("mouseenter", () => this.hover.keepOpen());
     card.addEventListener("mouseleave", () => this.hover.scheduleHide());
@@ -258,11 +249,11 @@ export default class Lexis extends Plugin {
   // 每个渲染片段独立回收；插件热关闭时也要归还 Obsidian 原来的链接节点。
   private readingStopped = false;
   private readingCleanups = new Set<() => void>();
-  private decorateReading(el: HTMLElement, index: Index, source = "") {
+  private decorateReading(el: HTMLElement, index: Index, source = "", block = "") {
     const originals = new Map<HTMLElement, globalThis.Node>();
     // 两类词次都用同一种临时显示节点。原双链留在 Markdown 中作为明确的消歧证据，
     // 但不让阅读视图里的 a.internal-link 同时激活 Obsidian 整页预览。
-    const mark = (original: globalThis.Node, path: string, form: string) => {
+    const mark = (original: globalThis.Node, path: string, form: string, analysis = "") => {
       const node = el.ownerDocument.createElement("span");
       node.textContent = original.textContent;
       node.className = "mousa-form-highlight";
@@ -271,6 +262,7 @@ export default class Lexis extends Plugin {
       node.dataset.mousaKey = `${path}:${form}`;
       node.dataset.mousaFile = path;
       node.dataset.mousaForm = form;
+      node.dataset.mousaAnalysis = analysis;
       node.addEventListener("mouseenter", () => this.hover.enter(node, 180));
       node.addEventListener("mouseleave", () => this.hover.leave(node));
       const open = (event: MouseEvent | KeyboardEvent) => {
@@ -304,20 +296,21 @@ export default class Lexis extends Plugin {
       if (!parent || parent.closest("a, code, pre, textarea, script, style, .mousa-form-highlight, .mousa-hover-card")) continue;
       nodes.push(node);
     }
+    let ordinal = 0;
     for (const node of nodes) {
       const text = node.nodeValue || "";
-      const words = tokens(text).filter((word) => {
-        const hits = new Map(index.get(word.form).map((hit) => [hit.entry.name, hit.entry]));
-        return hits.size === 1;
+      const words = tokens(text).flatMap(word => {
+        const hit = index.resolve(word.form, block, ++ordinal);
+        return hit ? [{...word, hit}] : [];
       });
       if (!words.length || !node.parentNode) continue;
       const fragment = owner.createDocumentFragment();
       let at = 0;
       for (const word of words) {
         fragment.append(owner.createTextNode(text.slice(at, word.start)));
-        const hit = index.get(word.form)[0].entry;
+        const hit = word.hit.entry;
         const original = owner.createTextNode(text.slice(word.start, word.end));
-        fragment.append(mark(original, `${lex}${hit.name}.md`, word.form));
+        fragment.append(mark(original, `${lex}${hit.name}.md`, word.form, word.hit.label));
         at = word.end;
       }
       fragment.append(owner.createTextNode(text.slice(at)));
@@ -562,7 +555,11 @@ export default class Lexis extends Plugin {
       try {
         const index = await this.index();
         if (disposed || this.readingStopped) return;
-        restore = this.decorateReading(el, index, context.sourcePath);
+        // 只有当前渲染片段确实对应单独一句时，才应用该句的人工消歧。
+        const part = context.getSectionInfo(el);
+        const rows = part ? sentences(part.text.split("\n").slice(part.lineStart,part.lineEnd+1).join("\n")) : [];
+        const block = rows.length === 1 && el.textContent?.trim() === rows[0].line.trim() ? rows[0].id : "";
+        restore = this.decorateReading(el, index, context.sourcePath, block);
         this.readingCleanups.add(restore);
       } catch (error) { problem(error); }
     });
@@ -700,11 +697,10 @@ export default class Lexis extends Plugin {
       if (!lines.length) throw Error("请保留正文");
       const code = safe(unit.value),
         date = String(info.学习日期 || day()).slice(0, 10);
-      const idx = await this.index(),
-        db = await this.relations();
+      const db = await this.relations();
       let result = page(
         code,
-        lines.map((s) => idx.link(s) + " ^lx-" + uid()).join("\n\n"),
+        lines.map((s) => s + " ^lx-" + uid()).join("\n\n"),
         date,
       );
       if (h) result = result.replace(/^# .+$/m, () => h[0].trim());
@@ -788,8 +784,7 @@ export default class Lexis extends Plugin {
           .some((f) => norm(f.basename) === norm(t))
       )
         throw Error("同名课文已存在，不会覆盖");
-      const idx = await this.index();
-      const body = lines.map((s) => idx.link(s) + " ^lx-" + uid()).join("\n\n");
+      const body = lines.map((s) => s + " ^lx-" + uid()).join("\n\n");
       const f = await this.v().create(
         courses + t + ".md",
         summarize(t, page(u, body, day()), await this.relations()),
@@ -835,17 +830,9 @@ export default class Lexis extends Plugin {
     };
   }
   async scan(v: MarkdownView) {
-    const { ed, raw, rows, check } = this.context(v),
-      idx = await this.index();
-    let updated = raw;
-    for (const r of rows.reverse())
-      updated =
-        updated.slice(0, r.offset) +
-        idx.link(r.line) +
-        updated.slice(r.offset + r.line.length);
-    check();
-    if (updated !== raw) ed.setValue(updated);
-    new Notice("匹配完成，已保留人工链接。");
+    const { rows } = this.context(v), idx = await this.index();
+    const count = rows.reduce((n,r) => n + tokens(r.line).filter(w => idx.resolve(w.form,r.id,w.ordinal)).length, 0);
+    new Notice(`匹配到 ${count} 个词次，未写入正文。`);
   }
   async word(v: MarkdownView) {
     const { row, f, a, z, ed, check, unit } = this.context(v);
@@ -862,7 +849,7 @@ export default class Lexis extends Plugin {
       hits = idx.get(w.form),
       candidates = idx.candidates(w.form),
       b = new Box(this.app, `${w.form} · 第 ${w.ordinal} 词`);
-    const current = w.target.split("#")[0];
+    const current = w.target.split("#")[0] || idx.resolve(w.form,row.id,w.ordinal)?.entry.name || "";
     if (current && !candidates.includes(current)) candidates.unshift(current);
     b.note("点击已有词条下拉框可查找候选；同形多解时请选定该词及本次分析。");
     b.note(
@@ -929,6 +916,11 @@ export default class Lexis extends Plugin {
       if (!old && l && !simple.test(l))
         throw Error("lemma 请填一个希腊语单词，或留空");
       let data = record(original, w.form, map.get(slot.value)!);
+      // 首见定位在修正 lemma 后仍然有效。仅本次关联与同形消歧不增加全局词形。
+      const selected = analysis.value || (slot.selectedIndex > 1 ? slot.value : "");
+      const changedForm = data !== original;
+      if (!old || selected || current !== name)
+        data = remember(data, row.id, w.ordinal, w.form, selected);
       if (old) {
         const file = this.file(lex + name + ".md");
         if (data !== original)
@@ -953,21 +945,9 @@ export default class Lexis extends Plugin {
         await this.v().create(lex + name + ".md", data);
       }
       check();
-      const origin = `[[#^${row.id}|原句]] · 第 ${w.ordinal} 词 · `;
-      const annotation =
-        analysis.value || (slot.selectedIndex > 1 ? slot.value : "");
-      if (annotation || current !== name) {
-        const note = rawAnnotation(ed.getValue(), origin, annotation, w.form);
-        if (note !== ed.getValue()) ed.setValue(note);
-      }
-      if (current !== name)
-        ed.replaceRange(
-          `[[${name}|${w.form}]]`,
-          ed.offsetToPos(row.offset + w.start),
-          ed.offsetToPos(row.offset + w.end),
-        );
+      // 不改句子，也不在正文末尾追加可见的“词形消歧”清单。
       // 只记用户在本篇主动补录的词形，不从全文反猜第一次学习的日期。
-      if (slot.selectedIndex > 0 && (old ? data !== original : true)) {
+      if (slot.selectedIndex > 0 && (!old || changedForm)) {
         const now = ed.getValue();
         const event =
           "<!-- lexis:form " +
@@ -1170,7 +1150,7 @@ export default class Lexis extends Plugin {
     const { rows, f, ed, check } = this.context(v),
       idx = await this.index(),
       b = new Box(this.app, "回顾 · " + f.basename);
-    const all = rows.flatMap((r) => tokens(r.line).map((w) => ({ w, r }))),
+    const all = rows.flatMap((r) => tokens(r.line).map((w) => ({ w: {...w, target:w.target || idx.resolve(w.form,r.id,w.ordinal)?.entry.name || ""}, r }))),
       unknown = all.filter((x) => !x.w.target);
     b.note(
       `${rows.length} 个句块 · ${all.length} 词次 · ${unknown.length} 未连接（含需消歧）`,

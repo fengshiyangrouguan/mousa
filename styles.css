@@ -51,3 +51,13 @@ span.mousa-form-highlight { cursor: pointer; }
 }
 .mousa-hover-form { font-weight: 700; margin-bottom: 4px; }
 .mousa-hover-gloss { margin-bottom: 4px; }
+
+/* 形态标签来自已填表格；长标签换行，不挤占释义。 */
+.mousa-hover-analysis {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--background-modifier-border);
+  color: var(--text-accent);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}
