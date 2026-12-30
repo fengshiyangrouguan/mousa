@@ -23,11 +23,41 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
+// morphology/normalization.ts
+var norm = (s) => s.trim().normalize("NFC");
+var formKey = (s) => s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "\u03C3").replace(/\u0300/g, "\u0301").normalize("NFC");
+
+// word-records.ts
+function records(raw, kind) {
+  const pattern = /^<!-- (lexis:form|mousa:word) (.+) -->(?:\r?\n|$)/gm;
+  return [...raw.matchAll(pattern)].flatMap((m) => {
+    if (m[1] !== kind) return [];
+    try {
+      const values = JSON.parse(m[2]);
+      if (!Array.isArray(values) || values.length !== 4) return [];
+      const [id, ordinal, form, label] = values;
+      if (typeof id === "string" && Number.isInteger(ordinal) && ordinal > 0 && typeof form === "string" && typeof label === "string")
+        return [
+          {
+            id,
+            ordinal,
+            form,
+            label,
+            from: m.index,
+            to: m.index + m[0].length
+          }
+        ];
+    } catch {
+    }
+    return [];
+  });
+}
+function sameOccurrence(id, word) {
+  return (r) => r.id === id && r.ordinal === word.ordinal && formKey(r.form) === formKey(word.form);
+}
+
 // form-table.ts
 var collectOnly = "\u4EC5\u6536\u5F55";
-function formLabel(label) {
-  return ["\u6536\u5F55\uFF0C\u4F46\u6682\u4E0D\u5206\u6790", "\u5DF2\u786E\u8BA4\u8BCD\u5F62\uFF08\u6682\u4E0D\u5206\u6790\uFF09"].includes(label) ? collectOnly : label;
-}
 function showDual(doc) {
   const classes = doc.body.classList;
   return !classes.contains("css-settings-manager") || classes.contains("mousa-show-dual");
@@ -49,10 +79,6 @@ function markDual(root) {
     }
   }
 }
-
-// morphology/normalization.ts
-var norm = (s) => s.trim().normalize("NFC");
-var formKey = (s) => s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "\u03C3").replace(/\u0300/g, "\u0301").normalize("NFC");
 
 // morphology/pattern-parser.ts
 function* patterns(cell2) {
@@ -306,17 +332,7 @@ function parseEntry(name, raw, meta2) {
     add(meta2.lemma, "\u8BCD\u5934");
   return {
     name,
-    occurrences: [...raw.matchAll(/^<!-- mousa:word (.+) -->$/gm)].flatMap(
-      (m) => {
-        try {
-          const [id, ordinal, form, label] = JSON.parse(m[1]);
-          if (typeof id === "string" && Number.isInteger(ordinal) && typeof form === "string" && typeof label === "string")
-            return [{ id, ordinal, form, label }];
-        } catch {
-        }
-        return [];
-      }
-    ),
+    occurrences: records(raw, "mousa:word"),
     firstUnit: String(meta2.\u9996\u89C1\u5355\u5143 || meta2.\u9996\u89C1\u4F8B\u53E5 || ""),
     pos: meta2.\u8BCD\u6027 || "",
     pending: !meta2.lemma || ["\u5F85\u8865 lemma", "\u5F85\u786E\u8BA4"].includes(meta2.\u72B6\u6001),
@@ -530,26 +546,22 @@ function summarize(name, raw, db) {
   const words = db.lex.filter(src).sort(
     (a, b) => (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity)
   ).map((x) => [`[[${x.name}]]`, first.get(x.name) || "", meaning(x)]);
-  const forms = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const m of raw.matchAll(/^<!-- lexis:form (.+) -->$/gm)) {
-    try {
-      const [id, i, form, original] = JSON.parse(m[1]);
-      const label = formLabel(original);
-      const row = rows2.find((r) => r.id === id);
-      if (!row) continue;
-      const w = tokens(row.line)[i - 1];
-      if (!w || typeof form !== "string" || formKey(w.form) !== formKey(form)) continue;
-      const k = target(w.target) || db.index.resolveWord(w, id)?.entry.name;
-      if (!k) continue;
-      const sig = JSON.stringify([k, formKey(form), label]);
-      if (!seen.has(sig)) {
-        seen.add(sig);
-        forms.push([`[[${k}]]`, w.form, label, `[[#^${id}|\u539F\u53E5]]`]);
-      }
-    } catch {
-    }
+  const groups = /* @__PURE__ */ new Map();
+  const byBlock = new Map(rows2.map((r) => [r.id, tokens(r.line)]));
+  for (const { id, ordinal, form, label } of records(raw, "lexis:form")) {
+    const w = byBlock.get(id)?.[ordinal - 1];
+    if (!w || formKey(w.form) !== formKey(form)) continue;
+    const k = target(w.target) || db.index.resolveWord(w, id)?.entry.name;
+    if (!k) continue;
+    const group = JSON.stringify([k, formKey(form)]);
+    if (!groups.has(group)) groups.set(group, /* @__PURE__ */ new Map());
+    const entries = groups.get(group);
+    if (!entries.has(label)) entries.set(label, [`[[${k}]]`, w.form, label, `[[#^${id}|\u539F\u53E5]]`]);
   }
+  const forms = [...groups.values()].flatMap((entries) => {
+    if (entries.size > 1) entries.delete(collectOnly);
+    return [...entries.values()];
+  });
   const examples2 = db.find(name);
   const exampleNames = new Set(examples2.map((e) => key(e.name))), byExample = new Set(examples2.flatMap((e) => links(e.raw)));
   const grammar2 = db.grammar.filter(
@@ -1382,7 +1394,7 @@ function record(raw, form, slot) {
 }
 function analyses(labels) {
   return [...new Set(labels)].filter(
-    (label) => !["\u8BCD\u5934", "\u5DF2\u786E\u8BA4", collectOnly].includes(formLabel(label))
+    (label) => !["\u8BCD\u5934", "\u5DF2\u786E\u8BA4", collectOnly].includes(label)
   );
 }
 function slots(raw, dual) {
@@ -1498,6 +1510,111 @@ var Mousa = class extends import_obsidian2.Plugin {
     if (action === "related") return this.relatedAt(context);
     return this.wordAt(context, action === "edit");
   }
+  // 关联管理以单个词次为边界。即使同一句中重复出现相同词形，也不批量操作。
+  async manageWord(intent) {
+    const ctx = await this.intentContext(intent);
+    const w = selectedWord(intent.pick);
+    if (!ctx.row || !w) throw Error("\u8BF7\u91CD\u65B0\u9009\u62E9\u4E00\u4E2A\u8BCD");
+    const id = ctx.row.id;
+    const match = sameOccurrence(id, w);
+    const index = await this.index();
+    const manual = index.entries.filter((e) => e.occurrences.some(match));
+    const events = records(ctx.raw, "lexis:form").filter(match);
+    const current = target(w.target) || index.resolveWord(w, id)?.entry.name;
+    const b = new Box(this.app, `\u7BA1\u7406\u5173\u8054 \xB7 ${w.form} \xB7 \u7B2C ${w.ordinal} \u8BCD`);
+    b.note(strip(ctx.row.line));
+    b.note(current ? `\u5F53\u524D\u8BCD\u6761\uFF1A${current}` : "\u5F53\u524D\u6CA1\u6709\u552F\u4E00\u5339\u914D\u7684\u8BCD\u6761");
+    const patch = async (file, snapshot, rec, replacement = "") => {
+      await ctx.check();
+      const ed = file === ctx.f ? intent.editor?.editor : void 0;
+      if (ed) {
+        ed.replaceRange(
+          replacement,
+          ed.offsetToPos(rec.from),
+          ed.offsetToPos(rec.to)
+        );
+      } else {
+        const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
+          (l) => l.view instanceof import_obsidian2.MarkdownView && l.view.file === file && l.view.getMode() === "source" && l.view.editor.getValue() !== snapshot
+        );
+        if (dirty || this.v().getAbstractFileByPath(file.path) !== file)
+          throw Error("\u7B14\u8BB0\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u4FDD\u5B58\u540E\u91CD\u65B0\u9009\u62E9");
+        await this.v().process(file, (now) => {
+          if (now !== snapshot) throw Error("\u7B14\u8BB0\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+          return now.slice(0, rec.from) + replacement + now.slice(rec.to);
+        });
+      }
+    };
+    const remove = (title, detail, file, snapshot, rec) => {
+      b.button(title, async () => {
+        const confirm = new Box(this.app, title);
+        confirm.note(`${w.form} \xB7 ${rec.label || "\u4EC5\u6307\u5B9A\u8BCD\u6761"}
+${detail}`);
+        confirm.button("\u53D6\u6D88", async () => {
+        });
+        confirm.button("\u786E\u8BA4" + title, async () => {
+          await patch(file, snapshot, rec);
+          new import_obsidian2.Notice(`\u5DF2${title}\uFF0C\u8BCD\u6761\u548C\u8BCD\u5F62\u8868\u672A\u6539\u52A8`);
+        });
+        confirm.open();
+      });
+    };
+    b.contentEl.createEl("h4", { text: "\u672C\u6B21\u4EBA\u5DE5\u5173\u8054" });
+    if (w.target)
+      b.note(
+        "\u539F\u6587\u542B\u663E\u5F0F\u53CC\u94FE\uFF0C\u53D6\u6D88\u4EBA\u5DE5\u5173\u8054\u4E0D\u4F1A\u5220\u9664\u53CC\u94FE\u3002\u8BF7\u5728\u539F\u6587\u4FEE\u6539\u94FE\u63A5\u76EE\u6807\u3002"
+      );
+    if (!manual.length) b.note("\u6CA1\u6709\u4EBA\u5DE5\u6307\u5B9A\uFF0C\u6309\u539F\u6587\u94FE\u63A5\u6216\u8BCD\u5F62\u8868\u5339\u914D\u3002");
+    for (const entry of manual) {
+      const file = this.file(lex + entry.name + ".md");
+      const raw = await this.v().read(file);
+      for (const rec of records(raw, "mousa:word").filter(match)) {
+        b.note(`${entry.name} \xB7 ${rec.label || "\u4EC5\u6307\u5B9A\u8BCD\u6761"}`);
+        remove(
+          "\u53D6\u6D88\u672C\u6B21\u4EBA\u5DE5\u5173\u8054",
+          `\u79FB\u9664\u5BF9 ${entry.name} \u7684\u672C\u6B21\u6307\u5B9A\uFF0C\u6062\u590D\u81EA\u52A8\u5339\u914D\u3002\u4E0D\u4F1A\u5220\u9664\u5B66\u4E60\u8BB0\u5F55\uFF0C\u4ECD\u53EF\u80FD\u9AD8\u4EAE\u3002`,
+          file,
+          raw,
+          rec
+        );
+      }
+    }
+    b.button("\u4FEE\u6539\u5206\u6790\u6216\u8865\u5145\u5F62\u6001", async () => {
+      await ctx.check();
+      await this.wordAt(ctx, true);
+    });
+    b.contentEl.createEl("h4", { text: "\u672C\u6B21\u5B66\u4E60\u8BB0\u5F55" });
+    if (!events.length)
+      b.note("\u8FD9\u6B21\u51FA\u73B0\u6CA1\u6709\u5B66\u4E60\u8BB0\u5F55\u3002\u5176\u4ED6\u4F4D\u7F6E\u7684\u8BB0\u5F55\u4E0D\u4F1A\u5728\u8FD9\u91CC\u663E\u793A\u3002");
+    const labels = analyses(
+      index.matches(w, id).filter((h) => h.entry.name === current).map((h) => h.label)
+    );
+    for (const rec of events) {
+      const options = [.../* @__PURE__ */ new Set([rec.label, collectOnly, ...labels])];
+      if (options.length > 1) {
+        const select = b.select("\u672C\u8BFE\u6C47\u603B\u4E2D\u7684\u5206\u6790", options);
+        const save = b.button("\u4FEE\u6539\u8FD9\u6761\u5B66\u4E60\u8BB0\u5F55", async () => {
+          const ending = ctx.raw.slice(rec.from, rec.to).match(/\r?\n$/)?.[0] || "";
+          const line = "<!-- lexis:form " + JSON.stringify([rec.id, rec.ordinal, rec.form, select.value]) + " -->" + ending;
+          await patch(ctx.f, ctx.raw, rec, line);
+          new import_obsidian2.Notice("\u5DF2\u4FEE\u6539\u5B66\u4E60\u8BB0\u5F55\uFF0C\u4E0D\u5F71\u54CD\u672C\u6B21\u4EBA\u5DE5\u5206\u6790");
+        });
+        save.disabled = true;
+        select.onchange = () => {
+          save.disabled = select.value === rec.label;
+        };
+      } else b.note(rec.label);
+      remove(
+        "\u5220\u9664\u8FD9\u6761\u5B66\u4E60\u8BB0\u5F55",
+        "\u53EA\u5220\u9664\u6B64\u5904\u7684\u5B66\u4E60\u4E8B\u4EF6\uFF0C\u4E0D\u53D6\u6D88\u4EBA\u5DE5\u5173\u8054\u3002\u5176\u4ED6\u51FA\u73B0\u4F4D\u7F6E\u4ECD\u53EF\u80FD\u4EA7\u751F\u6C47\u603B\u884C\u3002",
+        ctx.f,
+        ctx.raw,
+        rec
+      );
+    }
+    await ctx.check();
+    b.open();
+  }
   async showPopover(target2, selection, anchor, selected, hit) {
     this.removePopover();
     const version = this.cardVersion, intent = selection || this.intents.get(target2);
@@ -1561,6 +1678,8 @@ var Mousa = class extends import_obsidian2.Plugin {
           () => this.runTool(intent, "word")
         );
       }
+      if (!sentence && activeWord)
+        button("\u7BA1\u7406\u5173\u8054", () => this.manageWord(intent));
       card.append(actions);
     }
     if (file instanceof import_obsidian2.TFile) {
@@ -2371,6 +2490,14 @@ var Mousa = class extends import_obsidian2.Plugin {
       if (!ready) throw Error("\u6B63\u5728\u8BFB\u53D6\u6A21\u677F");
       const old = existing.selectedIndex > 0, l = norm(lemma.value), name = old ? existing.value : l || "\u5F85\u8865-" + norm(w.form) + "-" + uid().slice(0, 5);
       safe(name);
+      const other = (await this.index()).entries.find(
+        (e) => e.name !== name && e.occurrences.some(sameOccurrence(row.id, w))
+      );
+      if (other)
+        throw Error(
+          `\u6B64\u5904\u5DF2\u6307\u5B9A ${other.name}\uFF0C\u8BF7\u5148\u5728\u300C\u7BA1\u7406\u5173\u8054\u300D\u4E2D\u53D6\u6D88\u539F\u5173\u8054\u3002`
+        );
+      await check();
       if (!old && !l && hits.length)
         throw Error("\u8BE5\u8BCD\u5F62\u5DF2\u88AB\u6536\u5F55\u3002\u8BF7\u9009\u5DF2\u6709\u8BCD\u6761\uFF0C\u6216\u4E3A\u540C\u5F62\u8BCD\u586B\u5199\u4E0D\u540C\u7684\u8BCD\u5934\u3002");
       if (!old && l && !simple.test(l))

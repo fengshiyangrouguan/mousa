@@ -1,3 +1,4 @@
+import { records } from "./word-records";
 import { formKey } from "./morphology/normalization";
 import { compile, type Variant } from "./morphology/pattern-compiler";
 export { norm, formKey } from "./morphology/normalization";
@@ -133,23 +134,7 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
     add(meta.lemma, "词头");
   return {
     name,
-    occurrences: [...raw.matchAll(/^<!-- mousa:word (.+) -->$/gm)].flatMap(
-      (m) => {
-        try {
-          const [id, ordinal, form, label] = JSON.parse(m[1]);
-          if (
-            typeof id === "string" &&
-            Number.isInteger(ordinal) &&
-            typeof form === "string" &&
-            typeof label === "string"
-          )
-            return [{ id, ordinal, form, label }];
-        } catch {
-          /* 损坏的定位数据不参与扫描，仍可读取词形表。 */
-        }
-        return [];
-      },
-    ),
+    occurrences: records(raw, "mousa:word"),
     firstUnit: String(meta.首见单元 || meta.首见例句 || ""),
     pos: meta.词性 || "",
     pending: !meta.lemma || ["待补 lemma", "待确认"].includes(meta.状态),

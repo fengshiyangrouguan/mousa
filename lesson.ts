@@ -1,4 +1,5 @@
-import { formLabel } from "./form-table";
+import { records } from "./word-records";
+import { collectOnly } from "./form-table";
 import { formKey, Index, parseEntry, strip, sentences, tokens } from "./core";
 // 统一的来源索引：由例句保存的「文件 + 块 ID + 字符区间」推导反向边，不在课文里插入第二份来源数据。
 export type Doc = { name: string; raw: string; meta: any };
@@ -119,27 +120,24 @@ export function summarize(name: string, raw: string, db: Relations) {
         (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity),
     )
     .map((x) => [`[[${x.name}]]`, first.get(x.name) || "", meaning(x)]);
-  const forms: string[][] = [];
-  const seen = new Set<string>();
-  for (const m of raw.matchAll(/^<!-- lexis:form (.+) -->$/gm)) {
-    try {
-      const [id, i, form, original] = JSON.parse(m[1]);
-      const label = formLabel(original);
-      const row = rows.find((r) => r.id === id);
-      if (!row) continue;
-      const w = tokens(row.line)[i - 1];
-      if (!w || typeof form !== "string" || formKey(w.form) !== formKey(form)) continue;
-      const k = target(w.target) || db.index.resolveWord(w, id)?.entry.name;
-      if (!k) continue;
-      const sig = JSON.stringify([k, formKey(form), label]);
-      if (!seen.has(sig)) {
-        seen.add(sig);
-        forms.push([`[[${k}]]`, w.form, label, `[[#^${id}|原句]]`]);
-      }
-    } catch {
-      /* 用户手动更改的无效事件不影响其他行。 */
-    }
+  // 只在当前课文的派生视图合并。先按词条和规范化词形分组，再按分析去重，
+  // 因而前后顺序不影响具体分析的优先级，也不会把同形异义词或不同格位合并。
+  const groups = new Map<string, Map<string, string[]>>();
+  const byBlock = new Map(rows.map(r=>[r.id, tokens(r.line)]));
+  for (const {id,ordinal,form,label} of records(raw, "lexis:form")) {
+    const w = byBlock.get(id)?.[ordinal-1];
+    if (!w || formKey(w.form)!==formKey(form)) continue;
+    const k = target(w.target) || db.index.resolveWord(w,id)?.entry.name;
+    if (!k) continue;
+    const group = JSON.stringify([k,formKey(form)]);
+    if (!groups.has(group)) groups.set(group,new Map());
+    const entries = groups.get(group)!;
+    if (!entries.has(label)) entries.set(label,[`[[${k}]]`,w.form,label,`[[#^${id}|原句]]`]);
   }
+  const forms = [...groups.values()].flatMap(entries=>{
+    if(entries.size>1) entries.delete(collectOnly);
+    return [...entries.values()];
+  });
   const examples = db.find(name);
   const exampleNames = new Set(examples.map((e) => key(e.name))),
     byExample = new Set(examples.flatMap((e) => links(e.raw)));

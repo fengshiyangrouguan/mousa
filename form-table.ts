@@ -1,10 +1,5 @@
-// 词形录入和课程汇总共用同一套展示词。兼容历史学习事件，不改写其原始 JSON。
+// 仅收录是一种完整的学习结果，不代表等待分析。
 export const collectOnly = "仅收录";
-export function formLabel(label: string) {
-  return ["收录，但暂不分析", "已确认词形（暂不分析）"].includes(label)
-    ? collectOnly
-    : label;
-}
 
 // 与样式表使用同一个开关。未装 Style Settings 时不折叠任何列。
 export function showDual(doc: Document) {

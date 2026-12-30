@@ -1,4 +1,5 @@
-import { collectOnly, formLabel, markDual, showDual } from "./form-table";
+import { records, sameOccurrence, type WordRecord } from "./word-records";
+import { collectOnly, markDual, showDual } from "./form-table";
 import { projection, renderBlock } from "./reading-renderer";
 import { SourceIndex } from "./source-index";
 import { editorBridge } from "./editor-bridge";
@@ -215,7 +216,7 @@ function record(raw: string, form: string, slot: string) {
 // 索引中“词头”和“已确认”是识别依据，不是可供消歧的格位。
 function analyses(labels: Iterable<string>) {
   return [...new Set(labels)].filter(
-    (label) => !["词头", "已确认", collectOnly].includes(formLabel(label)),
+    (label) => !["词头", "已确认", collectOnly].includes(label),
   );
 }
 function slots(raw: string, dual: boolean) {
@@ -376,6 +377,138 @@ export default class Mousa extends Plugin {
     if (action === "related") return this.relatedAt(context);
     return this.wordAt(context, action === "edit");
   }
+  // 关联管理以单个词次为边界。即使同一句中重复出现相同词形，也不批量操作。
+  private async manageWord(intent: Intent) {
+    const ctx = await this.intentContext(intent);
+    const w = selectedWord(intent.pick);
+    if (!ctx.row || !w) throw Error("请重新选择一个词");
+    const id = ctx.row.id;
+    const match = sameOccurrence(id, w);
+    const index = await this.index();
+    const manual = index.entries.filter((e) => e.occurrences.some(match));
+    const events = records(ctx.raw, "lexis:form").filter(match);
+    const current =
+      sourceTarget(w.target) || index.resolveWord(w, id)?.entry.name;
+    const b = new Box(this.app, `管理关联 · ${w.form} · 第 ${w.ordinal} 词`);
+    b.note(strip(ctx.row.line));
+    b.note(current ? `当前词条：${current}` : "当前没有唯一匹配的词条");
+    // 打开确认框时不写文件，确认时再验证原句、文件身份和完整快照，避免删错位置。
+    const patch = async (
+      file: TFile,
+      snapshot: string,
+      rec: WordRecord,
+      replacement = "",
+    ) => {
+      await ctx.check();
+      const ed = file === ctx.f ? intent.editor?.editor : undefined;
+      if (ed) {
+        // 使用编辑器事务，支持撤销；不把尚未保存的编辑覆盖回磁盘。
+        ed.replaceRange(
+          replacement,
+          ed.offsetToPos(rec.from),
+          ed.offsetToPos(rec.to),
+        );
+      } else {
+        const dirty = this.app.workspace
+          .getLeavesOfType?.("markdown")
+          .some(
+            (l) =>
+              l.view instanceof MarkdownView &&
+              l.view.file === file &&
+              l.view.getMode() === "source" &&
+              l.view.editor.getValue() !== snapshot,
+          );
+        if (dirty || this.v().getAbstractFileByPath(file.path) !== file)
+          throw Error("笔记已变更，请保存后重新选择");
+        await this.v().process(file, (now) => {
+          if (now !== snapshot) throw Error("笔记已变更，请重新选择");
+          return now.slice(0, rec.from) + replacement + now.slice(rec.to);
+        });
+      }
+    };
+    const remove = (
+      title: string,
+      detail: string,
+      file: TFile,
+      snapshot: string,
+      rec: WordRecord,
+    ) => {
+      b.button(title, async () => {
+        const confirm = new Box(this.app, title);
+        confirm.note(`${w.form} · ${rec.label || "仅指定词条"}\n${detail}`);
+        confirm.button("取消", async () => {});
+        confirm.button("确认" + title, async () => {
+          await patch(file, snapshot, rec);
+          new Notice(`已${title}，词条和词形表未改动`);
+        });
+        confirm.open();
+      });
+    };
+    b.contentEl.createEl("h4", { text: "本次人工关联" });
+    if (w.target)
+      b.note(
+        "原文含显式双链，取消人工关联不会删除双链。请在原文修改链接目标。",
+      );
+    if (!manual.length) b.note("没有人工指定，按原文链接或词形表匹配。");
+    for (const entry of manual) {
+      const file = this.file(lex + entry.name + ".md");
+      const raw = await this.v().read(file);
+      for (const rec of records(raw, "mousa:word").filter(match)) {
+        b.note(`${entry.name} · ${rec.label || "仅指定词条"}`);
+        remove(
+          "取消本次人工关联",
+          `移除对 ${entry.name} 的本次指定，恢复自动匹配。不会删除学习记录，仍可能高亮。`,
+          file,
+          raw,
+          rec,
+        );
+      }
+    }
+    b.button("修改分析或补充形态", async () => {
+      await ctx.check();
+      await this.wordAt(ctx, true);
+    });
+    b.contentEl.createEl("h4", { text: "本次学习记录" });
+    if (!events.length)
+      b.note("这次出现没有学习记录。其他位置的记录不会在这里显示。");
+    // 修改学习历史与修改当前消歧分开进行。只允许选择此词条已收录的分析，不创建虚假格位。
+    const labels = analyses(
+      index
+        .matches(w, id)
+        .filter((h) => h.entry.name === current)
+        .map((h) => h.label),
+    );
+    for (const rec of events) {
+      const options = [...new Set([rec.label, collectOnly, ...labels])];
+      if (options.length > 1) {
+        const select = b.select("本课汇总中的分析", options);
+        const save = b.button("修改这条学习记录", async () => {
+          const ending =
+            ctx.raw.slice(rec.from, rec.to).match(/\r?\n$/)?.[0] || "";
+          const line =
+            "<!-- lexis:form " +
+            JSON.stringify([rec.id, rec.ordinal, rec.form, select.value]) +
+            " -->" +
+            ending;
+          await patch(ctx.f, ctx.raw, rec, line);
+          new Notice("已修改学习记录，不影响本次人工分析");
+        });
+        save.disabled = true;
+        select.onchange = () => {
+          save.disabled = select.value === rec.label;
+        };
+      } else b.note(rec.label);
+      remove(
+        "删除这条学习记录",
+        "只删除此处的学习事件，不取消人工关联。其他出现位置仍可能产生汇总行。",
+        ctx.f,
+        ctx.raw,
+        rec,
+      );
+    }
+    await ctx.check();
+    b.open();
+  }
   async showPopover(
     target: HTMLElement,
     selection?: Intent,
@@ -461,6 +594,9 @@ export default class Mousa extends Plugin {
           this.runTool(intent, "word"),
         );
       }
+      // 课文中的单词可管理自己的学习事件，即使关联已失效或存在多条冲突的人工定位。
+      if (!sentence && activeWord)
+        button("管理关联", () => this.manageWord(intent));
       card.append(actions);
     }
     if (file instanceof TFile) {
@@ -1466,6 +1602,15 @@ export default class Mousa extends Plugin {
           ? existing.value
           : l || "待补-" + norm(w.form) + "-" + uid().slice(0, 5);
       safe(name);
+      // 不在另一个词条中叠加相同位置的指定，否则索引会得到两个相互冲突的目标。
+      const other = (await this.index()).entries.find(
+        (e) => e.name !== name && e.occurrences.some(sameOccurrence(row.id, w)),
+      );
+      if (other)
+        throw Error(
+          `此处已指定 ${other.name}，请先在「管理关联」中取消原关联。`,
+        );
+      await check();
       if (!old && !l && hits.length)
         throw Error("该词形已被收录。请选已有词条，或为同形词填写不同的词头。");
       if (!old && l && !simple.test(l))

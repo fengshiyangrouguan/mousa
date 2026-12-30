@@ -360,12 +360,9 @@ lemma: ἀγρός
   await ok();
   assert(controls().at(-2).parentElement.hidden);
   assert.equal(controls().at(-1).value, "仅收录");
-  // 老课文保留原始学习事件，但汇总采用新文案。
   assert(f.raw.includes('"仅收录"'));
-  f.raw = f.raw.replace('"仅收录"', '"收录，但暂不分析"');
   await plugin.refresh();
   assert(f.raw.includes("| 仅收录 |"));
-  assert(!f.raw.includes("| 收录，但暂不分析 |"));
   assert(!box.textContent.includes("仅本次关联"));
   let n = plugin.files("02 Lexicon/")[0];
   assert.equal(yaml.parse(n.raw.split("---")[1]).lemma, "ἀγρῷ");
@@ -644,6 +641,63 @@ lemma: ἀγρός
   await plugin.word(position, true);
   assert.notEqual(previousBox, box);
   assert.equal(controls().at(-1).value, "");
+  // 同课同形：仅收录无论先后都让位于具体分析；不同分析各自保留，原始事件不丢失。
+  {
+    const unit = await paste("合并测试", "ὁ ὁ ὁ ὁ ὁ.");
+    const id = unit.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
+    const entry = await vault.create(
+      "02 Lexicon/测试冠词.md",
+      `---\nlemma: ὁ\n词性: 冠词\n---\n## 变格\n| 格 | 单数 |\n|---|---|\n| 阳性 | ὁ |\n`,
+    );
+    const labels = ["仅收录", "分析甲", "分析乙", "分析甲", "仅收录"];
+    const events = labels
+      .map(
+        (label, i) =>
+          `<!-- lexis:form ${JSON.stringify([id, i + 1, "ὁ", label])} -->`,
+      )
+      .join("\n");
+    unit.raw = unit.raw.replace(
+      "<!-- lexis:lesson -->",
+      events + "\n<!-- lexis:lesson -->",
+    );
+    await plugin.refresh();
+    assert(unit.raw.includes(events));
+    assert(!unit.raw.includes("| 仅收录 |"));
+    for (const label of ["分析甲", "分析乙"])
+      assert.equal(unit.raw.split(`| ${label} |`).length, 2);
+    const pick = {
+      source: unit.path,
+      first: { id, line: "ὁ ὁ ὁ ὁ ὁ.", at: 0 },
+      last: { id, line: "ὁ ὁ ὁ ὁ ὁ.", at: 1 },
+    };
+    const manage = () => plugin.manageWord({ pick, editor: view(unit) });
+    const click = async (text) =>
+      [...box.querySelectorAll("button")]
+        .find((b) => b.textContent === text)
+        .onclick();
+    await manage();
+    const select = controls()[0];
+    select.selectedIndex = 1;
+    select.onchange();
+    await click("修改这条学习记录");
+    assert(unit.raw.includes(`"ὁ","变格 · 阳性 · 单数"`));
+    await manage();
+    await click("删除这条学习记录");
+    const before = unit.raw + "\n编辑发生变化";
+    unit.raw = before;
+    await assert.rejects(ok(), /课文已改变/);
+    assert.equal(unit.raw, before);
+    await manage();
+    await click("删除这条学习记录");
+    await ok();
+    assert.equal(unit.raw.match(/lexis:form/g).length, 4);
+    assert(unit.raw.includes(events.slice(events.indexOf("\n") + 1)));
+    files.delete(unit.path);
+    files.delete(entry.path);
+    console.log(
+      "PASS: 汇总合并、保留多解、编辑模式修改与精确删除、过期快照保护",
+    );
+  }
   // 直接加载插件入口，测试实际注册的 Markdown 后处理器和 CodeMirror 扩展。
   // 所有写入仍然走上面的内存仓库，正式课文不参与测试。
   const { EditorState, StateField } = require("@codemirror/state");
@@ -703,7 +757,7 @@ lemma: ἀγρός
     [...table.querySelectorAll(".mousa-dual-cell")].map((c) => c.textContent),
     ["双数", "τώ"],
   );
-  console.log("PASS: 冠词 36 格、双数开关、非固定列序、历史仅收录事件兼容");
+  console.log("PASS: 冠词 36 格、双数开关、非固定列序、仅收录事件");
   for (const word of samples) {
     const id = word.dataset.mousaPos;
     assert.equal(byId.get(`mousa-aid-${id}`).default, false);
@@ -799,6 +853,30 @@ lemma: ἀγρός
     data.split("<!-- lexis:lesson")[0],
   );
   assert(files.has("02 Lexicon/γεωργεῖ.md"));
+  // 真实悬浮工具栏：删除学习事件不影响定位；取消定位不删除词形和原句。
+  const managedEntry = files.get("02 Lexicon/γεωργεῖ.md");
+  const openManager = async () => {
+    await plugin.showPopover(third);
+    [...plugin._popover.querySelectorAll("button")]
+      .find((b) => b.textContent === "管理关联")
+      .click();
+    await pause(10);
+  };
+  await openManager();
+  await [...box.querySelectorAll("button")]
+    .find((b) => b.textContent === "删除这条学习记录")
+    .onclick();
+  await ok();
+  assert.equal(sample.raw, data);
+  assert(managedEntry.raw.includes("mousa:word"));
+  await openManager();
+  await [...box.querySelectorAll("button")]
+    .find((b) => b.textContent === "取消本次人工关联")
+    .onclick();
+  await ok();
+  assert(!managedEntry.raw.includes("mousa:word"));
+  assert((await plugin.index()).resolve("γεωργεῖ"));
+  console.log("PASS: 悬浮关联管理、独立撤销、保留自动识别");
   const select = (a, x, b, y) => {
     const range = document.createRange();
     range.setStart(a, x);
