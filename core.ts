@@ -1,11 +1,7 @@
-// 纯文本层：所有偏移均按原始 UTF-16 计数，与编辑器一致。只在比较键上归一化，绝不重写希腊语原文。
-export const norm = (s: string) => s.trim().normalize("NFC");
-// 只给词形索引使用，不能拿它改写 lemma、文件名或用户选中的原文。
-// 先拆开多调字符，把重音符 U+0300 统一为锐音符 U+0301；保留位置、气符、
-// 扬抑符、分音符及下标 iota。大小写转换后再统一词尾 sigma，避免全大写漏查。
-export const formKey = (s: string) =>
-  s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "σ")
-    .replace(/\u0300/g, "\u0301").normalize("NFC");
+import { formKey } from "./morphology/normalization";
+import { compile, type Variant } from "./morphology/pattern-compiler";
+export { norm, formKey } from "./morphology/normalization";
+export { Index } from "./morphology/form-index";
 export const greek = /\p{Script=Greek}/u;
 export const simple = /^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u;
 export const strip = (s: string) =>
@@ -47,6 +43,7 @@ export type Word = {
   form: string;
   target: string;
   ordinal: number;
+  next?: string;
 };
 export function tokens(line: string) {
   const result: Word[] = [];
@@ -63,6 +60,13 @@ export function tokens(line: string) {
       ordinal: result.length + 1,
     });
   }
+  // 用原文偏移判断相邻性。标点、其他文字、跨行都不是可推导的边界。
+  for (let i = 1; i < result.length; i++) {
+    const prev = result[i - 1],
+      next = result[i];
+    if (/^[ \t\u00a0\u3000]+$/.test(line.slice(prev.end, next.start)))
+      prev.next = next.form;
+  }
   return result;
 }
 export type Entry = {
@@ -72,23 +76,19 @@ export type Entry = {
   firstUnit: string;
   pos: string;
   pending: boolean;
-  forms: Map<string, Set<string>>;
+  forms: Map<string, Map<string, Variant[]>>;
 };
 export function parseEntry(name: string, raw: string, meta: any): Entry | null {
   if (/^#结构示例\s*$/m.test(raw) || meta.示例 === true) return null;
-  const forms = new Map<string, Set<string>>();
+  // 同一表面形式可有不同格位；同格位的多条推导保留证据但只展示一次。
+  const forms: Entry["forms"] = new Map();
   function add(v: string, label: string) {
-    for (const a of v.split(/[,，、/／]/)) {
-      const f = norm(a);
-      if (/\(ν\)$/.test(f)) {
-        add(f.slice(0, -3), label);
-        add(f.slice(0, -3) + "ν", label);
-        continue;
-      }
-      if (!simple.test(f)) continue;
-      const k = formKey(f);
-      if (!forms.has(k)) forms.set(k, new Set());
-      forms.get(k)!.add(label);
+    for (const variant of compile(v)) {
+      const k = formKey(variant.surface);
+      if (!forms.has(k)) forms.set(k, new Map());
+      const slots = forms.get(k)!;
+      if (!slots.has(label)) slots.set(label, []);
+      slots.get(label)!.push(variant);
     }
   }
   // 只从有明确词形含义的表格中取值，不将说明、义项、例句或搭配误作已学词。
@@ -155,77 +155,6 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
     pending: !meta.lemma || ["待补 lemma", "待确认"].includes(meta.状态),
     forms,
   };
-}
-function loose(s: string) {
-  return s
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/ς/g, "σ");
-}
-export class Index {
-  exact = new Map<string, { entry: Entry; label: string }[]>();
-  // 词次按块预索引，避免每次移动或滚动编辑器都为每个词遍历整本词典。
-  private byBlock = new Map<string, Entry[]>();
-  constructor(public entries: Entry[]) {
-    for (const entry of entries)
-      for (const id of new Set(entry.occurrences.map((o) => o.id))) {
-        if (!this.byBlock.has(id)) this.byBlock.set(id, []);
-        this.byBlock.get(id)!.push(entry);
-      }
-    for (const e of entries)
-      for (const [form, labels] of e.forms) {
-        if (!this.exact.has(form)) this.exact.set(form, []);
-        for (const label of labels)
-          this.exact.get(form)!.push({ entry: e, label });
-      }
-  }
-  get(s: string) {
-    return this.exact.get(formKey(s)) || [];
-  }
-  candidates(s: string) {
-    // 近似只供人工搜索；不推断未录入的屈折形式，前缀规则可能漏掉异干动词。
-    const query = formKey(s),
-      q = loose(query),
-      hits = new Map<string, number>();
-    for (const [f, items] of this.exact) {
-      const a = loose(f);
-      let n = 0;
-      while (n < Math.min(q.length, a.length) && q[n] == a[n]) n++;
-      const score =
-        query === f
-          ? 100
-          : a == q
-            ? 90
-            : n >= 3 && Math.max(q.length, a.length) - n <= 4
-              ? n
-              : 0;
-      if (score)
-        for (const { entry } of items)
-          hits.set(entry.name, Math.max(score, hits.get(entry.name) || 0));
-    }
-    return [...hits].sort((a, b) => b[1] - a[1]).map((x) => x[0]);
-  }
-  // 所有阅读入口共用同一个精确索引；局部选择不能扩散成全库通用的已学词形。
-  resolve(form: string, id = "", ordinal = 0) {
-    const exact = this.get(form);
-    if (id) {
-      const picks = (this.byBlock.get(id) || []).flatMap((entry) =>
-        entry.occurrences
-          .filter(
-            (o) =>
-              o.id === id &&
-              o.ordinal === ordinal &&
-              formKey(o.form) === formKey(form),
-          )
-          .map((o) => ({ entry, label: o.label })),
-      );
-      if (picks.length > 1) return;
-      if (picks.length === 1) return picks[0];
-    }
-    if (new Set(exact.map((h) => h.entry)).size === 1)
-      return { entry: exact[0].entry, label: "" };
-  }
 }
 export function sentences(raw: string) {
   return [...raw.matchAll(/^(.+?) +\^(lx-[a-z0-9-]+) *$/gm)].map((m) => ({

@@ -196,8 +196,7 @@ function record(raw: string, form: string, slot: string) {
     lines = raw.split("\n"),
     cells = lines[i].split("|");
   if (cells[j].trim() && formKey(cells[j]) === formKey(form)) return raw;
-  if (cells[j].trim())
-    throw Error("该格已有其他内容，请手动核对。");
+  if (cells[j].trim()) throw Error("该格已有其他内容，请手动核对。");
   cells[j] = " " + form + " ";
   lines[i] = cells.join("|");
   // 补填后只清理插件生成的同形占位行，手写分析、其他词形和表头均保留。
@@ -302,9 +301,7 @@ export default class Mousa extends Plugin {
       tokens(pick.first.line.slice(pick.first.at, pick.last.at)).length < 2
     )
       return;
-    const hit =
-      word &&
-      this.readingDB?.index.resolve(word.form, pick.first.id, word.ordinal);
+    const hit = word && this.readingDB?.index.resolveWord(word, pick.first.id);
     const intent = { pick, editor };
     void this.showPopover(node, intent, rect, word, hit).catch(problem);
   }
@@ -385,6 +382,11 @@ export default class Mousa extends Plugin {
         : ""
       : target.dataset.mousaFile;
     const form = selected?.form || target.dataset.mousaForm;
+    const activeWord = selected || (intent && selectedWord(intent.pick));
+    const matches =
+      (activeWord && intent
+        ? this.readingDB?.index.matches(activeWord, intent.pick.first.id)
+        : this.readingDB?.index.get(form || "")) || [];
     const file = path && this.v().getAbstractFileByPath(path);
     if (!(file instanceof TFile) && !intent) return;
     const hostDoc = overlayDocumentFor(target),
@@ -415,7 +417,7 @@ export default class Mousa extends Plugin {
       } else if (file instanceof TFile) {
         button("打开词条", () => this.openFile(file));
         const labels = analyses(
-          (this.readingDB?.index.get(form || "") || [])
+          matches
             .filter((h) => h.entry.name === file.basename)
             .map((h) => h.label),
         );
@@ -423,8 +425,14 @@ export default class Mousa extends Plugin {
           this.runTool(intent, "edit"),
         );
       } else {
-        const ambiguous =
-          (this.readingDB?.index.get(form || "") || []).length > 1;
+        const names = [...new Set(matches.map((h) => h.entry.name))];
+        const ambiguous = names.length > 1;
+        if (ambiguous) {
+          const hint = hostDoc.createElement("div");
+          hint.className = "mousa-hover-meta";
+          hint.textContent = "候选：" + names.join(" / ") + " · 或新建词条";
+          card.append(hint);
+        }
         button(ambiguous ? "选择词条" : "新建或关联词条", () =>
           this.runTool(intent, "word"),
         );
@@ -452,8 +460,13 @@ export default class Mousa extends Plugin {
       if (info) line(info, "mousa-hover-meta");
       if (zh || !en) line(zh || "（尚未填写释义）", "mousa-hover-gloss");
       if (en) line(en, "mousa-hover-meta");
+      const evidence = matches.filter((h) => h.entry.name === file.basename);
       const labels = analyses(
-        parseEntry(file.basename, raw, data)?.forms.get(formKey(form || "")) || [],
+        evidence.length
+          ? evidence.map((h) => h.label)
+          : parseEntry(file.basename, raw, data)
+              ?.forms.get(formKey(form || ""))
+              ?.keys() || [],
       );
       const chosen = selection ? hit?.label : target.dataset.mousaAnalysis;
       const shown = chosen && labels.includes(chosen) ? [chosen] : labels;
@@ -462,6 +475,23 @@ export default class Mousa extends Plugin {
           (shown.length > 1 ? "候选：" : "") + shown.join(" / "),
           "mousa-hover-analysis",
         );
+      // 仅在证据一致时解释规则，避免把可能的后附行为说成已确定的语法分析。
+      const relevant = evidence.filter(
+        (h) =>
+          !h.candidateOnly &&
+          (!chosen || !labels.includes(chosen) || h.label === chosen),
+      );
+      const paths = relevant.flatMap((h) => h.variants);
+      if (paths.length && paths.every((v) => v.enclitic))
+        line(
+          "后附词 · Enclitic" +
+            (paths.every((v) => v.steps.includes("后附失重音"))
+              ? " · 失重音"
+              : ""),
+          "mousa-hover-meta",
+        );
+      if (relevant.length && relevant.every((h) => h.host))
+        line("附加锐音 · 后接 " + relevant[0].host, "mousa-hover-meta");
       card.classList.add("has-entry");
       if (!intent) card.addEventListener("click", () => this.openFile(file));
     }
@@ -617,7 +647,7 @@ export default class Mousa extends Plugin {
     for (const node of nodes) {
       const text = node.nodeValue || "";
       const words = tokens(text).flatMap((word) => {
-        const hit = index.resolve(word.form, block, ++ordinal);
+        const hit = index.resolveWord({ ...word, ordinal: ++ordinal }, block);
         return hit ? [{ ...word, hit }] : [];
       });
       if (!words.length || !node.parentNode) continue;
@@ -1288,9 +1318,7 @@ export default class Mousa extends Plugin {
       throw Error("请在已导入的课文编辑模式中使用");
     const a = ed.posToOffset(ed.getCursor("from")),
       z = ed.posToOffset(ed.getCursor("to")),
-      row = rows.find(
-        (r) => a >= r.offset && a <= r.offset + r.line.length + 16,
-      );
+      row = rows.find((r) => a >= r.offset && a <= r.offset + r.line.length);
     const check = () => {
       if (v.file !== f || ed.getValue() != raw)
         throw Error("课文已改变，请重新选择");
@@ -1313,9 +1341,7 @@ export default class Mousa extends Plugin {
       idx = await this.index();
     const count = rows.reduce(
       (n, r) =>
-        n +
-        tokens(r.line).filter((w) => idx.resolve(w.form, r.id, w.ordinal))
-          .length,
+        n + tokens(r.line).filter((w) => idx.resolveWord(w, r.id)).length,
       0,
     );
     new Notice(`匹配到 ${count} 个词次，未写入正文。`);
@@ -1337,9 +1363,9 @@ export default class Mousa extends Plugin {
     if (ws.length !== 1) throw Error("请只选一个词，或把光标放在词内");
     const w = ws[0],
       idx = await this.index(),
-      hits = idx.get(w.form),
+      hits = idx.matches(w, row.id),
       candidates = idx.candidates(w.form);
-    const resolved = idx.resolve(w.form, row.id, w.ordinal);
+    const resolved = idx.resolveWord(w, row.id);
     const current = w.target.split("#")[0] || resolved?.entry.name || "";
     const exact = [...new Set(hits.map((h) => h.entry.name))];
     const known = analyses(hits.map((h) => h.label));
@@ -1365,6 +1391,10 @@ export default class Mousa extends Plugin {
       ]),
     ]);
     if (current) existing.value = current;
+    if (!current && exact.length > 1) {
+      // 未消歧时不要默认提交任何候选，连新建也需要用户亲自选中。
+      existing.selectedIndex = -1;
+    }
     const lemma = b.input("词典形 lemma", w.form),
       status = b.select("词头状态", [...states]),
       pos = b.select("词性", ["名词", "动词", "形容词", "介词", "词条"]);
@@ -1387,6 +1417,14 @@ export default class Mousa extends Plugin {
     const change = async () => {
       const id = ++seq;
       ready = false;
+      if (existing.selectedIndex < 0) {
+        for (const control of [lemma, status, pos, analysis, slot])
+          show(control, false);
+        info.textContent = "请选择：" + exact.join(" / ") + "，或新建词条。";
+        save.disabled = true;
+        return;
+      }
+      save.disabled = false;
       const old = existing.selectedIndex > 0;
       for (const field of [lemma, status, pos]) show(field, !old);
       show(analysis, false);
@@ -1397,12 +1435,16 @@ export default class Mousa extends Plugin {
       if (seq !== id) return;
       original = data;
       const entry = old ? parseEntry(existing.value, data, meta(data)) : null;
-      const labels = analyses(entry?.forms.get(formKey(w.form)) || []);
+      const related = hits.filter((h) => h.entry.name === existing.value);
+      const labels = analyses(related.map((h) => h.label));
       mode = !old
         ? "new"
         : labels.length > 1
           ? "choose"
-          : labels.length && !edit
+          : (labels.length ||
+                related.some((h) => h.candidateOnly || h.host) ||
+                (exact.length > 1 && related.length)) &&
+              !edit
             ? "known"
             : "add";
       info.textContent = old
@@ -1703,10 +1745,7 @@ export default class Mousa extends Plugin {
         tokens(r.line).map((w) => ({
           w: {
             ...w,
-            target:
-              w.target ||
-              idx.resolve(w.form, r.id, w.ordinal)?.entry.name ||
-              "",
+            target: w.target || idx.resolveWord(w, r.id)?.entry.name || "",
           },
           r,
         })),
@@ -1737,7 +1776,7 @@ export default class Mousa extends Plugin {
     }
     b.note("未连接词次 · 点击定位并处理");
     for (const { w, r } of unknown) {
-      const hits = idx.get(w.form);
+      const hits = idx.matches(w, r.id);
       b.button(
         `${rows.indexOf(r) + 1}.${w.ordinal} ${w.form} · ${hits.length > 1 ? "消歧" : hits.length ? "待匹配" : idx.candidates(w.form).length ? "有候选" : "未识别"}`,
         async () => {

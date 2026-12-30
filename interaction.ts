@@ -25,7 +25,7 @@ export function wordData(
   id: string,
   word: ReturnType<typeof tokens>[number],
 ) {
-  const hit = index.resolve(word.form, id, word.ordinal);
+  const hit = index.resolveWord(word, id);
   const entry = hit?.entry;
   const file = entry ? `02 Lexicon/${entry.name}.md` : "";
   const fresh = !!entry && !!source && target(entry.firstUnit) === key(source);

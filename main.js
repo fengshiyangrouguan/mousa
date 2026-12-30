@@ -23,9 +23,177 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
-// core.ts
+// morphology/normalization.ts
 var norm = (s) => s.trim().normalize("NFC");
 var formKey = (s) => s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "\u03C3").replace(/\u0300/g, "\u0301").normalize("NFC");
+
+// morphology/pattern-parser.ts
+function* patterns(cell2) {
+  for (const part of cell2.split(/[,，、/／]/)) {
+    const source = part.trim().normalize("NFC");
+    const body = source.replace(/\\?\*$/u, "");
+    const segments = [];
+    let count = 0, at = 0;
+    for (const m of body.matchAll(
+      /\(((?:\p{Script=Greek}\p{M}*)+)\)|((?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?)/gu
+    )) {
+      if (m.index !== at) break;
+      at += m[0].length;
+      if (m[1] && ++count > 6) break;
+      segments.push({ text: m[1] || m[2], optional: !!m[1] });
+    }
+    if (at === body.length && count <= 6 && segments.some((s) => !s.optional))
+      yield { source, segments, enclitic: body !== source };
+  }
+}
+
+// morphology/pattern-compiler.ts
+function* compile(cell2) {
+  for (const p of patterns(cell2)) {
+    let expanded = [
+      { surface: "", steps: [] }
+    ];
+    for (const { text, optional } of p.segments) {
+      const included = expanded.map(({ surface, steps }) => ({
+        surface: surface + text,
+        steps: optional ? [...steps, `\u53EF\u9009\u7EC4 ${text}`] : steps
+      }));
+      expanded = optional ? [...expanded, ...included] : included;
+    }
+    for (const { surface, steps } of expanded) {
+      if (!/^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u.test(surface)) continue;
+      const base = { pattern: p.source, surface, enclitic: p.enclitic, steps };
+      yield base;
+      if (!p.enclitic) continue;
+      const nfd = surface.normalize("NFD");
+      if (nfd.match(/[\u0300\u0301\u0342]/g)?.length === 1)
+        yield {
+          ...base,
+          surface: nfd.replace(/[\u0300\u0301\u0342]/, "").normalize("NFC"),
+          steps: [...steps, "\u540E\u9644\u5931\u91CD\u97F3"]
+        };
+    }
+  }
+}
+
+// morphology/context-resolver.ts
+function hostForm(form) {
+  const nfd = form.normalize("NFD");
+  if (nfd.match(/[\u0300\u0301\u0342]/g)?.length !== 2) return;
+  const pos = nfd.lastIndexOf("\u0301");
+  if (pos < 0 || /[αεηιουω]/iu.test(nfd.slice(pos + 1))) return;
+  const head = nfd.slice(0, pos);
+  if (!/[αεηιουω]\p{M}*$/iu.test(head) || !/[\u0301\u0342]/.test(head)) return;
+  return formKey(head + nfd.slice(pos + 1));
+}
+
+// morphology/form-index.ts
+function loose(s) {
+  return s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/ς/g, "\u03C3");
+}
+var Index = class {
+  constructor(entries) {
+    this.entries = entries;
+    for (const entry of entries)
+      for (const id of new Set(entry.occurrences.map((o) => o.id))) {
+        if (!this.byBlock.has(id)) this.byBlock.set(id, []);
+        this.byBlock.get(id).push(entry);
+      }
+    for (const e of entries)
+      for (const [form, labels] of e.forms) {
+        if (!this.exact.has(form)) this.exact.set(form, []);
+        for (const [label, variants] of labels)
+          this.exact.get(form).push({ entry: e, label, variants });
+      }
+    const groups = /* @__PURE__ */ new Map();
+    for (const [key2, hits] of this.exact) {
+      const bare = key2.normalize("NFD").replace(/[\u0301\u0342]/g, "").normalize("NFC");
+      if (!groups.has(bare)) groups.set(bare, []);
+      groups.get(bare).push(...hits);
+    }
+    for (const [key2, hits] of this.exact) {
+      const bare = key2.normalize("NFD").replace(/[\u0301\u0342]/g, "").normalize("NFC");
+      const marked = (h) => h.variants.some((v) => v.enclitic);
+      const extras = groups.get(bare).filter(
+        (h) => !hits.some((d) => d.entry === h.entry) && (marked(h) || hits.some(marked))
+      );
+      if (extras.length)
+        this.contrasts.set(
+          key2,
+          extras.map((h) => ({ ...h, candidateOnly: true }))
+        );
+    }
+  }
+  entries;
+  exact = /* @__PURE__ */ new Map();
+  // 词次按块预索引，避免每次移动或滚动编辑器都为每个词遍历整本词典。
+  // 仅为后附词建立重音对立候选，不作为直接命中；不忽略气符，也不扩大到普通词。
+  contrasts = /* @__PURE__ */ new Map();
+  byBlock = /* @__PURE__ */ new Map();
+  get(s) {
+    return this.exact.get(formKey(s)) || [];
+  }
+  candidates(s) {
+    const query = formKey(s), q2 = loose(query), hits = /* @__PURE__ */ new Map();
+    for (const [f, items] of this.exact) {
+      const a = loose(f);
+      let n = 0;
+      while (n < Math.min(q2.length, a.length) && q2[n] == a[n]) n++;
+      const score = query === f ? 100 : a == q2 ? 90 : n >= 3 && Math.max(q2.length, a.length) - n <= 4 ? n : 0;
+      if (score)
+        for (const { entry } of items)
+          hits.set(entry.name, Math.max(score, hits.get(entry.name) || 0));
+    }
+    return [...hits].sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+  }
+  // 本次选择只属于「块编号 + 词序 + 原形」。人工消歧从不改变全局词典。
+  picks(form, id, ordinal) {
+    return (this.byBlock.get(id) || []).flatMap(
+      (entry) => entry.occurrences.filter(
+        (o) => o.id === id && o.ordinal === ordinal && formKey(o.form) === formKey(form)
+      ).map((o) => ({ entry, label: o.label }))
+    );
+  }
+  // 一处统一生成候选，交互、渲染、汇总不再各自复刻匹配规则。
+  matches(word, id = "") {
+    const { form, ordinal, next } = word;
+    const direct = [
+      ...this.get(form),
+      ...this.contrasts.get(formKey(form)) || []
+    ];
+    if (!next) return direct;
+    const base = hostForm(form);
+    if (!base) return direct;
+    const picks = this.picks(next, id, ordinal + 1);
+    if (picks.length > 1) return direct;
+    const right = this.get(next).filter(
+      (h) => !picks.length || picks[0].entry === h.entry && (!picks[0].label || picks[0].label === h.label)
+    );
+    if (!picks.length && this.contrasts.has(formKey(next))) return direct;
+    if (new Set(right.map((h) => h.entry)).size !== 1 || !right.every((h) => h.variants.every((v) => v.enclitic)))
+      return direct;
+    return [
+      ...direct,
+      ...(this.exact.get(base) || []).filter(
+        (h) => !direct.some((d) => d.entry === h.entry && d.label === h.label)
+      ).map((h) => ({ ...h, host: next }))
+    ];
+  }
+  resolveWord(word, id = "") {
+    const picks = this.picks(word.form, id, word.ordinal);
+    if (picks.length > 1) return;
+    if (picks.length) return picks[0];
+    const matches = this.matches(word, id);
+    if (!matches.some((h) => !h.candidateOnly) || new Set(matches.map((h) => h.entry)).size !== 1)
+      return;
+    return { entry: matches[0].entry, label: "" };
+  }
+  resolve(form, id = "", ordinal = 0) {
+    return this.resolveWord({ form, ordinal }, id);
+  }
+};
+
+// core.ts
 var greek = /\p{Script=Greek}/u;
 var simple = /^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u;
 var strip = (s) => s.replace(
@@ -62,23 +230,23 @@ function tokens(line) {
       ordinal: result.length + 1
     });
   }
+  for (let i = 1; i < result.length; i++) {
+    const prev = result[i - 1], next = result[i];
+    if (/^[ \t\u00a0\u3000]+$/.test(line.slice(prev.end, next.start)))
+      prev.next = next.form;
+  }
   return result;
 }
 function parseEntry(name, raw, meta2) {
   if (/^#结构示例\s*$/m.test(raw) || meta2.\u793A\u4F8B === true) return null;
   const forms = /* @__PURE__ */ new Map();
   function add(v, label) {
-    for (const a of v.split(/[,，、/／]/)) {
-      const f = norm(a);
-      if (/\(ν\)$/.test(f)) {
-        add(f.slice(0, -3), label);
-        add(f.slice(0, -3) + "\u03BD", label);
-        continue;
-      }
-      if (!simple.test(f)) continue;
-      const k = formKey(f);
-      if (!forms.has(k)) forms.set(k, /* @__PURE__ */ new Set());
-      forms.get(k).add(label);
+    for (const variant of compile(v)) {
+      const k = formKey(variant.surface);
+      if (!forms.has(k)) forms.set(k, /* @__PURE__ */ new Map());
+      const slots2 = forms.get(k);
+      if (!slots2.has(label)) slots2.set(label, []);
+      slots2.get(label).push(variant);
     }
   }
   let section = "", head = [];
@@ -128,60 +296,6 @@ function parseEntry(name, raw, meta2) {
     forms
   };
 }
-function loose(s) {
-  return s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/ς/g, "\u03C3");
-}
-var Index = class {
-  constructor(entries) {
-    this.entries = entries;
-    for (const entry of entries)
-      for (const id of new Set(entry.occurrences.map((o) => o.id))) {
-        if (!this.byBlock.has(id)) this.byBlock.set(id, []);
-        this.byBlock.get(id).push(entry);
-      }
-    for (const e of entries)
-      for (const [form, labels] of e.forms) {
-        if (!this.exact.has(form)) this.exact.set(form, []);
-        for (const label of labels)
-          this.exact.get(form).push({ entry: e, label });
-      }
-  }
-  entries;
-  exact = /* @__PURE__ */ new Map();
-  // 词次按块预索引，避免每次移动或滚动编辑器都为每个词遍历整本词典。
-  byBlock = /* @__PURE__ */ new Map();
-  get(s) {
-    return this.exact.get(formKey(s)) || [];
-  }
-  candidates(s) {
-    const query = formKey(s), q2 = loose(query), hits = /* @__PURE__ */ new Map();
-    for (const [f, items] of this.exact) {
-      const a = loose(f);
-      let n = 0;
-      while (n < Math.min(q2.length, a.length) && q2[n] == a[n]) n++;
-      const score = query === f ? 100 : a == q2 ? 90 : n >= 3 && Math.max(q2.length, a.length) - n <= 4 ? n : 0;
-      if (score)
-        for (const { entry } of items)
-          hits.set(entry.name, Math.max(score, hits.get(entry.name) || 0));
-    }
-    return [...hits].sort((a, b) => b[1] - a[1]).map((x) => x[0]);
-  }
-  // 所有阅读入口共用同一个精确索引；局部选择不能扩散成全库通用的已学词形。
-  resolve(form, id = "", ordinal = 0) {
-    const exact = this.get(form);
-    if (id) {
-      const picks = (this.byBlock.get(id) || []).flatMap(
-        (entry) => entry.occurrences.filter(
-          (o) => o.id === id && o.ordinal === ordinal && formKey(o.form) === formKey(form)
-        ).map((o) => ({ entry, label: o.label }))
-      );
-      if (picks.length > 1) return;
-      if (picks.length === 1) return picks[0];
-    }
-    if (new Set(exact.map((h) => h.entry)).size === 1)
-      return { entry: exact[0].entry, label: "" };
-  }
-};
 function sentences(raw) {
   return [...raw.matchAll(/^(.+?) +\^(lx-[a-z0-9-]+) *$/gm)].map((m) => ({
     line: m[1],
@@ -315,7 +429,7 @@ function summarize(name, raw, db) {
   const order = /* @__PURE__ */ new Map(), first = /* @__PURE__ */ new Map();
   for (const r of rows2)
     for (const w of tokens(r.line)) {
-      const k = target(w.target) || db.index.resolve(w.form, r.id, w.ordinal)?.entry.name;
+      const k = target(w.target) || db.index.resolveWord(w, r.id)?.entry.name;
       if (k && !order.has(k)) {
         order.set(k, order.size);
         first.set(k, w.form);
@@ -334,7 +448,7 @@ function summarize(name, raw, db) {
       if (!row) continue;
       const w = tokens(row.line)[i - 1];
       if (!w || typeof form !== "string" || formKey(w.form) !== formKey(form)) continue;
-      const k = target(w.target) || db.index.resolve(w.form, id, i)?.entry.name;
+      const k = target(w.target) || db.index.resolveWord(w, id)?.entry.name;
       if (!k) continue;
       const sig = JSON.stringify([k, formKey(form), label]);
       if (!seen.has(sig)) {
@@ -443,7 +557,7 @@ var colors = {
   \u611F\u53F9\u8BCD: "interj"
 };
 function wordData(index, source, id, word) {
-  const hit = index.resolve(word.form, id, word.ordinal);
+  const hit = index.resolveWord(word, id);
   const entry = hit?.entry;
   const file = entry ? `02 Lexicon/${entry.name}.md` : "";
   const fresh = !!entry && !!source && target(entry.firstUnit) === key(source);
@@ -1028,8 +1142,7 @@ function record(raw, form, slot) {
   }
   const [i, j] = slot.split(":").map(Number), lines = raw.split("\n"), cells = lines[i].split("|");
   if (cells[j].trim() && formKey(cells[j]) === formKey(form)) return raw;
-  if (cells[j].trim())
-    throw Error("\u8BE5\u683C\u5DF2\u6709\u5176\u4ED6\u5185\u5BB9\uFF0C\u8BF7\u624B\u52A8\u6838\u5BF9\u3002");
+  if (cells[j].trim()) throw Error("\u8BE5\u683C\u5DF2\u6709\u5176\u4ED6\u5185\u5BB9\uFF0C\u8BF7\u624B\u52A8\u6838\u5BF9\u3002");
   cells[j] = " " + form + " ";
   lines[i] = cells.join("|");
   let supplement = false;
@@ -1108,7 +1221,7 @@ var Mousa = class extends import_obsidian2.Plugin {
     const word = selectedWord(pick);
     if (!word && pick.first.id === pick.last.id && tokens(pick.first.line.slice(pick.first.at, pick.last.at)).length < 2)
       return;
-    const hit = word && this.readingDB?.index.resolve(word.form, pick.first.id, word.ordinal);
+    const hit = word && this.readingDB?.index.resolveWord(word, pick.first.id);
     const intent = { pick, editor };
     void this.showPopover(node, intent, rect, word, hit).catch(problem);
   }
@@ -1160,6 +1273,8 @@ var Mousa = class extends import_obsidian2.Plugin {
     const sentence = !!selection && !selected;
     const path = selection ? hit ? `${lex}${hit.entry.name}.md` : "" : target2.dataset.mousaFile;
     const form = selected?.form || target2.dataset.mousaForm;
+    const activeWord = selected || intent && selectedWord(intent.pick);
+    const matches = (activeWord && intent ? this.readingDB?.index.matches(activeWord, intent.pick.first.id) : this.readingDB?.index.get(form || "")) || [];
     const file = path && this.v().getAbstractFileByPath(path);
     if (!(file instanceof import_obsidian2.TFile) && !intent) return;
     const hostDoc = overlayDocumentFor(target2), hostWin = hostDoc.defaultView || window;
@@ -1189,14 +1304,21 @@ var Mousa = class extends import_obsidian2.Plugin {
       } else if (file instanceof import_obsidian2.TFile) {
         button("\u6253\u5F00\u8BCD\u6761", () => this.openFile(file));
         const labels = analyses(
-          (this.readingDB?.index.get(form || "") || []).filter((h) => h.entry.name === file.basename).map((h) => h.label)
+          matches.filter((h) => h.entry.name === file.basename).map((h) => h.label)
         );
         button(
           labels.length > 1 ? "\u8BCD\u5F62\u6D88\u6B67" : "\u8865\u5145\u5F62\u6001",
           () => this.runTool(intent, "edit")
         );
       } else {
-        const ambiguous = (this.readingDB?.index.get(form || "") || []).length > 1;
+        const names = [...new Set(matches.map((h) => h.entry.name))];
+        const ambiguous = names.length > 1;
+        if (ambiguous) {
+          const hint = hostDoc.createElement("div");
+          hint.className = "mousa-hover-meta";
+          hint.textContent = "\u5019\u9009\uFF1A" + names.join(" / ") + " \xB7 \u6216\u65B0\u5EFA\u8BCD\u6761";
+          card.append(hint);
+        }
         button(
           ambiguous ? "\u9009\u62E9\u8BCD\u6761" : "\u65B0\u5EFA\u6216\u5173\u8054\u8BCD\u6761",
           () => this.runTool(intent, "word")
@@ -1223,8 +1345,9 @@ var Mousa = class extends import_obsidian2.Plugin {
       if (info) line(info, "mousa-hover-meta");
       if (zh || !en) line(zh || "\uFF08\u5C1A\u672A\u586B\u5199\u91CA\u4E49\uFF09", "mousa-hover-gloss");
       if (en) line(en, "mousa-hover-meta");
+      const evidence = matches.filter((h) => h.entry.name === file.basename);
       const labels = analyses(
-        parseEntry(file.basename, raw, data)?.forms.get(formKey(form || "")) || []
+        evidence.length ? evidence.map((h) => h.label) : parseEntry(file.basename, raw, data)?.forms.get(formKey(form || ""))?.keys() || []
       );
       const chosen = selection ? hit?.label : target2.dataset.mousaAnalysis;
       const shown = chosen && labels.includes(chosen) ? [chosen] : labels;
@@ -1233,6 +1356,17 @@ var Mousa = class extends import_obsidian2.Plugin {
           (shown.length > 1 ? "\u5019\u9009\uFF1A" : "") + shown.join(" / "),
           "mousa-hover-analysis"
         );
+      const relevant = evidence.filter(
+        (h) => !h.candidateOnly && (!chosen || !labels.includes(chosen) || h.label === chosen)
+      );
+      const paths = relevant.flatMap((h) => h.variants);
+      if (paths.length && paths.every((v) => v.enclitic))
+        line(
+          "\u540E\u9644\u8BCD \xB7 Enclitic" + (paths.every((v) => v.steps.includes("\u540E\u9644\u5931\u91CD\u97F3")) ? " \xB7 \u5931\u91CD\u97F3" : ""),
+          "mousa-hover-meta"
+        );
+      if (relevant.length && relevant.every((h) => h.host))
+        line("\u9644\u52A0\u9510\u97F3 \xB7 \u540E\u63A5 " + relevant[0].host, "mousa-hover-meta");
       card.classList.add("has-entry");
       if (!intent) card.addEventListener("click", () => this.openFile(file));
     }
@@ -1357,7 +1491,7 @@ var Mousa = class extends import_obsidian2.Plugin {
     for (const node of nodes) {
       const text = node.nodeValue || "";
       const words = tokens(text).flatMap((word) => {
-        const hit = index.resolve(word.form, block, ++ordinal);
+        const hit = index.resolveWord({ ...word, ordinal: ++ordinal }, block);
         return hit ? [{ ...word, hit }] : [];
       });
       if (!words.length || !node.parentNode) continue;
@@ -1910,9 +2044,7 @@ var Mousa = class extends import_obsidian2.Plugin {
     const f = v.file, ed = v.editor, raw = ed.getValue(), rows2 = sentences(raw);
     if (!f.path.startsWith(texts) || !rows2.length)
       throw Error("\u8BF7\u5728\u5DF2\u5BFC\u5165\u7684\u8BFE\u6587\u7F16\u8F91\u6A21\u5F0F\u4E2D\u4F7F\u7528");
-    const a = ed.posToOffset(ed.getCursor("from")), z = ed.posToOffset(ed.getCursor("to")), row = rows2.find(
-      (r) => a >= r.offset && a <= r.offset + r.line.length + 16
-    );
+    const a = ed.posToOffset(ed.getCursor("from")), z = ed.posToOffset(ed.getCursor("to")), row = rows2.find((r) => a >= r.offset && a <= r.offset + r.line.length);
     const check = () => {
       if (v.file !== f || ed.getValue() != raw)
         throw Error("\u8BFE\u6587\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
@@ -1933,7 +2065,7 @@ var Mousa = class extends import_obsidian2.Plugin {
   async scan(v) {
     const { rows: rows2 } = this.context(v), idx = await this.index();
     const count = rows2.reduce(
-      (n, r) => n + tokens(r.line).filter((w) => idx.resolve(w.form, r.id, w.ordinal)).length,
+      (n, r) => n + tokens(r.line).filter((w) => idx.resolveWord(w, r.id)).length,
       0
     );
     new import_obsidian2.Notice(`\u5339\u914D\u5230 ${count} \u4E2A\u8BCD\u6B21\uFF0C\u672A\u5199\u5165\u6B63\u6587\u3002`);
@@ -1948,8 +2080,8 @@ var Mousa = class extends import_obsidian2.Plugin {
       (w2) => z > a ? w2.end > a - row.offset && w2.start < z - row.offset : w2.start <= a - row.offset && w2.end >= a - row.offset
     );
     if (ws.length !== 1) throw Error("\u8BF7\u53EA\u9009\u4E00\u4E2A\u8BCD\uFF0C\u6216\u628A\u5149\u6807\u653E\u5728\u8BCD\u5185");
-    const w = ws[0], idx = await this.index(), hits = idx.get(w.form), candidates = idx.candidates(w.form);
-    const resolved = idx.resolve(w.form, row.id, w.ordinal);
+    const w = ws[0], idx = await this.index(), hits = idx.matches(w, row.id), candidates = idx.candidates(w.form);
+    const resolved = idx.resolveWord(w, row.id);
     const current = w.target.split("#")[0] || resolved?.entry.name || "";
     const exact = [...new Set(hits.map((h) => h.entry.name))];
     const known = analyses(hits.map((h) => h.label));
@@ -1969,6 +2101,9 @@ var Mousa = class extends import_obsidian2.Plugin {
       ])
     ]);
     if (current) existing.value = current;
+    if (!current && exact.length > 1) {
+      existing.selectedIndex = -1;
+    }
     const lemma = b.input("\u8BCD\u5178\u5F62 lemma", w.form), status = b.select("\u8BCD\u5934\u72B6\u6001", [...states]), pos = b.select("\u8BCD\u6027", ["\u540D\u8BCD", "\u52A8\u8BCD", "\u5F62\u5BB9\u8BCD", "\u4ECB\u8BCD", "\u8BCD\u6761"]);
     const info = b.note("");
     const analysis = b.select("\u6B64\u5904\u7684\u5F62\u6001", []);
@@ -1982,6 +2117,14 @@ var Mousa = class extends import_obsidian2.Plugin {
     const change = async () => {
       const id = ++seq;
       ready = false;
+      if (existing.selectedIndex < 0) {
+        for (const control of [lemma, status, pos, analysis, slot])
+          show(control, false);
+        info.textContent = "\u8BF7\u9009\u62E9\uFF1A" + exact.join(" / ") + "\uFF0C\u6216\u65B0\u5EFA\u8BCD\u6761\u3002";
+        save.disabled = true;
+        return;
+      }
+      save.disabled = false;
       const old = existing.selectedIndex > 0;
       for (const field2 of [lemma, status, pos]) show(field2, !old);
       show(analysis, false);
@@ -1990,8 +2133,9 @@ var Mousa = class extends import_obsidian2.Plugin {
       if (seq !== id) return;
       original = data;
       const entry = old ? parseEntry(existing.value, data, meta(data)) : null;
-      const labels = analyses(entry?.forms.get(formKey(w.form)) || []);
-      mode = !old ? "new" : labels.length > 1 ? "choose" : labels.length && !edit ? "known" : "add";
+      const related = hits.filter((h) => h.entry.name === existing.value);
+      const labels = analyses(related.map((h) => h.label));
+      mode = !old ? "new" : labels.length > 1 ? "choose" : (labels.length || related.some((h) => h.candidateOnly || h.host) || exact.length > 1 && related.length) && !edit ? "known" : "add";
       info.textContent = old ? [entry?.pos, meta(data).\u6027, mode === "known" ? labels[0] : ""].filter(Boolean).join(" \xB7 ") : exact.length > 1 ? "\u8BE5\u5199\u6CD5\u5BF9\u5E94\u591A\u4E2A\u8BCD\u6761\uFF0C\u8BF7\u5148\u9009\u62E9\u5BF9\u5E94\u7684\u8BCD\u6761\u3002" : "";
       info.hidden = !info.textContent;
       analysis.empty();
@@ -2209,7 +2353,7 @@ var Mousa = class extends import_obsidian2.Plugin {
       (r) => tokens(r.line).map((w) => ({
         w: {
           ...w,
-          target: w.target || idx.resolve(w.form, r.id, w.ordinal)?.entry.name || ""
+          target: w.target || idx.resolveWord(w, r.id)?.entry.name || ""
         },
         r
       }))
@@ -2237,7 +2381,7 @@ var Mousa = class extends import_obsidian2.Plugin {
     }
     b.note("\u672A\u8FDE\u63A5\u8BCD\u6B21 \xB7 \u70B9\u51FB\u5B9A\u4F4D\u5E76\u5904\u7406");
     for (const { w, r } of unknown) {
-      const hits = idx.get(w.form);
+      const hits = idx.matches(w, r.id);
       b.button(
         `${rows2.indexOf(r) + 1}.${w.ordinal} ${w.form} \xB7 ${hits.length > 1 ? "\u6D88\u6B67" : hits.length ? "\u5F85\u5339\u914D" : idx.candidates(w.form).length ? "\u6709\u5019\u9009" : "\u672A\u8BC6\u522B"}`,
         async () => {

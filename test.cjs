@@ -140,8 +140,10 @@ async function ok() {
   }
   // 直接通过插件的真实索引和汇总验证，测试资料不写入用户仓库。
   {
-    const path="02 Lexicon/ἀγρός.md";
-    const item=await vault.create(path,`---
+    const path = "02 Lexicon/ἀγρός.md";
+    const item = await vault.create(
+      path,
+      `---
 lemma: ἀγρός
 首见单元: "[[重音课]]"
 ---
@@ -151,30 +153,120 @@ lemma: ἀγρός
 | Ἀγρὸς | 主格 |
 | οὐ | 否定 |
 | ᾧ | 测试 |
-<!-- mousa:word ["lx-123",1,"ἀγρός","主格"] -->`);
-    let db=await plugin.index();
-    for(const spelling of ["ἀγρός","ἀγρὸς","Ἀγρὸς","ἈΓΡΌΣ","ἈΓΡῸΣ".normalize("NFD")]) {
-      assert.equal(db.get(spelling).length,1);
-      assert.equal(db.resolve(spelling)?.entry.name,"ἀγρός");
-      assert.equal(db.candidates(spelling)[0],"ἀγρός");
+<!-- mousa:word ["lx-123",1,"ἀγρός","主格"] -->`,
+    );
+    let db = await plugin.index();
+    for (const spelling of [
+      "ἀγρός",
+      "ἀγρὸς",
+      "Ἀγρὸς",
+      "ἈΓΡΌΣ",
+      "ἈΓΡῸΣ".normalize("NFD"),
+    ]) {
+      assert.equal(db.get(spelling).length, 1);
+      assert.equal(db.resolve(spelling)?.entry.name, "ἀγρός");
+      assert.equal(db.candidates(spelling)[0], "ἀγρός");
     }
-    assert.equal(db.resolve("Οὐ")?.entry.name,"ἀγρός");
-    for(const spelling of ["ἁγρός","ἀγρος","ἄγρος","ἀγρῶς","ἀγρόν","οὐκ","ᾡ","ὧ"])
-      assert.equal(db.resolve(spelling),undefined,spelling);
-    const lesson=await vault.create("01 Reading/重音课.md",`Ἀγρὸς ^lx-123
+    assert.equal(db.resolve("Οὐ")?.entry.name, "ἀγρός");
+    for (const spelling of [
+      "ἁγρός",
+      "ἀγρος",
+      "ἄγρος",
+      "ἀγρῶς",
+      "ἀγρόν",
+      "οὐκ",
+      "ᾡ",
+      "ὧ",
+    ])
+      assert.equal(db.resolve(spelling), undefined, spelling);
+    const lesson = await vault.create(
+      "01 Reading/重音课.md",
+      `Ἀγρὸς ^lx-123
 <!-- lexis:form ["lx-123",1,"ἀγρός","主格"] -->
 <!-- lexis:lesson -->
 <!-- /lexis:lesson -->
-## 六、个人笔记与疑问`);
+## 六、个人笔记与疑问`,
+    );
     await plugin.refresh();
     assert(lesson.raw.includes("| [[ἀγρός]] | Ἀγρὸς | 主格 |"));
-    const other=await vault.create("02 Lexicon/另一条.md","---\nlemma: Ἀγρὸς\n---");
-    db=await plugin.index();
-    assert.equal(db.resolve("ἀγρός"),undefined);
-    assert.equal(db.resolve("Ἀγρὸς","lx-123",1)?.label,"主格");
-    assert.equal(db.resolve("Ἀγρὸς","lx-123",2),undefined);
-    for(const f of [item,other,lesson])files.delete(f.path);
-    console.log("PASS: 大小写、词尾 sigma、锐重音、组合附标、保留原文、等价去重与局部消歧");
+    const other = await vault.create(
+      "02 Lexicon/另一条.md",
+      "---\nlemma: Ἀγρὸς\n---",
+    );
+    db = await plugin.index();
+    assert.equal(db.resolve("ἀγρός"), undefined);
+    assert.equal(db.resolve("Ἀγρὸς", "lx-123", 1)?.label, "主格");
+    assert.equal(db.resolve("Ἀγρὸς", "lx-123", 2), undefined);
+    for (const f of [item, other, lesson]) files.delete(f.path);
+    console.log(
+      "PASS: 大小写、词尾 sigma、锐重音、组合附标、保留原文、等价去重与局部消歧",
+    );
+  }
+  // 词形表达式测试：编译器不接收词头；任意表格、任意词条都使用相同的规则。
+  {
+    const temp = [];
+    async function add(name, cell) {
+      const item = await vault.create(
+        `02 Lexicon/${name}.md`,
+        `---\nlemma: ${name}\n---\n| 词形 | 分析 |\n|---|---|\n| ${cell} | 格位 |`,
+      );
+      temp.push(item);
+      return item;
+    }
+    const verb = await add("εἰμί", "ἐστί(ν)\\* / εἶ");
+    await add("ἄνθρωπος", "ἄνθρωπος / παῖδες");
+    await add("δοκιμή", "οὕτω(ς) / (α)β(γδ) / ἤ(τε)* / ἄν** / π((ρ)) / λ()");
+    const indef = await add("τις", "τις*");
+    const interrog = await add("τίς", "τίς");
+    const idx = await plugin.index();
+    for (const form of ["ἐστί", "ἐστίν", "ἐστι", "ἐστιν", "Ἐστὶν"])
+      assert.equal(idx.resolve(form)?.entry.name, "εἰμί");
+    for (const form of ["ἔστι", "ἔστιν", "εἰ", "ητε", "ἄν", "π", "λ"])
+      assert.equal(idx.resolve(form), undefined, form);
+    for (const form of [
+      "οὕτω",
+      "οὕτως",
+      "αβγδ",
+      "β",
+      "αβ",
+      "βγδ",
+      "ἠτε",
+      "ἤτε",
+    ])
+      assert.equal(idx.resolve(form)?.entry.name, "δοκιμή");
+    const host = (next, form = "ἄνθρωπός") =>
+      idx.resolveWord({ form, ordinal: 1, next });
+    assert.equal(host("ἐστιν")?.entry.name, "ἄνθρωπος");
+    assert.equal(host("ἠτε", "παῖδές")?.entry.name, "ἄνθρωπος");
+    assert(!host("εἶ") && !host("τις") && !host(undefined));
+    for (const form of ["τις", "τίς"]) assert(!idx.resolve(form));
+    const lesson = await vault.create(
+      "01 Reading/规则.md",
+      "ἄνθρωπός ἐστιν ^lx-01\nἄνθρωπός, ἐστιν ^lx-02\nτις τις ^lx-03",
+    );
+    temp.push(lesson);
+    await plugin.scan(view(lesson));
+    assert.match(notices.at(-1), /匹配到 3 个词次/);
+    await plugin.word(view(lesson, lesson.raw.indexOf("τις")));
+    const choice = controls()[0];
+    assert.equal(choice.selectedIndex, -1);
+    assert.deepEqual(
+      new Set([...choice.options].slice(0, 3).map((x) => x.value)),
+      new Set(["新建词条", "τις", "τίς"]),
+    );
+    choice.value = "τίς";
+    choice.onchange();
+    await new Promise((resolve) => setImmediate(resolve));
+    await ok();
+    const confirmed = await plugin.index();
+    assert.equal(confirmed.resolve("τις", "lx-03", 1)?.entry.name, "τίς");
+    assert(!confirmed.resolve("τις", "lx-03", 2));
+    assert(!interrog.raw.includes("补充词形"));
+    assert(verb.raw.includes("ἐστί(ν)\\*"));
+    for (const f of temp) files.delete(f.path);
+    console.log(
+      "PASS: 通用可选组、星号分支、无词头特例、附加锐音、标点边界、歧义人工选择",
+    );
   }
   const backups = [];
   plugin.manifest = { dir: "mock" };
@@ -409,7 +501,7 @@ lemma: ἀγρός
   const reading = document.createElement("div");
   reading.innerHTML = "<p>παῖς</p><code>παῖς</code><a>παῖς</a>";
   const readingIndex = {
-    resolve: (form) =>
+    resolveWord: ({ form }) =>
       form === "παῖς" ? { entry: { name: "παῖς" } } : undefined,
   };
   plugin.decorateReading(reading, readingIndex);

@@ -102,7 +102,7 @@ export function summarize(name: string, raw: string, db: Relations) {
     first = new Map<string, string>();
   for (const r of rows)
     for (const w of tokens(r.line)) {
-      const k = target(w.target) || db.index.resolve(w.form, r.id, w.ordinal)?.entry.name;
+      const k = target(w.target) || db.index.resolveWord(w, r.id)?.entry.name;
       if (k && !order.has(k)) {
         order.set(k, order.size);
         first.set(k, w.form);
@@ -127,7 +127,7 @@ export function summarize(name: string, raw: string, db: Relations) {
       if (!row) continue;
       const w = tokens(row.line)[i - 1];
       if (!w || typeof form !== "string" || formKey(w.form) !== formKey(form)) continue;
-      const k = target(w.target) || db.index.resolve(w.form, id, i)?.entry.name;
+      const k = target(w.target) || db.index.resolveWord(w, id)?.entry.name;
       if (!k) continue;
       const sig = JSON.stringify([k, formKey(form), label]);
       if (!seen.has(sig)) {
