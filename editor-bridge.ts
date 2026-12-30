@@ -1,3 +1,4 @@
+import { markDual } from "./form-table";
 import {
   Decoration,
   EditorView,
@@ -123,15 +124,38 @@ export function editorBridge(host: {
       decorations = Decoration.none;
       timer?: number;
       dragging = false;
+      // 实时预览的表格是异步生成的组件。只在词条编辑器观察其结构和文本变化，
+      // 不监听 class，避免我们自己添加的展示类再次触发观察器。
+      private tableObserver?: MutationObserver;
+      private syncTables() {
+        const root = this.view.contentDOM;
+        if (!infoFor(this.view)?.file?.path.startsWith("02 Lexicon/")) {
+          this.tableObserver?.disconnect();
+          this.tableObserver = undefined;
+          return;
+        }
+        if (this.tableObserver) return;
+        const Observer = root.ownerDocument.defaultView!.MutationObserver;
+        this.tableObserver = new Observer(() => markDual(root));
+        this.tableObserver.observe(root, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+        markDual(root);
+      }
       constructor(readonly view: EditorView) {
+        this.syncTables();
         views.add(view);
         this.decorations = decorate(view);
       }
       destroy() {
+        this.tableObserver?.disconnect();
         views.delete(this.view);
         this.view.dom.ownerDocument.defaultView!.clearTimeout(this.timer);
       }
       update(u: ViewUpdate) {
+        this.syncTables();
         if (
           u.docChanged ||
           u.viewportChanged ||

@@ -23,6 +23,33 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
+// form-table.ts
+var collectOnly = "\u4EC5\u6536\u5F55";
+function formLabel(label) {
+  return ["\u6536\u5F55\uFF0C\u4F46\u6682\u4E0D\u5206\u6790", "\u5DF2\u786E\u8BA4\u8BCD\u5F62\uFF08\u6682\u4E0D\u5206\u6790\uFF09"].includes(label) ? collectOnly : label;
+}
+function showDual(doc) {
+  const classes = doc.body.classList;
+  return !classes.contains("css-settings-manager") || classes.contains("mousa-show-dual");
+}
+function markDual(root) {
+  const tables = root.matches("table") ? [root] : root.querySelectorAll("table");
+  for (const table2 of tables) {
+    const headers = Array.from(
+      table2.rows[0]?.cells ?? [],
+      (cell2) => cell2.textContent?.trim()
+    );
+    const dual = ["\u683C", "\u4EBA\u79F0"].includes(headers[0] || "") ? headers.indexOf("\u53CC\u6570") : -1;
+    for (const row of Array.from(table2.rows)) {
+      for (const cell2 of Array.from(row.cells)) {
+        const hiddenColumn = cell2.cellIndex === dual;
+        if (cell2.classList.contains("mousa-dual-cell") !== hiddenColumn)
+          cell2.classList.toggle("mousa-dual-cell", hiddenColumn);
+      }
+    }
+  }
+}
+
 // morphology/normalization.ts
 var norm = (s) => s.trim().normalize("NFC");
 var formKey = (s) => s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "\u03C3").replace(/\u0300/g, "\u0301").normalize("NFC");
@@ -354,7 +381,7 @@ var markers_default = {
   },
   \u51A0\u8BCD: {
     id: "article",
-    color: "#e0ca2f",
+    color: "#eb58c4",
     sample: "\u1F41"
   },
   \u4EE3\u8BCD: {
@@ -507,7 +534,8 @@ function summarize(name, raw, db) {
   const seen = /* @__PURE__ */ new Set();
   for (const m of raw.matchAll(/^<!-- lexis:form (.+) -->$/gm)) {
     try {
-      const [id, i, form, label] = JSON.parse(m[1]);
+      const [id, i, form, original] = JSON.parse(m[1]);
+      const label = formLabel(original);
       const row = rows2.find((r) => r.id === id);
       if (!row) continue;
       const w = tokens(row.line)[i - 1];
@@ -903,6 +931,7 @@ function editorBridge(host) {
     class {
       constructor(view) {
         this.view = view;
+        this.syncTables();
         views.add(view);
         this.decorations = decorate(view);
       }
@@ -910,11 +939,33 @@ function editorBridge(host) {
       decorations = import_view.Decoration.none;
       timer;
       dragging = false;
+      // 实时预览的表格是异步生成的组件。只在词条编辑器观察其结构和文本变化，
+      // 不监听 class，避免我们自己添加的展示类再次触发观察器。
+      tableObserver;
+      syncTables() {
+        const root = this.view.contentDOM;
+        if (!infoFor(this.view)?.file?.path.startsWith("02 Lexicon/")) {
+          this.tableObserver?.disconnect();
+          this.tableObserver = void 0;
+          return;
+        }
+        if (this.tableObserver) return;
+        const Observer = root.ownerDocument.defaultView.MutationObserver;
+        this.tableObserver = new Observer(() => markDual(root));
+        this.tableObserver.observe(root, {
+          childList: true,
+          subtree: true,
+          characterData: true
+        });
+        markDual(root);
+      }
       destroy() {
+        this.tableObserver?.disconnect();
         views.delete(this.view);
         this.view.dom.ownerDocument.defaultView.clearTimeout(this.timer);
       }
       update(u) {
+        this.syncTables();
         if (u.docChanged || u.viewportChanged || infoFor(u.view)?.file?.path !== u.startState.field(import_obsidian.editorInfoField, false)?.file?.path || u.transactions.some((t) => t.effects.some((e) => e.is(refresh))))
           this.decorations = decorate(this.view);
         if (u.docChanged || u.selectionSet) {
@@ -1311,7 +1362,7 @@ function verbTable(title, imperative = false) {
 ` + ["\u7B2C\u4E00", "\u7B2C\u4E8C", "\u7B2C\u4E09"].slice(imperative ? 1 : 0).map((v) => `| ${v}\u4EBA\u79F0 |  |  |`).join("\n") + "\n";
 }
 function record(raw, form, slot) {
-  if (slot === pendingForm) {
+  if (slot === collectOnly) {
     const header = "## \u8865\u5145\u8BCD\u5F62\n\n| \u8BCD\u5F62 | \u5206\u6790 |\n|---|---|";
     const line = `| ${form} | \u5DF2\u786E\u8BA4 |`;
     if (parseEntry("", raw, meta(raw))?.forms.has(formKey(form))) return raw;
@@ -1329,16 +1380,13 @@ function record(raw, form, slot) {
     return !supplement || formKey(line) !== `| ${formKey(form)} | \u5DF2\u786E\u8BA4 |`;
   }).join("\n");
 }
-var pendingForm = "\u6536\u5F55\uFF0C\u4F46\u6682\u4E0D\u5206\u6790";
 function analyses(labels) {
   return [...new Set(labels)].filter(
-    (label) => !["\u8BCD\u5934", "\u5DF2\u786E\u8BA4", "\u5DF2\u786E\u8BA4\u8BCD\u5F62\uFF08\u6682\u4E0D\u5206\u6790\uFF09", pendingForm].includes(
-      label
-    )
+    (label) => !["\u8BCD\u5934", "\u5DF2\u786E\u8BA4", collectOnly].includes(formLabel(label))
   );
 }
-function slots(raw) {
-  const map = /* @__PURE__ */ new Map([[pendingForm, pendingForm]]);
+function slots(raw, dual) {
+  const map = /* @__PURE__ */ new Map([[collectOnly, collectOnly]]);
   let title = "", head = [];
   raw.split("\n").forEach((line, i) => {
     if (line.startsWith("#")) title = line.replace(/^#+ /, "").trim();
@@ -1354,7 +1402,8 @@ function slots(raw) {
     if (!["\u4EBA\u79F0", "\u683C", "\u7CFB\u7EDF"].includes(head[1]) || !c[1] || /^[-:]+$/.test(c[1]))
       return;
     for (let j = 2; j < c.length - 1; j++)
-      if (!c[j]) map.set(`${title} \xB7 ${c[1]} \xB7 ${head[j]}`, `${i}:${j}`);
+      if (!c[j] && (dual || head[j] !== "\u53CC\u6570"))
+        map.set(`${title} \xB7 ${c[1]} \xB7 ${head[j]}`, `${i}:${j}`);
   });
   return map;
 }
@@ -1987,6 +2036,7 @@ var Mousa = class extends import_obsidian2.Plugin {
     );
     this.registerMarkdownPostProcessor((el, context) => {
       const source = context.sourcePath;
+      if (source.startsWith(lex)) return markDual(el);
       if (!source.startsWith(texts) && !source.startsWith(examples)) return;
       const child = new import_obsidian2.MarkdownRenderChild(el);
       let restore;
@@ -2298,8 +2348,8 @@ var Mousa = class extends import_obsidian2.Plugin {
           analysis.value = resolved.label;
         show(analysis, true);
       } else if (mode === "add" || mode === "new") {
-        map = slots(original);
-        if (labels.length) map.delete(pendingForm);
+        map = slots(original, showDual(slot.ownerDocument));
+        if (labels.length) map.delete(collectOnly);
         for (const key2 of map.keys())
           slot.createEl("option", { text: key2, value: key2 });
         if (labels.length) {
@@ -2327,7 +2377,7 @@ var Mousa = class extends import_obsidian2.Plugin {
         throw Error("lemma \u8BF7\u586B\u4E00\u4E2A\u5E0C\u814A\u8BED\u5355\u8BCD\uFF0C\u6216\u7559\u7A7A");
       const choice = mode === "new" || mode === "add" ? slot.value : "";
       let data = choice ? record(original, w.form, map.get(choice)) : original;
-      const selected = mode === "choose" ? analysis.value : choice === pendingForm ? "" : choice;
+      const selected = mode === "choose" ? analysis.value : choice === collectOnly ? "" : choice;
       const changedForm = data !== original;
       if (!old || selected || current !== name || mode === "choose")
         data = remember(data, row.id, w.ordinal, w.form, selected);

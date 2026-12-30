@@ -1,3 +1,4 @@
+import { formLabel } from "./form-table";
 import { formKey, Index, parseEntry, strip, sentences, tokens } from "./core";
 // 统一的来源索引：由例句保存的「文件 + 块 ID + 字符区间」推导反向边，不在课文里插入第二份来源数据。
 export type Doc = { name: string; raw: string; meta: any };
@@ -122,7 +123,8 @@ export function summarize(name: string, raw: string, db: Relations) {
   const seen = new Set<string>();
   for (const m of raw.matchAll(/^<!-- lexis:form (.+) -->$/gm)) {
     try {
-      const [id, i, form, label] = JSON.parse(m[1]);
+      const [id, i, form, original] = JSON.parse(m[1]);
+      const label = formLabel(original);
       const row = rows.find((r) => r.id === id);
       if (!row) continue;
       const w = tokens(row.line)[i - 1];

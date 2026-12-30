@@ -196,11 +196,22 @@
   font-size: 1.15em;
 }
 
+/* 仅对词条中的格、人称表生效。Style Settings 未启用时显示完整表格。
+   不移除单元格，保证再次显示时列序及已录入的数据不变。 */
+body.css-settings-manager:not(.mousa-show-dual) .mousa-dual-cell {
+  display: none !important;
+}
+
 /* 以下由 build-styles.cjs 自动生成，请修改 markers.json 或生成脚本。 */
 /* @settings
 name: Moûsa · 词性荧光笔
 id: mousa-markers
 settings:
+  - id: mousa-show-dual
+    type: class-toggle
+    title: 显示双数
+    description: 控制词条表格与新词形录入菜单。隐藏不删除已填词形，也不影响识别和消歧。
+    default: true
   - id: mousa-guide
     type: info-text
     title: 本课生词常亮，旧词悬停时显示
@@ -358,7 +369,7 @@ settings:
     title: 荧光笔颜色
     type: variable-color
     format: rgb-values
-    default: "#e0ca2f"
+    default: "#eb58c4"
   - id: mousa-aid-article
     title: 启用辅助纹理
     type: class-toggle
@@ -678,7 +689,7 @@ body.mousa-aid-adv.mousa-adv-horizontal .mousa-form-highlight[data-mousa-pos="ad
 body.mousa-aid-adv.mousa-adv-vertical .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-vertical); }
 body.mousa-aid-adv.mousa-adv-edge .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-edge); }
 body.mousa-aid-adv.mousa-adv-frame .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-frame); }
-.mousa-form-highlight[data-mousa-pos="article"] { --ink: var(--mousa-ink-article, 224, 202, 47); }
+.mousa-form-highlight[data-mousa-pos="article"] { --ink: var(--mousa-ink-article, 235, 88, 196); }
 body.mousa-aid-article .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-horizontal); }
 body.mousa-aid-article.mousa-article-slash .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-slash); }
 body.mousa-aid-article.mousa-article-back .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-back); }

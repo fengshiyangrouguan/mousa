@@ -17,6 +17,14 @@ const patterns = Object.entries({
 });
 const settings = [
   {
+    id: "mousa-show-dual",
+    type: "class-toggle",
+    title: "显示双数",
+    description:
+      "控制词条表格与新词形录入菜单。隐藏不删除已填词形，也不影响识别和消歧。",
+    default: true,
+  },
+  {
     id: "mousa-guide",
     type: "info-text",
     title: "本课生词常亮，旧词悬停时显示",

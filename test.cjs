@@ -286,6 +286,21 @@ lemma: ἀγρός
       pos.value = kind;
       pos.onchange();
       await new Promise((resolve) => setImmediate(resolve));
+      if (kind === "冠词") {
+        const slots = () => [...controls().at(-1).options].map((o) => o.value);
+        assert.equal(slots().length, 37);
+        document.body.classList.add("css-settings-manager");
+        await pos.onchange();
+        assert.equal(slots().length, 25);
+        assert(!slots().some((v) => v.includes("双数")));
+        document.body.classList.add("mousa-show-dual");
+        await pos.onchange();
+        assert.equal(slots().filter((v) => v.includes("双数")).length, 12);
+        document.body.classList.remove(
+          "css-settings-manager",
+          "mousa-show-dual",
+        );
+      }
       await ok();
       const item = files.get("02 Lexicon/δὲ.md");
       assert.equal(yaml.parse(item.raw.split("---")[1]).词性, kind);
@@ -344,7 +359,13 @@ lemma: ἀγρός
   await plugin.word(view(f, f.raw.indexOf("ἀγρῷ")));
   await ok();
   assert(controls().at(-2).parentElement.hidden);
-  assert.equal(controls().at(-1).value, "收录，但暂不分析");
+  assert.equal(controls().at(-1).value, "仅收录");
+  // 老课文保留原始学习事件，但汇总采用新文案。
+  assert(f.raw.includes('"仅收录"'));
+  f.raw = f.raw.replace('"仅收录"', '"收录，但暂不分析"');
+  await plugin.refresh();
+  assert(f.raw.includes("| 仅收录 |"));
+  assert(!f.raw.includes("| 收录，但暂不分析 |"));
   assert(!box.textContent.includes("仅本次关联"));
   let n = plugin.files("02 Lexicon/")[0];
   assert.equal(yaml.parse(n.raw.split("---")[1]).lemma, "ἀγρῷ");
@@ -673,6 +694,16 @@ lemma: ἀγρός
   ).settings;
   const byId = new Map(config.map((v) => [v.id, v]));
   assert.equal(byId.size, config.length);
+  assert.equal(byId.get("mousa-show-dual").default, true);
+  const table = document.createElement("table");
+  table.innerHTML =
+    "<tr><th>格</th><th>单数</th><th>复数</th><th>双数</th></tr><tr><td>阳性 · 主格</td><td>ὁ</td><td>οἱ</td><td>τώ</td></tr>";
+  plugin.processSection(table, { sourcePath: "02 Lexicon/ὁ.md" });
+  assert.deepEqual(
+    [...table.querySelectorAll(".mousa-dual-cell")].map((c) => c.textContent),
+    ["双数", "τώ"],
+  );
+  console.log("PASS: 冠词 36 格、双数开关、非固定列序、历史仅收录事件兼容");
   for (const word of samples) {
     const id = word.dataset.mousaPos;
     assert.equal(byId.get(`mousa-aid-${id}`).default, false);

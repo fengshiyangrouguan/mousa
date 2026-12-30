@@ -1,3 +1,4 @@
+import { collectOnly, formLabel, markDual, showDual } from "./form-table";
 import { projection, renderBlock } from "./reading-renderer";
 import { SourceIndex } from "./source-index";
 import { editorBridge } from "./editor-bridge";
@@ -184,9 +185,9 @@ function verbTable(title: string, imperative = false) {
     "\n"
   );
 }
-// 仅写入选定词形格位；已填的另一种形式不得静默覆盖。未确定具体分析时可先单独收录。
+// 仅写入选定词形格位；已填的另一种形式不得静默覆盖。不变词可直接仅收录，无需指定格位。
 function record(raw: string, form: string, slot: string) {
-  if (slot === pendingForm) {
+  if (slot === collectOnly) {
     const header = "## 补充词形\n\n| 词形 | 分析 |\n|---|---|";
     const line = `| ${form} | 已确认 |`;
     // 只在已经学过的同一词条中去重；不同词条仍保留各自的候选。
@@ -210,18 +211,15 @@ function record(raw: string, form: string, slot: string) {
     })
     .join("\n");
 }
-const pendingForm = "收录，但暂不分析";
+
 // 索引中“词头”和“已确认”是识别依据，不是可供消歧的格位。
 function analyses(labels: Iterable<string>) {
   return [...new Set(labels)].filter(
-    (label) =>
-      !["词头", "已确认", "已确认词形（暂不分析）", pendingForm].includes(
-        label,
-      ),
+    (label) => !["词头", "已确认", collectOnly].includes(formLabel(label)),
   );
 }
-function slots(raw: string) {
-  const map = new Map([[pendingForm, pendingForm]]);
+function slots(raw: string, dual: boolean) {
+  const map = new Map([[collectOnly, collectOnly]]);
   let title = "",
     head: string[] = [];
   raw.split("\n").forEach((line, i) => {
@@ -242,7 +240,8 @@ function slots(raw: string) {
     )
       return;
     for (let j = 2; j < c.length - 1; j++)
-      if (!c[j]) map.set(`${title} · ${c[1]} · ${head[j]}`, `${i}:${j}`);
+      if (!c[j] && (dual || head[j] !== "双数"))
+        map.set(`${title} · ${c[1]} · ${head[j]}`, `${i}:${j}`);
   });
   return map;
 }
@@ -1014,6 +1013,7 @@ export default class Mousa extends Plugin {
     );
     this.registerMarkdownPostProcessor((el, context) => {
       const source = context.sourcePath;
+      if (source.startsWith(lex)) return markDual(el);
       if (!source.startsWith(texts) && !source.startsWith(examples)) return;
       const child = new MarkdownRenderChild(el);
       let restore: (() => void) | undefined;
@@ -1437,8 +1437,8 @@ export default class Mousa extends Plugin {
           analysis.value = resolved.label;
         show(analysis, true);
       } else if (mode === "add" || mode === "new") {
-        map = slots(original);
-        if (labels.length) map.delete(pendingForm);
+        map = slots(original, showDual(slot.ownerDocument));
+        if (labels.length) map.delete(collectOnly);
         for (const key of map.keys())
           slot.createEl("option", { text: key, value: key });
         if (labels.length) {
@@ -1475,7 +1475,7 @@ export default class Mousa extends Plugin {
       const selected =
         mode === "choose"
           ? analysis.value
-          : choice === pendingForm
+          : choice === collectOnly
             ? ""
             : choice;
       const changedForm = data !== original;
