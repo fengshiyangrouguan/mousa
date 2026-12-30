@@ -62,7 +62,8 @@ export function tokens(line: string) {
 export type Entry = {
   name: string;
   // 只在词条侧记录首见位置或人工消歧。词序与原词必须同时吻合，避免改句后错配。
-  occurrences: {id:string; ordinal:number; form:string; label:string}[];
+  occurrences: { id: string; ordinal: number; form: string; label: string }[];
+  firstUnit: string;
   pos: string;
   pending: boolean;
   forms: Map<string, Set<string>>;
@@ -125,14 +126,24 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
     add(meta.lemma, "词头");
   return {
     name,
-    occurrences: [...raw.matchAll(/^<!-- mousa:word (.+) -->$/gm)].flatMap(m => {
-      try {
-        const [id, ordinal, form, label] = JSON.parse(m[1]);
-        if (typeof id === "string" && Number.isInteger(ordinal) && typeof form === "string" && typeof label === "string")
-          return [{id, ordinal, form, label}];
-      } catch { /* 损坏的定位数据不参与扫描，仍可读取词形表。 */ }
-      return [];
-    }),
+    occurrences: [...raw.matchAll(/^<!-- mousa:word (.+) -->$/gm)].flatMap(
+      (m) => {
+        try {
+          const [id, ordinal, form, label] = JSON.parse(m[1]);
+          if (
+            typeof id === "string" &&
+            Number.isInteger(ordinal) &&
+            typeof form === "string" &&
+            typeof label === "string"
+          )
+            return [{ id, ordinal, form, label }];
+        } catch {
+          /* 损坏的定位数据不参与扫描，仍可读取词形表。 */
+        }
+        return [];
+      },
+    ),
+    firstUnit: String(meta.首见单元 || meta.首见例句 || ""),
     pos: meta.词性 || "",
     pending: !meta.lemma || ["待补 lemma", "待确认"].includes(meta.状态),
     forms,
@@ -147,7 +158,14 @@ function loose(s: string) {
 }
 export class Index {
   exact = new Map<string, { entry: Entry; label: string }[]>();
+  // 词次按块预索引，避免每次移动或滚动编辑器都为每个词遍历整本词典。
+  private byBlock = new Map<string, Entry[]>();
   constructor(public entries: Entry[]) {
+    for (const entry of entries)
+      for (const id of new Set(entry.occurrences.map((o) => o.id))) {
+        if (!this.byBlock.has(id)) this.byBlock.set(id, []);
+        this.byBlock.get(id)!.push(entry);
+      }
     for (const e of entries)
       for (const [form, labels] of e.forms) {
         if (!this.exact.has(form)) this.exact.set(form, []);
@@ -184,13 +202,21 @@ export class Index {
   resolve(form: string, id = "", ordinal = 0) {
     const exact = this.get(form);
     if (id) {
-      const picks = this.entries.flatMap(entry => entry.occurrences
-        .filter(o => o.id === id && o.ordinal === ordinal && norm(o.form) === norm(form))
-        .map(o => ({entry, label:o.label})));
+      const picks = (this.byBlock.get(id) || []).flatMap((entry) =>
+        entry.occurrences
+          .filter(
+            (o) =>
+              o.id === id &&
+              o.ordinal === ordinal &&
+              norm(o.form) === norm(form),
+          )
+          .map((o) => ({ entry, label: o.label })),
+      );
       if (picks.length > 1) return;
       if (picks.length === 1) return picks[0];
     }
-    if (new Set(exact.map(h => h.entry)).size === 1) return {entry:exact[0].entry, label:""};
+    if (new Set(exact.map((h) => h.entry)).size === 1)
+      return { entry: exact[0].entry, label: "" };
   }
 }
 export function sentences(raw: string) {

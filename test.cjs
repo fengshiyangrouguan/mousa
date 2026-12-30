@@ -122,7 +122,7 @@ const controls = () => [...box.querySelectorAll("input,select,textarea")];
 async function ok() {
   const n = notices.length;
   await [...box.querySelectorAll("button")].at(-1).onclick();
-  if (notices.length > n && notices.at(-1).startsWith("Lexis ·"))
+  if (notices.length > n && notices.at(-1).startsWith("Moûsa ·"))
     throw Error(notices.at(-1));
 }
 (async () => {
@@ -204,7 +204,11 @@ async function ok() {
   sel.selectedIndex = 1;
   await sel.onchange();
   await new Promise((resolve) => setImmediate(resolve));
-  assert(controls().slice(1,5).every(c => c.parentElement.hidden));
+  assert(
+    controls()
+      .slice(1, 5)
+      .every((c) => c.parentElement.hidden),
+  );
   let slot = controls().at(-1);
   let option = [...slot.options].find(
     (x) => x.value.includes("宾格") && x.value.includes("单数"),
@@ -276,11 +280,17 @@ async function ok() {
   sel.selectedIndex = 1;
   sel.onchange();
   await new Promise((resolve) => setImmediate(resolve));
-  assert(!controls().at(-2).parentElement.hidden && controls().at(-1).parentElement.hidden);
-  assert.equal(controls().at(-2).options.length,3);
+  assert(
+    !controls().at(-2).parentElement.hidden &&
+      controls().at(-1).parentElement.hidden,
+  );
+  assert.equal(controls().at(-2).options.length, 3);
   controls().at(-2).selectedIndex = 2;
   await ok();
-  assert(!j.raw.includes("[[τό") && files.get("02 Lexicon/τό.md").raw.includes("宾格 · 单数"));
+  assert(
+    !j.raw.includes("[[τό") &&
+      files.get("02 Lexicon/τό.md").raw.includes("宾格 · 单数"),
+  );
   const before = j.raw;
   await plugin.scan(view(j));
   assert.equal(j.raw, before);
@@ -333,16 +343,23 @@ async function ok() {
   global.NodeFilter = window.NodeFilter;
   const reading = document.createElement("div");
   reading.innerHTML = "<p>παῖς</p><code>παῖς</code><a>παῖς</a>";
-  const readingIndex = { resolve: (form) => form === "παῖς" ? { entry: { name: "παῖς" } } : undefined };
+  const readingIndex = {
+    resolve: (form) =>
+      form === "παῖς" ? { entry: { name: "παῖς" } } : undefined,
+  };
   plugin.decorateReading(reading, readingIndex);
   assert.equal(reading.querySelectorAll(".mousa-form-highlight").length, 1);
   assert.equal(reading.textContent, "παῖςπαῖςπαῖς");
   plugin.decorateReading(reading, readingIndex);
   assert.equal(reading.querySelectorAll(".mousa-form-highlight").length, 1);
   // 复现同一课文中手工双链与普通文字并存，且释义位于 Markdown 正文的情况。
-  plugin.app.metadataCache = { getFirstLinkpathDest: name => files.get(`02 Lexicon/${name}.md`) };
-  verb.raw += "\n## 释义\n\n**01**　释义：  居住，栖身\n英文释义： live, dwell ^sense-01\n";
-  reading.innerHTML = '<a class="internal-link" data-href="οἰκέω" href="οἰκέω">οἰκεῖ</a> οἰκεῖ';
+  plugin.app.metadataCache = {
+    getFirstLinkpathDest: (name) => files.get(`02 Lexicon/${name}.md`),
+  };
+  verb.raw +=
+    "\n## 释义\n\n**01**　释义：  居住，栖身\n英文释义： live, dwell ^sense-01\n";
+  reading.innerHTML =
+    '<a class="internal-link" data-href="οἰκέω" href="οἰκέω">οἰκεῖ</a> οἰκεῖ';
   document.body.append(reading);
   const oldAnchor = reading.querySelector("a");
   const restore = plugin.decorateReading(reading, idx, "01 Reading/test.md");
@@ -357,16 +374,19 @@ async function ok() {
     assert.equal(mark.closest("a.internal-link"), null);
     mark.click();
     assert.deepEqual(opened.at(-1), [verb.path, "01 Reading/test.md", false]);
-    mark.dispatchEvent(new window.MouseEvent("click", {ctrlKey:true}));
+    mark.dispatchEvent(new window.MouseEvent("click", { ctrlKey: true }));
     assert.deepEqual(opened.at(-1), [verb.path, "01 Reading/test.md", "tab"]);
     const n = opened.length;
     window.getSelection().selectAllChildren(mark);
     mark.click();
-    assert.equal(opened.length,n);
+    assert.equal(opened.length, n);
     window.getSelection().removeAllRanges();
     await plugin.showPopover(mark);
     assert.match(plugin._popover.textContent, /第三人称 · 单数/);
-    assert.equal(plugin._popover.querySelector(".mousa-hover-gloss").textContent, "居住，栖身");
+    assert.equal(
+      plugin._popover.querySelector(".mousa-hover-gloss").textContent,
+      "居住，栖身",
+    );
     assert.match(plugin._popover.textContent, /live, dwell/);
     assert.doesNotMatch(plugin._popover.textContent, /sense-01/);
   }
@@ -379,31 +399,195 @@ async function ok() {
   assert.equal(reading.textContent, "οἰκεῖ οἰκεῖ");
   // 新词仅收录后，跨课可识别，卡片不猜形态；后续补格不再留下“已确认”伪候选。
   const one = await paste("B1", "οἶκον.");
-  await plugin.word(view(one,one.raw.indexOf("οἶκον")));
+  await plugin.word(view(one, one.raw.indexOf("οἶκον")));
   controls()[1].value = "οἶκος";
   await ok();
   const two = await paste("B2", "οἶκον.");
-  const position = view(two,two.raw.indexOf("οἶκον"));
+  const position = view(two, two.raw.indexOf("οἶκον"));
   reading.textContent = "οἶκον";
   plugin.decorateReading(reading, await plugin.index());
   const mark = reading.querySelector(".mousa-form-highlight");
   await plugin.showPopover(mark);
-  assert.match(plugin._popover.textContent,/οἶκον → οἶκος/);
+  assert.match(plugin._popover.textContent, /οἶκον → οἶκος/);
   assert(!plugin._popover.querySelector(".mousa-hover-analysis"));
   await plugin.word(position);
-  assert.equal(controls()[0].value,"οἶκος");
+  assert.equal(controls()[0].value, "οἶκος");
   assert(controls().at(-2).parentElement.hidden);
   controls().at(-1).value = option.value;
   await ok();
-  assert.equal((await plugin.index()).get("οἶκον").length,1);
+  assert.equal((await plugin.index()).get("οἶκον").length, 1);
   await plugin.showPopover(mark);
-  assert.match(plugin._popover.textContent,/宾格.*单数/);
+  assert.match(plugin._popover.textContent, /宾格.*单数/);
   const previousBox = box;
   await plugin.word(position);
-  assert.equal(previousBox,box);
-  await plugin.word(position,true);
-  assert.notEqual(previousBox,box);
+  assert.equal(previousBox, box);
+  await plugin.word(position, true);
+  assert.notEqual(previousBox, box);
   assert.equal(controls().at(-1).value, "");
+  // 直接加载插件入口，测试实际注册的 Markdown 后处理器和 CodeMirror 扩展。
+  // 所有写入仍然走上面的内存仓库，正式课文不参与测试。
+  const { EditorState, StateField } = require("@codemirror/state");
+  const { EditorView } = require("@codemirror/view");
+  const sample = await paste("UI", "οἶκον δὲ γεωργεῖ. πονεῖ δὲ.");
+  const data = sample.raw,
+    originalLines = data.split("\n");
+  const rows = originalLines.filter((x) => x.includes(" ^lx-"));
+  const rawWords = rows.map((x) => x.split(" ^lx-")[0]);
+  const spring = await vault.create(
+    "02 Lexicon/πονέω.md",
+    `---\nlemma: πονέω\n词性: 动词\n首见单元: "[[${sample.basename}]]"\n---\n| 人称 | 单数 |\n|---|---|\n| 第三人称 | πονεῖ |`,
+  );
+  const cmInfo = { file: sample, editor: view(sample).editor };
+  mock.editorInfoField = StateField.define({
+    create: () => cmInfo,
+    update: (v) => v,
+  });
+  mock.MarkdownRenderChild = class {};
+  const dispose = [],
+    events = [];
+  const noop = () => {};
+  Object.assign(plugin, {
+    register: (fn) => dispose.push(fn),
+    registerEvent: noop,
+    addRibbonIcon: noop,
+    addCommand: noop,
+    registerEditorExtension: (ext) => (plugin.cmExt = ext),
+    registerMarkdownPostProcessor: (fn) => (plugin.processSection = fn),
+    registerDomEvent: (el, name, fn, options) => {
+      el.addEventListener(name, fn, options);
+      dispose.push(() => el.removeEventListener(name, fn, options));
+    },
+  });
+  vault.on = noop;
+  plugin.app.workspace.on = (e) => events.push(e);
+  plugin.app.workspace.onLayoutReady = noop;
+  await plugin.onload();
+  assert(!events.includes("editor-menu"));
+  await plugin.loadReading();
+  const page = document.createElement("main");
+  page.className = "markdown-preview-view";
+  document.body.append(page);
+  const paragraphs = rows.map((line, i) => {
+    const el = document.createElement("section"),
+      p = document.createElement("p");
+    el.append(p);
+    page.append(el);
+    p.textContent = rawWords[i];
+    const lineStart = originalLines.indexOf(line);
+    plugin.processSection(el, {
+      sourcePath: sample.path,
+      addChild: noop,
+      getSectionInfo: () => ({ text: data, lineStart, lineEnd: lineStart }),
+    });
+    return p;
+  });
+  const [oldWord, unknown, third, fresh] = page.querySelectorAll(
+    ".mousa-form-highlight",
+  );
+  assert.equal(oldWord.dataset.mousaFile, "02 Lexicon/οἶκος.md");
+  assert(!oldWord.classList.contains("mousa-new"));
+  assert.equal(fresh.dataset.mousaFile, spring.path);
+  assert.equal(fresh.dataset.mousaPos, "verb");
+  assert(fresh.classList.contains("mousa-new"));
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  third.dispatchEvent(new window.MouseEvent("mouseenter"));
+  await pause(410);
+  assert.match(plugin._popover.textContent, /新建或关联词条/);
+  assert(!plugin._popover.textContent.includes("摘录"));
+  plugin._popover.querySelector("button").click();
+  await pause(10);
+  assert.equal(controls()[1].value, "γεωργεῖ");
+  await ok();
+  assert.equal(
+    sample.raw.split("<!-- lexis:form")[0],
+    data.split("<!-- lexis:lesson")[0],
+  );
+  assert(files.has("02 Lexicon/γεωργεῖ.md"));
+  const select = (a, x, b, y) => {
+    const range = document.createRange();
+    range.setStart(a, x);
+    range.setEnd(b, y);
+    window.Range.prototype.getClientRects = () => [
+      new window.DOMRect(40, 30, 80, 20),
+    ];
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+    a.parentElement.dispatchEvent(
+      new window.MouseEvent("mouseup", { bubbles: true }),
+    );
+  };
+  select(oldWord.firstChild, 0, oldWord.firstChild, oldWord.textContent.length);
+  await pause(5);
+  assert.match(plugin._popover.textContent, /打开词条/);
+  assert(!plugin._popover.textContent.includes("摘录"));
+  select(unknown.firstChild, 0, fresh.firstChild, 3);
+  assert.equal(plugin._popover.textContent, "摘录例句查看关联例句");
+  plugin._popover.querySelector("button").click();
+  await pause(10);
+  assert(box.textContent.includes("δὲ γεωργεῖ."));
+  assert(!box.textContent.includes("οἶκον"));
+  await ok();
+  window.getSelection().removeAllRanges();
+  await plugin.loadReading();
+  const waved = paragraphs.map((p) =>
+    [...p.querySelectorAll(".mousa-example")]
+      .map((el) => el.textContent)
+      .join(""),
+  );
+  assert.deepEqual(waved, ["δὲ γεωργεῖ.", "πον"]);
+  assert.deepEqual(
+    paragraphs.map((p) => p.textContent),
+    rawWords,
+  );
+  console.log(
+    "PASS: 阅读模式悬停录入、跨单元词性色、单词/多词工具栏、跨句摘录与精确波浪线",
+  );
+  // 宿主只模拟 editorInfoField；装饰和事务使用真实的 CodeMirror 实现。
+  global.MutationObserver = window.MutationObserver;
+  global.Window = window.Window;
+  window.requestAnimationFrame = () => 1;
+  window.cancelAnimationFrame = noop;
+  const cm = new EditorView({
+    state: EditorState.create({
+      doc: sample.raw,
+      extensions: [mock.editorInfoField, plugin.cmExt],
+    }),
+    parent: document.body,
+  });
+  const cmFresh = cm.dom.querySelector('[data-mousa-form="πονεῖ"]');
+  assert(cmFresh?.classList.contains("mousa-new"));
+  assert(cm.dom.querySelector(".mousa-example"));
+  assert.equal(cm.state.doc.toString(), sample.raw);
+  cmFresh.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
+  await pause(400);
+  assert.match(plugin._popover.textContent, /打开词条/);
+  cmFresh.dispatchEvent(
+    new window.MouseEvent("click", { ctrlKey: true, bubbles: true }),
+  );
+  assert.deepEqual(opened.at(-1), [spring.path, sample.path, "tab"]);
+  // 在编辑器保留原始光标/选区，用 CodeMirror 事务检查多词与单词之间的切换。
+  Object.defineProperty(cm, "hasFocus", { value: true, configurable: true });
+  cm.coordsAtPos = () => ({ left: 20, right: 20, top: 25, bottom: 45 });
+  const begin = sample.raw.indexOf("οἶκον");
+  cm.dispatch({ selection: { anchor: begin, head: begin + 8 } });
+  await pause(130);
+  assert.equal(plugin._popover.textContent, "摘录例句查看关联例句");
+  cm.dispatch({ selection: { anchor: begin, head: begin + 5 } });
+  await pause(130);
+  assert.match(plugin._popover.textContent, /打开词条/);
+  assert.equal(cm.state.doc.toString(), sample.raw);
+  document.dispatchEvent(
+    new window.KeyboardEvent("keydown", { key: "Escape" }),
+  );
+  assert.equal(plugin._popover, null);
+  cm.destroy();
+  dispose.forEach((fn) => fn());
+  assert(!page.querySelector(".mousa-form-highlight"));
+  assert.deepEqual(
+    paragraphs.map((p) => p.textContent),
+    rawWords,
+  );
+  console.log("PASS: CodeMirror 词次装饰、例句区间、悬浮、Ctrl 跳转、卸载还原");
   console.log("PASS: 动态表单、跨课识别、补填格位、单解免弹窗与主动修正");
   console.log("PASS: 双链和纯文本共用正文中英文释义，保留跳转，空义项不串行");
   console.log("PASS: 阅读高亮仅作用于唯一词形，跳过代码/链接且不重复包裹");

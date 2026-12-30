@@ -1,5 +1,31 @@
+import { editorBridge } from "./editor-bridge";
+import {
+  locate,
+  renderRow,
+  selectedWord,
+  selectionFromDOM,
+  type Row,
+  type PickRange,
+} from "./interaction";
+import { positionBrowserSelectionPill } from "./selection-position";
+import type { MarkdownFileInfo } from "obsidian";
+import type { Word } from "./core";
+type Intent = { pick: PickRange; editor?: MarkdownFileInfo };
+type TaskContext = {
+  raw: string;
+  f: TFile;
+  a: number;
+  z: number;
+  row?: Row;
+  unit: string;
+  check: () => void | Promise<void>;
+  addEvent: (event: string) => void | Promise<void>;
+};
 import { ReaderHover } from "./reader-hover";
-import { overlayDocumentFor, readerRectInDocument } from "./reader-frame-geometry";
+import {
+  overlayDocumentFor,
+  readerRectInDocument,
+} from "./reader-frame-geometry";
 import {
   stems,
   paradigms,
@@ -115,14 +141,25 @@ class Box extends Modal {
   }
 }
 function problem(e: unknown) {
-  new Notice("Lexis · " + (e instanceof Error ? e.message : String(e)), 8000);
+  new Notice("Moûsa · " + (e instanceof Error ? e.message : String(e)), 8000);
 }
 // 定位记录只属于词条，不将词条链接插入课文。手工纠正同一词次时原位替换。
-function remember(raw: string, id: string, n: number, form: string, label: string) {
-  const prefix = "<!-- mousa:word " + JSON.stringify([id,n]).slice(0,-1) + ",";
-  const line = "<!-- mousa:word " + JSON.stringify([id,n,form,label]) + " -->";
+function remember(
+  raw: string,
+  id: string,
+  n: number,
+  form: string,
+  label: string,
+) {
+  const prefix =
+    "<!-- mousa:word " + JSON.stringify([id, n]).slice(0, -1) + ",";
+  const line =
+    "<!-- mousa:word " + JSON.stringify([id, n, form, label]) + " -->";
   if (!raw.includes(prefix)) return append(raw, line);
-  return raw.split("\n").map(x => x.startsWith(prefix) ? line : x).join("\n");
+  return raw
+    .split("\n")
+    .map((x) => (x.startsWith(prefix) ? line : x))
+    .join("\n");
 }
 function verbTable(title: string, imperative = false) {
   return (
@@ -152,15 +189,22 @@ function record(raw: string, form: string, slot: string) {
   lines[i] = cells.join("|");
   // 补填后只清理插件生成的同形占位行，手写分析、其他词形和表头均保留。
   let supplement = false;
-  return lines.filter(line => {
-    if (line.startsWith("#")) supplement = line.trim() === "## 补充词形";
-    return !supplement || norm(line) !== `| ${norm(form)} | 已确认 |`;
-  }).join("\n");
+  return lines
+    .filter((line) => {
+      if (line.startsWith("#")) supplement = line.trim() === "## 补充词形";
+      return !supplement || norm(line) !== `| ${norm(form)} | 已确认 |`;
+    })
+    .join("\n");
 }
 const pendingForm = "收录，但暂不分析";
 // 索引中“词头”和“已确认”是识别依据，不是可供消歧的格位。
 function analyses(labels: Iterable<string>) {
-  return [...new Set(labels)].filter(label => !["词头", "已确认", "已确认词形（暂不分析）", pendingForm].includes(label));
+  return [...new Set(labels)].filter(
+    (label) =>
+      !["词头", "已确认", "已确认词形（暂不分析）", pendingForm].includes(
+        label,
+      ),
+  );
 }
 function slots(raw: string) {
   const map = new Map([[pendingForm, pendingForm]]);
@@ -194,71 +238,302 @@ function append(raw: string, s: string) {
     ? raw.trimEnd() + "\n\n" + s + "\n"
     : raw.slice(0, i).trimEnd() + "\n\n" + s + "\n\n" + raw.slice(i);
 }
-export default class Lexis extends Plugin {
+export default class Mousa extends Plugin {
   // 阅读模式中只添加临时 DOM 装饰，不写回课文 Markdown。
   _popover: HTMLElement | null = null;
   private hover!: ReaderHover;
 
   private cardVersion = 0;
-  async showPopover(target: HTMLElement) {
+  // 两种视图只负责采集位置；以下操作不依赖活动标签页、全局光标或当前 DOM 选区。
+  private blocks = new WeakMap<Element, { source: string; row: Row }>();
+  private intents = new WeakMap<HTMLElement, Intent>();
+  private readingDB?: Relations;
+  private refreshEditor?: () => void;
+  private sections = new Set<(db: Relations) => void>();
+  private dataVersion = 0;
+  private cardAnchor?: HTMLElement;
+  private closeTools = () => {
+    this.hover.dispose();
     this.removePopover();
-    const version = this.cardVersion;
-    const path = target.dataset.mousaFile;
-    if (!path) return;
-    const file = this.v().getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return;
-    const raw = await this.v().cachedRead(file);
-    if (!target.isConnected || version !== this.cardVersion) return;
-    const data = meta(raw);
-    // 取锚点所在窗口作为卡片宿主，兼容 Obsidian 内嵌阅读视图。
-    const hostDoc = overlayDocumentFor(target);
-    const hostWin = hostDoc.defaultView || window;
+  };
+  private async loadReading() {
+    const version = ++this.dataVersion;
+    const db = await this.relations();
+    if (this.readingStopped || version !== this.dataVersion) return;
+    this.closeTools();
+    this.readingDB = db;
+    for (const draw of this.sections) draw(db);
+    this.refreshEditor?.();
+  }
+  private enterWord(
+    node: HTMLElement,
+    pick: PickRange,
+    editor?: MarkdownFileInfo,
+  ) {
+    if (node.ownerDocument.getSelection()?.isCollapsed === false) return;
+    this.intents.set(node, { pick, editor });
+    this.hover.enter(node, 360);
+  }
+  private selectTools(
+    node: HTMLElement,
+    pick: PickRange,
+    rect: DOMRect,
+    editor?: MarkdownFileInfo,
+  ) {
+    this.closeTools();
+    if (pick.first.id === pick.last.id && pick.last.at <= pick.first.at) return;
+    const word = selectedWord(pick);
+    if (
+      !word &&
+      pick.first.id === pick.last.id &&
+      tokens(pick.first.line.slice(pick.first.at, pick.last.at)).length < 2
+    )
+      return;
+    const hit =
+      word &&
+      this.readingDB?.index.resolve(word.form, pick.first.id, word.ordinal);
+    const intent = { pick, editor };
+    void this.showPopover(node, intent, rect, word, hit).catch(problem);
+  }
+  private async intentContext(intent: Intent) {
+    const { pick, editor } = intent,
+      f = this.file(pick.source);
+    if (!f.path.startsWith(texts)) throw Error("请在课文中选择");
+    const ed = editor?.editor;
+    if (editor && (!ed || editor.file !== f)) throw Error("原文已切换，请重选");
+    const raw = ed ? ed.getValue() : await this.v().read(f);
+    const located = locate(raw, pick);
+    const check = async () => {
+      if (
+        this.readingStopped ||
+        f.path !== pick.source ||
+        this.v().getAbstractFileByPath(f.path) !== f
+      )
+        throw Error("原文已关闭或改名，请重选");
+      if (ed && (editor?.file !== f || ed.getValue() !== raw))
+        throw Error("课文已改变，请重新选择");
+      if (!ed) {
+        const dirty = this.app.workspace
+          .getLeavesOfType?.("markdown")
+          .some(
+            (l) =>
+              l.view instanceof MarkdownView &&
+              l.view.file === f &&
+              l.view.getMode() === "source" &&
+              l.view.editor.getValue() !== raw,
+          );
+        if (dirty || (await this.v().read(f)) !== raw)
+          throw Error("课文已改变，请保存后重新选择");
+      }
+    };
+    await check();
+    // 只有用户明确收录新词形才写已有的学习事件。悬浮、选区和例句摘录绝不改课文。
+    const addEvent = async (event: string) => {
+      if (ed) return this.insertEvent(ed, event);
+      await this.v().process(f, (now) => {
+        if (now !== raw) throw Error("课文已变化，未追加学习记录");
+        const at = now.indexOf(start);
+        return at < 0 || now.includes(event)
+          ? now
+          : now.slice(0, at) + event + "\n" + now.slice(at);
+      });
+    };
+    return { ...located, raw, f, unit: `[[${f.basename}]]`, check, addEvent };
+  }
+  private insertEvent(ed: Editor, event: string) {
+    const now = ed.getValue(),
+      at = now.indexOf(start);
+    if (at >= 0 && !now.includes(event))
+      ed.replaceRange(event + "\n", ed.offsetToPos(at), ed.offsetToPos(at));
+  }
+  private async runTool(
+    intent: Intent,
+    action: "word" | "edit" | "extract" | "related",
+  ) {
+    const context = await this.intentContext(intent);
+    if (action === "extract") return this.extractAt(context);
+    if (action === "related") return this.relatedAt(context);
+    return this.wordAt(context, action === "edit");
+  }
+  async showPopover(
+    target: HTMLElement,
+    selection?: Intent,
+    anchor?: DOMRect,
+    selected?: Word,
+    hit?: ReturnType<Index["resolve"]>,
+  ) {
+    this.removePopover();
+    const version = this.cardVersion,
+      intent = selection || this.intents.get(target);
+    const sentence = !!selection && !selected;
+    const path = selection
+      ? hit
+        ? `${lex}${hit.entry.name}.md`
+        : ""
+      : target.dataset.mousaFile;
+    const form = selected?.form || target.dataset.mousaForm;
+    const file = path && this.v().getAbstractFileByPath(path);
+    if (!(file instanceof TFile) && !intent) return;
+    const hostDoc = overlayDocumentFor(target),
+      hostWin = hostDoc.defaultView || window;
     const card = hostDoc.createElement("div");
     card.className = "mousa-hover-card";
     card.dataset.mousaKey = target.dataset.mousaKey || "";
-    const entry = { name: file.basename, raw, meta: data };
-    const lemma = data.lemma || file.basename, form = target.dataset.mousaForm;
-    const zh = meaning(entry), en = meaning(entry, true);
-    // 展示词典形与文中形式，不把一条可能有多个义项的记录自动消歧。
-    const line = (text: string, cls: string) => {
-      const row = hostDoc.createElement("div");
-      row.className = cls;
-      row.textContent = text;
-      card.append(row);
+    const actions = hostDoc.createElement("div");
+    actions.className = "mousa-tools";
+    actions.setAttribute("role", "toolbar");
+    actions.setAttribute("aria-label", sentence ? "例句操作" : "词汇操作");
+    const button = (label: string, fn: () => Promise<unknown>) => {
+      const button = hostDoc.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.addEventListener("mousedown", (ev) => ev.preventDefault());
+      button.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.closeTools();
+        void fn().catch(problem);
+      });
+      actions.append(button);
     };
-    line(form && form !== lemma ? `${form} → ${lemma}` : lemma, "mousa-hover-form");
-    const info = [data.词性, data.性].filter(Boolean).join(" · ");
-    if (info) line(info, "mousa-hover-meta");
-    if (zh || !en) line(zh || "（尚未填写释义）", "mousa-hover-gloss");
-    if (en) line(en, "mousa-hover-meta");
-    // 实时读当前词形表，不从历史事件或范式推测。没有格位时只显示基本信息。
-    const labels = analyses(parseEntry(file.basename, raw, data)?.forms.get(norm(form || "")) || []);
-    const selected = target.dataset.mousaAnalysis;
-    const shown = selected && labels.includes(selected) ? [selected] : labels;
-    if (shown.length) line((shown.length > 1 ? "候选：" : "") + shown.join(" / "), "mousa-hover-analysis");
+    if (intent) {
+      if (sentence) {
+        button("摘录例句", () => this.runTool(intent, "extract"));
+        button("查看关联例句", () => this.runTool(intent, "related"));
+      } else if (file instanceof TFile) {
+        button("打开词条", () => this.openFile(file));
+        const labels = analyses(
+          (this.readingDB?.index.get(form || "") || [])
+            .filter((h) => h.entry.name === file.basename)
+            .map((h) => h.label),
+        );
+        button(labels.length > 1 ? "词形消歧" : "补充形态", () =>
+          this.runTool(intent, "edit"),
+        );
+      } else {
+        const ambiguous =
+          (this.readingDB?.index.get(form || "") || []).length > 1;
+        button(ambiguous ? "选择词条" : "新建或关联词条", () =>
+          this.runTool(intent, "word"),
+        );
+      }
+      card.append(actions);
+    }
+    if (file instanceof TFile) {
+      const raw = await this.v().cachedRead(file),
+        data = meta(raw);
+      const entry = { name: file.basename, raw, meta: data };
+      const lemma = data.lemma || file.basename;
+      const zh = meaning(entry),
+        en = meaning(entry, true);
+      const line = (text: string, cls: string) => {
+        const el = hostDoc.createElement("div");
+        el.className = cls;
+        el.textContent = text;
+        card.append(el);
+      };
+      line(
+        form && form !== lemma ? `${form} → ${lemma}` : lemma,
+        "mousa-hover-form",
+      );
+      const info = [data.词性, data.性].filter(Boolean).join(" · ");
+      if (info) line(info, "mousa-hover-meta");
+      if (zh || !en) line(zh || "（尚未填写释义）", "mousa-hover-gloss");
+      if (en) line(en, "mousa-hover-meta");
+      const labels = analyses(
+        parseEntry(file.basename, raw, data)?.forms.get(norm(form || "")) || [],
+      );
+      const chosen = selection ? hit?.label : target.dataset.mousaAnalysis;
+      const shown = chosen && labels.includes(chosen) ? [chosen] : labels;
+      if (shown.length)
+        line(
+          (shown.length > 1 ? "候选：" : "") + shown.join(" / "),
+          "mousa-hover-analysis",
+        );
+      card.classList.add("has-entry");
+      if (!intent) card.addEventListener("click", () => this.openFile(file));
+    }
+    if (
+      !target.isConnected ||
+      version !== this.cardVersion ||
+      this.readingStopped
+    )
+      return;
+    this._popover = card;
+    if (!selection) {
+      this.cardAnchor = target;
+      target.classList.add("mousa-active");
+    }
     hostDoc.body.append(card);
     card.addEventListener("mouseenter", () => this.hover.keepOpen());
     card.addEventListener("mouseleave", () => this.hover.scheduleHide());
-    card.addEventListener("click", () => this.openFile(file));
-    this._popover = card;
-    const rect = readerRectInDocument(target.getBoundingClientRect(), target.ownerDocument, hostDoc);
-    card.style.left = `${Math.max(8, Math.min(rect.left, hostWin.innerWidth - card.offsetWidth - 8))}px`;
-    card.style.top = `${Math.max(8, rect.bottom + card.offsetHeight + 16 <= hostWin.innerHeight ? rect.bottom + 8 : rect.top - card.offsetHeight - 8)}px`;
+    const rect = readerRectInDocument(
+      anchor || target.getBoundingClientRect(),
+      target.ownerDocument,
+      hostDoc,
+    );
+    const pos = positionBrowserSelectionPill(
+      rect,
+      card.getBoundingClientRect(),
+      { width: hostWin.innerWidth, height: hostWin.innerHeight },
+      { x: 0, y: 0 },
+    );
+    card.style.left = `${pos.left}px`;
+    card.style.top = `${pos.top}px`;
   }
   removePopover() {
     this.cardVersion++;
+    this.cardAnchor?.classList.remove("mousa-active");
+    this.cardAnchor = undefined;
     this._popover?.remove();
     this._popover = null;
   }
-
+  private bindWord(node: HTMLElement, pick: PickRange) {
+    node.addEventListener("mouseenter", (e) => {
+      if (!e.buttons) this.enterWord(node, pick);
+    });
+    node.addEventListener("mouseleave", () => this.hover.leave(node));
+    const file = node.dataset.mousaFile;
+    if (!file) return;
+    node.tabIndex = 0;
+    node.setAttribute("role", "link");
+    const open = (e: MouseEvent | KeyboardEvent) => {
+      if (node.ownerDocument.getSelection()?.isCollapsed === false) return;
+      e.preventDefault();
+      this.closeTools();
+      void this.app.workspace
+        .openLinkText(
+          file,
+          pick.source,
+          e.ctrlKey || e.metaKey || e.type === "auxclick" ? "tab" : false,
+        )
+        .catch(problem);
+    };
+    node.addEventListener("click", open);
+    node.addEventListener("auxclick", (e) => {
+      if (e.button === 1) open(e);
+    });
+    node.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") open(e);
+    });
+  }
   // 每个渲染片段独立回收；插件热关闭时也要归还 Obsidian 原来的链接节点。
   private readingStopped = false;
   private readingCleanups = new Set<() => void>();
-  private decorateReading(el: HTMLElement, index: Index, source = "", block = "") {
+  private decorateReading(
+    el: HTMLElement,
+    index: Index,
+    source = "",
+    block = "",
+  ) {
     const originals = new Map<HTMLElement, globalThis.Node>();
     // 两类词次都用同一种临时显示节点。原双链留在 Markdown 中作为明确的消歧证据，
     // 但不让阅读视图里的 a.internal-link 同时激活 Obsidian 整页预览。
-    const mark = (original: globalThis.Node, path: string, form: string, analysis = "") => {
+    const mark = (
+      original: globalThis.Node,
+      path: string,
+      form: string,
+      analysis = "",
+    ) => {
       const node = el.ownerDocument.createElement("span");
       node.textContent = original.textContent;
       node.className = "mousa-form-highlight";
@@ -271,25 +546,43 @@ export default class Lexis extends Plugin {
       node.addEventListener("mouseenter", () => this.hover.enter(node, 180));
       node.addEventListener("mouseleave", () => this.hover.leave(node));
       const open = (event: MouseEvent | KeyboardEvent) => {
-        if (event.type === "click" && el.ownerDocument.getSelection()?.isCollapsed === false) return;
+        if (
+          event.type === "click" &&
+          el.ownerDocument.getSelection()?.isCollapsed === false
+        )
+          return;
         event.preventDefault();
         this.hover.dispose();
         this.removePopover();
         const tab = event.ctrlKey || event.metaKey || event.type === "auxclick";
-        void this.app.workspace.openLinkText(path, source, tab ? "tab" : false).catch(problem);
+        void this.app.workspace
+          .openLinkText(path, source, tab ? "tab" : false)
+          .catch(problem);
       };
       node.addEventListener("click", open);
-      node.addEventListener("auxclick", e => { if (e.button === 1) open(e); });
-      node.addEventListener("keydown", e => { if (e.key === "Enter") open(e); });
+      node.addEventListener("auxclick", (e) => {
+        if (e.button === 1) open(e);
+      });
+      node.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") open(e);
+      });
       originals.set(node, original);
       return node;
     };
-    for (const link of el.querySelectorAll<HTMLElement>("a.internal-link[data-href]")) {
+    for (const link of el.querySelectorAll<HTMLElement>(
+      "a.internal-link[data-href]",
+    )) {
       const form = link.textContent?.trim() || "";
       const dest = link.dataset.href!;
-      if (!simple.test(form) || dest.includes("#") || link.closest("pre,code,.metadata-container")) continue;
+      if (
+        !simple.test(form) ||
+        dest.includes("#") ||
+        link.closest("pre,code,.metadata-container")
+      )
+        continue;
       const file = this.app.metadataCache.getFirstLinkpathDest(dest, source);
-      if (file?.path.startsWith(lex)) link.replaceWith(mark(link, file.path, form));
+      if (file?.path.startsWith(lex))
+        link.replaceWith(mark(link, file.path, form));
     }
     // 跳过链接、代码、控件等交互或语法敏感区域，防止重复包裹和误触。
     const owner = el.ownerDocument;
@@ -298,15 +591,21 @@ export default class Lexis extends Plugin {
     while (walker.nextNode()) {
       const node = walker.currentNode as Text;
       const parent = node.parentElement;
-      if (!parent || parent.closest("a, code, pre, textarea, script, style, .mousa-form-highlight, .mousa-hover-card")) continue;
+      if (
+        !parent ||
+        parent.closest(
+          "a, code, pre, textarea, script, style, .mousa-form-highlight, .mousa-hover-card",
+        )
+      )
+        continue;
       nodes.push(node);
     }
     let ordinal = 0;
     for (const node of nodes) {
       const text = node.nodeValue || "";
-      const words = tokens(text).flatMap(word => {
+      const words = tokens(text).flatMap((word) => {
         const hit = index.resolve(word.form, block, ++ordinal);
-        return hit ? [{...word, hit}] : [];
+        return hit ? [{ ...word, hit }] : [];
       });
       if (!words.length || !node.parentNode) continue;
       const fragment = owner.createDocumentFragment();
@@ -315,7 +614,9 @@ export default class Lexis extends Plugin {
         fragment.append(owner.createTextNode(text.slice(at, word.start)));
         const hit = word.hit.entry;
         const original = owner.createTextNode(text.slice(word.start, word.end));
-        fragment.append(mark(original, `${lex}${hit.name}.md`, word.form, word.hit.label));
+        fragment.append(
+          mark(original, `${lex}${hit.name}.md`, word.form, word.hit.label),
+        );
         at = word.end;
       }
       fragment.append(owner.createTextNode(text.slice(at)));
@@ -502,7 +803,9 @@ export default class Lexis extends Plugin {
     }
   }
   async related(v: MarkdownView) {
-    const { row, raw, f, a, z } = this.context(v);
+    return this.relatedAt(this.context(v));
+  }
+  private async relatedAt({ row, raw, f, a, z }: TaskContext) {
     const ranges =
       a === z
         ? row
@@ -528,11 +831,25 @@ export default class Lexis extends Plugin {
     this.readingStopped = false;
     this.hover = new ReaderHover(this);
     this.register(() => window.clearTimeout(this.timer));
-    this.register(() => { this.readingStopped = true;
-      this.hover?.dispose(); this.removePopover();
+    this.register(() => {
+      this.readingStopped = true;
+      this.hover?.dispose();
+      this.removePopover();
       for (const restore of this.readingCleanups) restore();
-      this.readingCleanups.clear(); });
+      this.readingCleanups.clear();
+    });
+    let repaint: number | undefined;
+    this.register(() => window.clearTimeout(repaint));
     const watch = (f: { path: string }, prev = "") => {
+      if (
+        [lex, examples].some((d) => f.path.startsWith(d) || prev.startsWith(d))
+      ) {
+        window.clearTimeout(repaint);
+        repaint = window.setTimeout(
+          () => this.loadReading().catch(problem),
+          160,
+        );
+      }
       if (
         [texts, lex, grammar, examples, stems, paradigms, relations].some(
           (d) => f.path.startsWith(d) || prev.startsWith(d),
@@ -543,32 +860,143 @@ export default class Lexis extends Plugin {
     for (const event of ["modify", "delete", "create"] as const)
       this.registerEvent(this.v().on(event as "modify", (file) => watch(file)));
     this.registerEvent(this.v().on("rename", watch));
-    this.registerMarkdownPostProcessor(async (el, context) => {
-      // 首轮只在课文与已实体化例句中展示，词条、模板和其他笔记保持原样。
-      if (!context.sourcePath.startsWith(texts) && !context.sourcePath.startsWith(examples)) return;
-      const child = new MarkdownRenderChild(el);
-      let disposed = false;
-      let restore: (() => void) | undefined;
-      child.onunload = () => {
-        disposed = true;
-        if (restore) {
-          restore();
-          this.readingCleanups.delete(restore);
-        }
-      };
-      context.addChild(child);
-      try {
-        const index = await this.index();
-        if (disposed || this.readingStopped) return;
-        // 只有当前渲染片段确实对应单独一句时，才应用该句的人工消歧。
-        const part = context.getSectionInfo(el);
-        const rows = part ? sentences(part.text.split("\n").slice(part.lineStart,part.lineEnd+1).join("\n")) : [];
-        const block = rows.length === 1 && el.textContent?.trim() === rows[0].line.trim() ? rows[0].id : "";
-        restore = this.decorateReading(el, index, context.sourcePath, block);
-        this.readingCleanups.add(restore);
-      } catch (error) { problem(error); }
+    // 视图生命周期：索引为所有渲染片段共享，每次变更只重建一次，不为每个段落重复读取词库。
+    const bridge = editorBridge({
+      db: () => this.readingDB,
+      hover: (el, pick, info) => this.enterWord(el, pick, info),
+      leave: (el) => this.hover.leave(el),
+      selection: (el, pick, rect, info) =>
+        this.selectTools(el, pick, rect, info),
+      close: this.closeTools,
+      jump: (file, source) => {
+        this.closeTools();
+        void this.app.workspace
+          .openLinkText(file, source, "tab")
+          .catch(problem);
+      },
     });
-    this.app.workspace.onLayoutReady(() => this.schedule());
+    this.refreshEditor = bridge.refresh;
+    this.registerEditorExtension(bridge.extension);
+    const listen = (doc: Document) => {
+      this.registerDomEvent(doc, "keydown", (e) => {
+        if (e.key === "Escape") this.closeTools();
+      });
+      this.registerDomEvent(
+        doc,
+        "mousedown",
+        (e) => {
+          if (!this._popover?.contains(e.target as globalThis.Node))
+            this.closeTools();
+        },
+        true,
+      );
+      this.registerDomEvent(
+        doc,
+        "scroll",
+        (e) => {
+          if (!this._popover?.contains(e.target as globalThis.Node))
+            this.closeTools();
+        },
+        true,
+      );
+      this.registerDomEvent(doc, "mouseup", (e) => {
+        if (
+          e.button !== 0 ||
+          this._popover?.contains(e.target as globalThis.Node)
+        )
+          return;
+        const selection = doc.getSelection();
+        if (!selection || selection.isCollapsed || selection.rangeCount !== 1)
+          return;
+        const range = selection.getRangeAt(0),
+          pick = selectionFromDOM(range, this.blocks);
+        if (!pick) return;
+        const rects = Array.from(range.getClientRects()).filter(
+          (r) => r.width > 0,
+        );
+        const rect = rects.at(-1) || range.getBoundingClientRect();
+        this.selectTools(doc.body, pick, rect);
+      });
+    };
+    listen(document);
+    this.registerEvent(
+      this.app.workspace.on("window-open", (_, win) => listen(win.document)),
+    );
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", this.closeTools),
+    );
+    this.registerMarkdownPostProcessor((el, context) => {
+      const source = context.sourcePath;
+      if (!source.startsWith(texts) && !source.startsWith(examples)) return;
+      const child = new MarkdownRenderChild(el);
+      let restore: (() => void) | undefined;
+      const part = context.getSectionInfo(el);
+      const section =
+        part?.text
+          .split("\n")
+          .slice(part.lineStart, part.lineEnd + 1)
+          .join("\n") || "";
+      const rows = sentences(section);
+      // 某些渲染器只传当前片段的文本，lineStart 却仍是文档行号。
+      if (
+        !rows.length &&
+        part &&
+        part.text.split("\n").length <= part.lineEnd - part.lineStart + 2
+      )
+        rows.push(...sentences(part.text));
+      const draw = (db: Relations) => {
+        restore?.();
+        restore = undefined;
+        // 语料页和兼容旧版的链接仍然可以查询词义；课文汇总、标题和个人笔记不弹学习工具栏。
+        if (
+          source.startsWith(examples) ||
+          rows.some((r) => r.line.includes("[["))
+        ) {
+          restore = this.decorateReading(el, db.index, source);
+          return;
+        }
+        const paragraphs = el.matches("p")
+          ? [el]
+          : Array.from(el.querySelectorAll("p"));
+        const undo: (() => void)[] = [];
+        for (const [i, p] of paragraphs.entries()) {
+          const row = rows[i];
+          if (
+            !row ||
+            p.textContent?.trimEnd() !== row.line ||
+            p.querySelector("a,code,pre,button,em,strong") ||
+            p.hasAttribute("data-mousa-block")
+          )
+            continue;
+          this.blocks.set(p, { source, row });
+          const clean = renderRow(p, row, source, db, (node, pick) =>
+            this.bindWord(node, pick),
+          );
+          undo.push(() => {
+            this.blocks.delete(p);
+            clean();
+          });
+        }
+        restore = () => undo.forEach((fn) => fn());
+      };
+      const cleanup = () => {
+        restore?.();
+        restore = undefined;
+        this.sections.delete(draw);
+        this.readingCleanups.delete(cleanup);
+      };
+      child.onunload = cleanup;
+      context.addChild(child);
+      this.sections.add(draw);
+      this.readingCleanups.add(cleanup);
+      if (this.readingDB) draw(this.readingDB);
+    });
+    this.app.workspace.onLayoutReady(() => {
+      if (!this.readingStopped) {
+        void this.loadReading().catch(problem);
+        this.schedule();
+      }
+    });
     this.addCommand({
       id: "refresh-lessons",
       name: "刷新阅读笔记汇总",
@@ -595,7 +1023,7 @@ export default class Lexis extends Plugin {
       name: "导入课文（粘贴 / Markdown）",
       callback: () => this.importer(),
     });
-    this.addRibbonIcon("book-open", "Lexis · 导入课文", () => this.importer());
+    this.addRibbonIcon("book-open", "Moûsa · 导入课文", () => this.importer());
     action("convert-reading", "原地转换为阅读笔记", (v) => this.convert(v));
     action("word", "选词：收录词形或消歧", (v) => this.word(v));
     action("edit-form", "选词：修正关联或补充形态", (v) => this.word(v, true));
@@ -608,55 +1036,6 @@ export default class Lexis extends Plugin {
     action("lemma", "补全或修正 lemma", (v) => this.lemma(v));
     action("table", "追加动词变位空表", (v) => this.table(v));
     action("evidence", "为知识点选择例句（可多选）", (v) => this.evidence(v));
-    this.registerEvent(
-      this.app.workspace.on("editor-menu", (menu, ed, v) => {
-        if (
-          v instanceof MarkdownView &&
-          (v.file?.path.startsWith(stems) ||
-            (v.file?.path.startsWith(lex) &&
-              /^词性: ["']?动词/m.test(ed.getValue())))
-        )
-          menu.addItem((i) =>
-            i.setTitle("Lexis · 选择变位范式").onClick(() => {
-              this.paradigm(v).catch(problem);
-            }),
-          );
-        if (v instanceof MarkdownView && v.file?.path.startsWith(lex)) {
-          menu.addItem((i) =>
-            i.setTitle("Lexis · 选择词条状态").onClick(() => {
-              this.status(v).catch(problem);
-            }),
-          );
-          menu.addItem((i) =>
-            i.setTitle("Lexis · 补全或修正 lemma").onClick(() => {
-              this.lemma(v).catch(problem);
-            }),
-          );
-          return;
-        }
-        if (!(v instanceof MarkdownView) || !v.file?.path.startsWith(texts))
-          return;
-        if (!ed.getValue().includes(start)) {
-          menu.addItem((i) =>
-            i.setTitle("Lexis · 原地转换为阅读笔记").onClick(() => {
-              this.convert(v).catch(problem);
-            }),
-          );
-          return;
-        }
-        for (const [title, fn] of [
-          ["选词与关联", this.word],
-          ["摘录选区或整句", this.extract],
-          ["查看关联例句", this.related],
-          ["课文回顾", this.review],
-        ] as const)
-          menu.addItem((i) =>
-            i.setTitle("Lexis · " + title).onClick(() => {
-              fn.call(this, v).catch(problem);
-            }),
-          );
-      }),
-    );
   }
   // 直接转换当前编辑器，不创建第二份阅读文件。仅处理纯文本，复杂 Markdown 交由用户先划分正文。
   async convert(v: MarkdownView) {
@@ -832,16 +1211,29 @@ export default class Lexis extends Plugin {
       a,
       z,
       check,
+      addEvent: (event: string) => this.insertEvent(ed, event),
       unit: `[[${f.basename}]]`,
     };
   }
   async scan(v: MarkdownView) {
-    const { rows } = this.context(v), idx = await this.index();
-    const count = rows.reduce((n,r) => n + tokens(r.line).filter(w => idx.resolve(w.form,r.id,w.ordinal)).length, 0);
+    const { rows } = this.context(v),
+      idx = await this.index();
+    const count = rows.reduce(
+      (n, r) =>
+        n +
+        tokens(r.line).filter((w) => idx.resolve(w.form, r.id, w.ordinal))
+          .length,
+      0,
+    );
     new Notice(`匹配到 ${count} 个词次，未写入正文。`);
   }
   async word(v: MarkdownView, edit = false) {
-    const { row, f, a, z, ed, check, unit } = this.context(v);
+    return this.wordAt(this.context(v), edit);
+  }
+  private async wordAt(
+    { row, f, a, z, check, unit, addEvent }: TaskContext,
+    edit = false,
+  ) {
     if (!row) throw Error("请在句内选词");
     const words = tokens(row.line);
     const ws = words.filter((w) =>
@@ -856,15 +1248,29 @@ export default class Lexis extends Plugin {
       candidates = idx.candidates(w.form);
     const resolved = idx.resolve(w.form, row.id, w.ordinal);
     const current = w.target.split("#")[0] || resolved?.entry.name || "";
-    const exact = [...new Set(hits.map(h => h.entry.name))];
-    const known = analyses(hits.map(h => h.label));
+    const exact = [...new Set(hits.map((h) => h.entry.name))];
+    const known = analyses(hits.map((h) => h.label));
     // 已知单解不打断阅读；明确执行修正命令，才展示编辑入口。
-    if (!edit && exact.length === 1 && current === exact[0] && known.length === 1) {
-      new Notice(`${w.form} → ${current} · ${known[0]}。如需更改，请使用「选词：修正关联或补充形态」。`);
+    if (
+      !edit &&
+      exact.length === 1 &&
+      current === exact[0] &&
+      known.length === 1
+    ) {
+      new Notice(
+        `${w.form} → ${current} · ${known[0]}。如需更改，请使用「选词：修正关联或补充形态」。`,
+      );
       return;
     }
     const b = new Box(this.app, `${w.form} · 第 ${w.ordinal} 词`);
-    const existing = b.select("关联词条", ["新建词条", ...new Set([...exact,...candidates,...this.files(lex).map(f => f.basename)])]);
+    const existing = b.select("关联词条", [
+      "新建词条",
+      ...new Set([
+        ...exact,
+        ...candidates,
+        ...this.files(lex).map((f) => f.basename),
+      ]),
+    ]);
     if (current) existing.value = current;
     const lemma = b.input("词典形 lemma", w.form),
       status = b.select("词头状态", [...states]),
@@ -872,10 +1278,16 @@ export default class Lexis extends Plugin {
     const info = b.note("");
     const analysis = b.select("此处的形态", []);
     const slot = b.select("词形收录", []);
-    let original = "", map = new Map<string, string>(), seq = 0, ready = false;
+    let original = "",
+      map = new Map<string, string>(),
+      seq = 0,
+      ready = false;
     let mode: "new" | "add" | "choose" | "known" = "new";
     // 隐藏整行而非仅禁用输入框。当前模式决定保存逻辑，不能读到上一次选择的隐藏值。
-    const show = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, visible: boolean) => {
+    const show = (
+      control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+      visible: boolean,
+    ) => {
       control.parentElement!.hidden = !visible;
       control.disabled = !visible;
     };
@@ -883,42 +1295,66 @@ export default class Lexis extends Plugin {
       const id = ++seq;
       ready = false;
       const old = existing.selectedIndex > 0;
-      for (const field of [lemma,status,pos]) show(field,!old);
-      show(analysis,false);
-      show(slot,false);
-      const data = old ? await this.v().read(this.file(lex + existing.value + ".md")) : await this.template(pos.value, "{{title}}");
+      for (const field of [lemma, status, pos]) show(field, !old);
+      show(analysis, false);
+      show(slot, false);
+      const data = old
+        ? await this.v().read(this.file(lex + existing.value + ".md"))
+        : await this.template(pos.value, "{{title}}");
       if (seq !== id) return;
       original = data;
       const entry = old ? parseEntry(existing.value, data, meta(data)) : null;
       const labels = analyses(entry?.forms.get(norm(w.form)) || []);
-      mode = !old ? "new" : labels.length > 1 ? "choose" : labels.length && !edit ? "known" : "add";
-      info.textContent = old ? [entry?.pos, meta(data).性, mode === "known" ? labels[0] : ""].filter(Boolean).join(" · ") : exact.length > 1 ? "该写法对应多个词条，请先选择对应的词条。" : "";
+      mode = !old
+        ? "new"
+        : labels.length > 1
+          ? "choose"
+          : labels.length && !edit
+            ? "known"
+            : "add";
+      info.textContent = old
+        ? [entry?.pos, meta(data).性, mode === "known" ? labels[0] : ""]
+            .filter(Boolean)
+            .join(" · ")
+        : exact.length > 1
+          ? "该写法对应多个词条，请先选择对应的词条。"
+          : "";
       info.hidden = !info.textContent;
       analysis.empty();
       slot.empty();
       if (mode === "choose") {
-        analysis.createEl("option", {text:"暂不确定",value:""});
-        for (const label of labels) analysis.createEl("option", {text:label,value:label});
-        if (resolved?.entry.name === existing.value && labels.includes(resolved.label)) analysis.value = resolved.label;
-        show(analysis,true);
+        analysis.createEl("option", { text: "暂不确定", value: "" });
+        for (const label of labels)
+          analysis.createEl("option", { text: label, value: label });
+        if (
+          resolved?.entry.name === existing.value &&
+          labels.includes(resolved.label)
+        )
+          analysis.value = resolved.label;
+        show(analysis, true);
       } else if (mode === "add" || mode === "new") {
         map = slots(original);
         if (labels.length) map.delete(pendingForm);
-        for (const key of map.keys()) slot.createEl("option", {text:key,value:key});
+        for (const key of map.keys())
+          slot.createEl("option", { text: key, value: key });
         if (labels.length) {
           // 修正命令不默认写入空表的第一格，允许仅查看原先确认的分析。
-          const keep = slot.createEl("option", {text:"保留已有形态",value:""});
+          const keep = slot.createEl("option", {
+            text: "保留已有形态",
+            value: "",
+          });
           slot.prepend(keep);
           slot.value = "";
         }
-        show(slot,true);
+        show(slot, true);
       }
-      save.textContent = mode === "new" ? "创建词条" : mode === "add" ? "确认收录" : "确认分析";
+      save.textContent =
+        mode === "new" ? "创建词条" : mode === "add" ? "确认收录" : "确认分析";
       ready = true;
     };
     existing.onchange = pos.onchange = () => change().catch(problem);
     const save = b.button("创建词条", async () => {
-      check();
+      await check();
       if (!ready) throw Error("正在读取模板");
       const old = existing.selectedIndex > 0,
         l = norm(lemma.value),
@@ -932,7 +1368,12 @@ export default class Lexis extends Plugin {
         throw Error("lemma 请填一个希腊语单词，或留空");
       const choice = mode === "new" || mode === "add" ? slot.value : "";
       let data = choice ? record(original, w.form, map.get(choice)!) : original;
-      const selected = mode === "choose" ? analysis.value : choice === pendingForm ? "" : choice;
+      const selected =
+        mode === "choose"
+          ? analysis.value
+          : choice === pendingForm
+            ? ""
+            : choice;
       const changedForm = data !== original;
       if (!old || selected || current !== name || mode === "choose")
         data = remember(data, row.id, w.ordinal, w.form, selected);
@@ -959,18 +1400,15 @@ export default class Lexis extends Plugin {
         data = field(data, "状态", status.value);
         await this.v().create(lex + name + ".md", data);
       }
-      check();
+      await check();
       // 不改句子，也不在正文末尾追加可见的“词形消歧”清单。
       // 只记用户在本篇主动补录的词形，不从全文反猜第一次学习的日期。
       if (choice && changedForm) {
-        const now = ed.getValue();
         const event =
           "<!-- lexis:form " +
           JSON.stringify([row.id, w.ordinal, w.form, choice]) +
           " -->";
-        const at = now.indexOf(start);
-        if (at >= 0 && !now.includes(event))
-          ed.replaceRange(event + "\n", ed.offsetToPos(at), ed.offsetToPos(at));
+        await addEvent(event);
       }
       new Notice("已关联 " + name);
     });
@@ -978,7 +1416,9 @@ export default class Lexis extends Plugin {
     b.open();
   }
   async extract(v: MarkdownView) {
-    const { row, f, a, z, raw, unit, check } = this.context(v);
+    return this.extractAt(this.context(v));
+  }
+  private async extractAt({ row, f, a, z, raw, unit, check }: TaskContext) {
     const parts = excerpt(
       raw,
       a === z && row ? row.offset : a,
@@ -989,7 +1429,7 @@ export default class Lexis extends Plugin {
       name = b.input("例句名", f.basename + "-" + uid().slice(0, 6));
     b.note(parts.map((p) => p.text).join("\n"));
     b.button("保存例句", async () => {
-      check();
+      await check();
       const t = safe(name.value);
       let data = await this.template("例句", t);
       data = field(data, "来源单元", unit);
@@ -1166,7 +1606,18 @@ export default class Lexis extends Plugin {
     const { rows, f, ed, check } = this.context(v),
       idx = await this.index(),
       b = new Box(this.app, "回顾 · " + f.basename);
-    const all = rows.flatMap((r) => tokens(r.line).map((w) => ({ w: {...w, target:w.target || idx.resolve(w.form,r.id,w.ordinal)?.entry.name || ""}, r }))),
+    const all = rows.flatMap((r) =>
+        tokens(r.line).map((w) => ({
+          w: {
+            ...w,
+            target:
+              w.target ||
+              idx.resolve(w.form, r.id, w.ordinal)?.entry.name ||
+              "",
+          },
+          r,
+        })),
+      ),
       unknown = all.filter((x) => !x.w.target);
     b.note(
       `${rows.length} 个句块 · ${all.length} 词次 · ${unknown.length} 未连接（含需消歧）`,

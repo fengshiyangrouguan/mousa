@@ -23,34 +23,132 @@
 .lexis-box p {
   white-space: pre-wrap;
 }
-/* 阅读页高亮与悬浮卡：只作用于渲染 DOM，不改动 Markdown 源文。 */
-/* 移植 Lexis 的双渐变波浪线。两种来源统一使用正文颜色。 */
+/* 荧光笔只改变背景，不改字形、行高和选区宽度。默认透明，只有本课首见词常亮。 */
 .mousa-form-highlight {
-  --wave: var(--text-accent);
-  text-decoration: none !important;
-  background-image: linear-gradient(135deg,transparent 40%,var(--wave) 40%,var(--wave) 60%,transparent 60%),linear-gradient(45deg,transparent 40%,var(--wave) 40%,var(--wave) 60%,transparent 60%);
-  background-position: 0 100%, 2px 100%;
-  background-repeat: repeat-x;
-  background-size: 4px 2px, 4px 2px;
-  padding-bottom: 0.12em;
+  --ink: 162, 158, 222;
+  --paint: 0;
+  border-radius: 0.14em 0.22em 0.1em 0.18em;
+  background-image: linear-gradient(
+    178deg,
+    transparent 13%,
+    rgba(var(--ink), var(--paint)) 18% 87%,
+    transparent 94%
+  );
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
-span.mousa-form-highlight { cursor: pointer; }
-.mousa-form-highlight:hover { background-color: var(--background-modifier-hover); }
-.mousa-hover-meta { color: var(--text-muted); font-size: 0.9em; margin-bottom: 4px; }
+.mousa-form-highlight[data-mousa-pos="noun"] {
+  --ink: 75, 177, 251;
+}
+.mousa-form-highlight[data-mousa-pos="verb"] {
+  --ink: 252, 166, 65;
+}
+.mousa-form-highlight[data-mousa-pos="adj"] {
+  --ink: 63, 197, 140;
+}
+.mousa-form-highlight[data-mousa-pos="adv"] {
+  --ink: 200, 125, 245;
+}
+.mousa-form-highlight[data-mousa-pos="prep"] {
+  --ink: 240, 105, 151;
+}
+.mousa-form-highlight[data-mousa-pos="pron"] {
+  --ink: 56, 196, 198;
+}
+.mousa-form-highlight[data-mousa-pos="article"] {
+  --ink: 224, 202, 47;
+}
+.mousa-form-highlight[data-mousa-pos="conj"] {
+  --ink: 148, 194, 54;
+}
+.mousa-form-highlight[data-mousa-pos="particle"] {
+  --ink: 126, 133, 247;
+}
+.mousa-form-highlight[data-mousa-pos="number"] {
+  --ink: 193, 153, 85;
+}
+.mousa-form-highlight[data-mousa-pos="interj"] {
+  --ink: 246, 103, 87;
+}
+.mousa-form-highlight.mousa-new {
+  --paint: 0.3;
+}
+.mousa-form-highlight:is(:hover, .mousa-active, :focus-visible) {
+  --paint: 0.32;
+}
+.mousa-form-highlight.mousa-new:is(:hover, .mousa-active, :focus-visible) {
+  --paint: 0.52;
+}
+.mousa-form-highlight[role="link"] {
+  cursor: pointer;
+}
+/* 波浪线只代表已摘录的区间，可与上层或下层的词性荧光笔同时存在。 */
+.mousa-example {
+  text-decoration: underline wavy var(--text-accent) 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-skip-ink: none;
+}
+.mousa-hover-meta {
+  color: var(--text-muted);
+  font-size: 0.9em;
+  margin-bottom: 4px;
+}
 .mousa-hover-card {
   position: fixed;
   z-index: var(--layer-popover);
-  width: min(280px, calc(100vw - 24px));
-  padding: 10px 12px;
+  width: max-content;
+  max-width: min(330px, calc(100vw - 16px));
+  max-height: calc(100vh - 20px);
+  overflow: auto;
+  padding: 4px;
   border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
   background: var(--background-primary);
   color: var(--text-normal);
   box-shadow: 0 6px 24px #0003;
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+}
+.mousa-hover-card.has-entry {
+  min-width: min(230px, 90vw);
+  padding: 9px 12px;
+}
+.mousa-tools {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.mousa-hover-card.has-entry .mousa-tools {
+  margin: -4px -6px 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.mousa-tools button {
+  font-size: var(--font-ui-small);
+  padding: 4px 9px;
+  height: auto;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-normal);
   cursor: pointer;
 }
-.mousa-hover-form { font-weight: 700; margin-bottom: 4px; }
-.mousa-hover-gloss { margin-bottom: 4px; }
+.mousa-tools button:first-child {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+.mousa-tools button:hover,
+.mousa-tools button:focus-visible {
+  background: var(--background-modifier-hover);
+}
+.mousa-hover-form {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.mousa-hover-gloss {
+  margin-bottom: 4px;
+}
 
 /* 形态标签来自已填表格；长标签换行，不挤占释义。 */
 .mousa-hover-analysis {
@@ -63,4 +161,6 @@ span.mousa-form-highlight { cursor: pointer; }
 }
 
 /* 主题和旧版 label 的 display:block 会覆盖浏览器默认 hidden，必须限定在本插件内。 */
-.lexis-box [hidden] { display: none !important; }
+.lexis-box [hidden] {
+  display: none !important;
+}

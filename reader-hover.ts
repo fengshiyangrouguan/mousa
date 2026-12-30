@@ -18,7 +18,10 @@ export class ReaderHover {
   private target: HTMLElement | null = null;
   private surfaceTarget: HTMLElement | null = null;
 
-  constructor(private readonly host: HoverHost, private readonly clock: Clock = window) {}
+  constructor(
+    private readonly host: HoverHost,
+    private readonly clock: Clock = window,
+  ) {}
 
   // 指针停留达到延迟后才显示；快速扫过词形时不弹卡片。
   enter(target: HTMLElement, delay: number): void {
@@ -30,7 +33,10 @@ export class ReaderHover {
     this.target = target;
     const open = () => {
       this.showing = null;
-      if (this.target === target && target.isConnected) void this.host.showPopover(target);
+      if (this.target === target && target.isConnected)
+        void this.host
+          .showPopover(target)
+          .catch((error) => console.error("Moûsa：悬浮卡片读取失败", error));
     };
     if (delay) {
       const clock = overlayDocumentFor(target).defaultView || this.clock;
@@ -40,8 +46,13 @@ export class ReaderHover {
 
   // 鼠标离开目标后延迟关闭，给用户移动到卡片上的时间。
   leave(target: HTMLElement): void {
-    if (this.target === target) this.cancelOpen();
-    if (this.host._popover?.dataset.mousaKey === target.dataset.mousaKey) this.scheduleHide();
+    if (this.target === target) {
+      // 延迟结束后读词条也需要时间；离开期间作废未完成的读请求，防止旧卡片晚到。
+      this.cancelOpen();
+      if (!this.host._popover) this.host.removePopover();
+    }
+    if (this.host._popover?.dataset.mousaKey === target.dataset.mousaKey)
+      this.scheduleHide();
   }
 
   // 更新卡片表面目标，避免同一目标重复触发进入/离开处理。
@@ -63,11 +74,18 @@ export class ReaderHover {
   scheduleHide(): void {
     this.keepOpen();
     const clock = this.host._popover?.ownerDocument.defaultView || this.clock;
-    this.hiding = { clock, id: clock.setTimeout(() => {
-      this.hiding = null;
-      const popover = this.host._popover;
-      if (popover?.dataset.mousaResizing !== "1" && popover?.dataset.mousaEditing !== "1") this.host.removePopover();
-    }, 220) };
+    this.hiding = {
+      clock,
+      id: clock.setTimeout(() => {
+        this.hiding = null;
+        const popover = this.host._popover;
+        if (
+          popover?.dataset.mousaResizing !== "1" &&
+          popover?.dataset.mousaEditing !== "1"
+        )
+          this.host.removePopover();
+      }, 220),
+    };
   }
 
   cancelOpen(): void {
@@ -82,6 +100,3 @@ export class ReaderHover {
     this.surfaceTarget = null;
   }
 }
-
-
-

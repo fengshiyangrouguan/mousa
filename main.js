@@ -19,106 +19,14 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // main.ts
 var main_exports = {};
 __export(main_exports, {
-  default: () => Lexis
+  default: () => Mousa
 });
 module.exports = __toCommonJS(main_exports);
 
-// reader-frame-geometry.ts
-function overlayAnchorFor(element) {
-  let anchor = element;
-  while (anchor.ownerDocument.defaultView?.frameElement) {
-    anchor = anchor.ownerDocument.defaultView.frameElement;
-  }
-  return anchor;
-}
-function overlayDocumentFor(element) {
-  return overlayAnchorFor(element).ownerDocument;
-}
-function readerRectInDocument(rect, source, destination) {
-  let result = rect;
-  let current = source;
-  while (current !== destination) {
-    const frame = current.defaultView?.frameElement;
-    if (!frame) break;
-    const bounds = frame.getBoundingClientRect();
-    const scaleX = frame.offsetWidth ? bounds.width / frame.offsetWidth : 1;
-    const scaleY = frame.offsetHeight ? bounds.height / frame.offsetHeight : 1;
-    const left = bounds.left + (frame.clientLeft + result.left) * scaleX;
-    const top = bounds.top + (frame.clientTop + result.top) * scaleY;
-    const width = result.width * scaleX, height = result.height * scaleY;
-    result = { left, top, width, height, right: left + width, bottom: top + height };
-    current = frame.ownerDocument;
-  }
-  return result;
-}
-
-// reader-hover.ts
-var ReaderHover = class {
-  constructor(host, clock = window) {
-    this.host = host;
-    this.clock = clock;
-  }
-  host;
-  clock;
-  showing = null;
-  hiding = null;
-  target = null;
-  surfaceTarget = null;
-  // 指针停留达到延迟后才显示；快速扫过词形时不弹卡片。
-  enter(target2, delay) {
-    this.keepOpen();
-    if (this.target === target2) return;
-    if (this.host._popover) this.host.removePopover();
-    this.cancelOpen();
-    this.target = target2;
-    const open = () => {
-      this.showing = null;
-      if (this.target === target2 && target2.isConnected) void this.host.showPopover(target2);
-    };
-    if (delay) {
-      const clock = overlayDocumentFor(target2).defaultView || this.clock;
-      this.showing = { clock, id: clock.setTimeout(open, delay) };
-    } else open();
-  }
-  // 鼠标离开目标后延迟关闭，给用户移动到卡片上的时间。
-  leave(target2) {
-    if (this.target === target2) this.cancelOpen();
-    if (this.host._popover?.dataset.mousaKey === target2.dataset.mousaKey) this.scheduleHide();
-  }
-  // 更新卡片表面目标，避免同一目标重复触发进入/离开处理。
-  move(target2, insidePopover) {
-    if (target2 === this.surfaceTarget) return false;
-    if (this.surfaceTarget) {
-      this.cancelOpen();
-      if (!insidePopover) this.scheduleHide();
-    }
-    this.surfaceTarget = target2;
-    return true;
-  }
-  keepOpen() {
-    if (this.hiding) this.hiding.clock.clearTimeout(this.hiding.id);
-    this.hiding = null;
-  }
-  scheduleHide() {
-    this.keepOpen();
-    const clock = this.host._popover?.ownerDocument.defaultView || this.clock;
-    this.hiding = { clock, id: clock.setTimeout(() => {
-      this.hiding = null;
-      const popover = this.host._popover;
-      if (popover?.dataset.mousaResizing !== "1" && popover?.dataset.mousaEditing !== "1") this.host.removePopover();
-    }, 220) };
-  }
-  cancelOpen() {
-    if (this.showing) this.showing.clock.clearTimeout(this.showing.id);
-    this.showing = null;
-    this.target = null;
-  }
-  dispose() {
-    this.cancelOpen();
-    this.keepOpen();
-    this.surfaceTarget = null;
-  }
-};
+// editor-bridge.ts
+var import_view = require("@codemirror/view");
+var import_state = require("@codemirror/state");
+var import_obsidian = require("obsidian");
 
 // core.ts
 var norm = (s) => s.trim().normalize("NFC");
@@ -206,15 +114,18 @@ function parseEntry(name, raw, meta2) {
     add(meta2.lemma, "\u8BCD\u5934");
   return {
     name,
-    occurrences: [...raw.matchAll(/^<!-- mousa:word (.+) -->$/gm)].flatMap((m) => {
-      try {
-        const [id, ordinal, form, label] = JSON.parse(m[1]);
-        if (typeof id === "string" && Number.isInteger(ordinal) && typeof form === "string" && typeof label === "string")
-          return [{ id, ordinal, form, label }];
-      } catch {
+    occurrences: [...raw.matchAll(/^<!-- mousa:word (.+) -->$/gm)].flatMap(
+      (m) => {
+        try {
+          const [id, ordinal, form, label] = JSON.parse(m[1]);
+          if (typeof id === "string" && Number.isInteger(ordinal) && typeof form === "string" && typeof label === "string")
+            return [{ id, ordinal, form, label }];
+        } catch {
+        }
+        return [];
       }
-      return [];
-    }),
+    ),
+    firstUnit: String(meta2.\u9996\u89C1\u5355\u5143 || meta2.\u9996\u89C1\u4F8B\u53E5 || ""),
     pos: meta2.\u8BCD\u6027 || "",
     pending: !meta2.lemma || ["\u5F85\u8865 lemma", "\u5F85\u786E\u8BA4"].includes(meta2.\u72B6\u6001),
     forms
@@ -226,6 +137,11 @@ function loose(s) {
 var Index = class {
   constructor(entries) {
     this.entries = entries;
+    for (const entry of entries)
+      for (const id of new Set(entry.occurrences.map((o) => o.id))) {
+        if (!this.byBlock.has(id)) this.byBlock.set(id, []);
+        this.byBlock.get(id).push(entry);
+      }
     for (const e of entries)
       for (const [form, labels] of e.forms) {
         if (!this.exact.has(form)) this.exact.set(form, []);
@@ -235,6 +151,8 @@ var Index = class {
   }
   entries;
   exact = /* @__PURE__ */ new Map();
+  // 词次按块预索引，避免每次移动或滚动编辑器都为每个词遍历整本词典。
+  byBlock = /* @__PURE__ */ new Map();
   get(s) {
     return this.exact.get(norm(s)) || [];
   }
@@ -255,11 +173,16 @@ var Index = class {
   resolve(form, id = "", ordinal = 0) {
     const exact = this.get(form);
     if (id) {
-      const picks = this.entries.flatMap((entry) => entry.occurrences.filter((o) => o.id === id && o.ordinal === ordinal && norm(o.form) === norm(form)).map((o) => ({ entry, label: o.label })));
+      const picks = (this.byBlock.get(id) || []).flatMap(
+        (entry) => entry.occurrences.filter(
+          (o) => o.id === id && o.ordinal === ordinal && norm(o.form) === norm(form)
+        ).map((o) => ({ entry, label: o.label }))
+      );
       if (picks.length > 1) return;
       if (picks.length === 1) return picks[0];
     }
-    if (new Set(exact.map((h) => h.entry)).size === 1) return { entry: exact[0].entry, label: "" };
+    if (new Set(exact.map((h) => h.entry)).size === 1)
+      return { entry: exact[0].entry, label: "" };
   }
 };
 function sentences(raw) {
@@ -448,6 +371,410 @@ function summarize(name, raw, db) {
   return before + start + "\n\n" + body + "\n\n" + after;
 }
 
+// interaction.ts
+var colors = {
+  \u540D\u8BCD: "noun",
+  \u52A8\u8BCD: "verb",
+  \u5F62\u5BB9\u8BCD: "adj",
+  \u526F\u8BCD: "adv",
+  \u4ECB\u8BCD: "prep",
+  \u4EE3\u8BCD: "pron",
+  \u51A0\u8BCD: "article",
+  \u8FDE\u8BCD: "conj",
+  \u5C0F\u54C1\u8BCD: "particle",
+  \u6570\u8BCD: "number",
+  \u611F\u53F9\u8BCD: "interj"
+};
+function wordData(index, source, id, word) {
+  const hit = index.resolve(word.form, id, word.ordinal);
+  const entry = hit?.entry;
+  const file = entry ? `02 Lexicon/${entry.name}.md` : "";
+  const fresh = !!entry && !!source && target(entry.firstUnit) === key(source);
+  return {
+    class: `mousa-form-highlight${fresh ? " mousa-new" : ""}`,
+    "data-mousa-pos": colors[entry?.pos || ""] || "other",
+    "data-mousa-key": `${id}:${word.ordinal}:${word.form}`,
+    "data-mousa-file": file,
+    "data-mousa-form": word.form,
+    "data-mousa-analysis": hit?.label || "",
+    "data-mousa-from": String(word.start),
+    "data-mousa-to": String(word.end),
+    "data-mousa-id": id
+  };
+}
+function waves(db, source, row) {
+  const spans = (db.origins.get(key(source)) || []).map((x) => x.span).filter((s) => s.id === row.id && s.from < row.line.length && s.to > s.from).sort((a, b) => a.from - b.from);
+  const out = [];
+  for (const span of spans) {
+    const to = Math.min(row.line.length, span.to), prev = out.at(-1);
+    if (prev && span.from <= prev.to) prev.to = Math.max(prev.to, to);
+    else out.push({ from: Math.max(0, span.from), to });
+  }
+  return out;
+}
+function locate(raw, pick) {
+  const rows2 = sentences(raw);
+  const offset = (p) => {
+    const found = rows2.filter((r) => r.id === p.id);
+    if (found.length !== 1 || found[0].line !== p.line || p.at < 0 || p.at > p.line.length)
+      throw Error("\u539F\u53E5\u53D1\u751F\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+    return found[0].offset + p.at;
+  };
+  const a = offset(pick.first), z = offset(pick.last);
+  if (z <= a) throw Error("\u9009\u533A\u4F4D\u7F6E\u65E0\u6548\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+  return { a, z, rows: rows2, row: rows2.find((r) => r.id === pick.first.id) };
+}
+function selectedWord(pick) {
+  if (pick.first.id !== pick.last.id) return;
+  const matches = tokens(pick.first.line).filter(
+    (w) => w.start < pick.last.at && w.end > pick.first.at
+  );
+  return matches.length === 1 ? matches[0] : void 0;
+}
+function pickWord(source, row, el) {
+  const { line, id } = row;
+  return {
+    source,
+    first: { line, id, at: Number(el.dataset.mousaFrom) },
+    last: { line, id, at: Number(el.dataset.mousaTo) }
+  };
+}
+function selectionFromDOM(range, blocks) {
+  const endPoint = (node, n) => {
+    const el = (node.nodeType === 1 ? node : node.parentElement)?.closest("[data-mousa-block]");
+    const info = el && blocks.get(el);
+    if (!el || !info) return;
+    const before = el.ownerDocument.createRange();
+    before.selectNodeContents(el);
+    before.setEnd(node, n);
+    return {
+      root: el.closest(".markdown-preview-view") || el.getRootNode(),
+      source: info.source,
+      point: {
+        line: info.row.line,
+        id: info.row.id,
+        at: before.toString().length
+      }
+    };
+  };
+  const a = endPoint(range.startContainer, range.startOffset), z = endPoint(range.endContainer, range.endOffset);
+  if (!a || !z || a.source !== z.source || a.root !== z.root) return;
+  return { source: a.source, first: a.point, last: z.point };
+}
+function renderRow(el, row, source, db, bind) {
+  const doc = el.ownerDocument, frag = doc.createDocumentFragment(), ranges = waves(db, source, row);
+  const text = (parent, from, to) => {
+    let at2 = from;
+    for (const span of ranges) {
+      const left = Math.max(from, span.from), right = Math.min(to, span.to);
+      if (left >= right) continue;
+      if (left > at2)
+        parent.appendChild(doc.createTextNode(row.line.slice(at2, left)));
+      const wave = doc.createElement("span");
+      wave.className = "mousa-example";
+      wave.textContent = row.line.slice(left, right);
+      parent.appendChild(wave);
+      at2 = right;
+    }
+    if (at2 < to) parent.appendChild(doc.createTextNode(row.line.slice(at2, to)));
+  };
+  let at = 0;
+  for (const w of tokens(row.line)) {
+    text(frag, at, w.start);
+    const node = doc.createElement("span");
+    for (const [name, value] of Object.entries(
+      wordData(db.index, source, row.id, w)
+    ))
+      node.setAttribute(name, value);
+    text(node, w.start, w.end);
+    bind(node, pickWord(source, row, node));
+    frag.append(node);
+    at = w.end;
+  }
+  text(frag, at, row.line.length);
+  const originals = Array.from(el.childNodes);
+  el.dataset.mousaBlock = row.id;
+  el.replaceChildren(
+    frag,
+    ...originals.filter((n) => n.nodeType === 1 && !n.textContent)
+  );
+  return () => {
+    delete el.dataset.mousaBlock;
+    el.replaceChildren(...originals);
+  };
+}
+
+// editor-bridge.ts
+function readLine(doc, at) {
+  const line = doc.lineAt(at);
+  const row = sentences(line.text)[0];
+  if (!row || row.line.includes("[[")) return;
+  return { ...row, offset: line.from };
+}
+function editorBridge(host) {
+  const refresh = import_state.StateEffect.define();
+  const views = /* @__PURE__ */ new Set();
+  const infoFor = (view) => view.state.field(import_obsidian.editorInfoField, false);
+  function decorate(view) {
+    const source = infoFor(view)?.file?.path, db = host.db();
+    if (!source?.startsWith("01 Reading/") || !db) return import_view.Decoration.none;
+    const marks = [];
+    let last = -1;
+    for (const visible of view.visibleRanges) {
+      for (let p = visible.from; p <= visible.to; ) {
+        const line = view.state.doc.lineAt(p);
+        p = line.to + 1;
+        if (line.number <= last) continue;
+        last = line.number;
+        const row = readLine(view.state.doc, line.from);
+        if (!row) continue;
+        for (const word of tokens(row.line)) {
+          const { class: cls, ...attributes } = wordData(
+            db.index,
+            source,
+            row.id,
+            word
+          );
+          marks.push(
+            import_view.Decoration.mark({ class: cls, attributes }).range(
+              line.from + word.start,
+              line.from + word.end
+            )
+          );
+        }
+        for (const r of waves(db, source, row))
+          marks.push(
+            import_view.Decoration.mark({ class: "mousa-example" }).range(
+              line.from + r.from,
+              line.from + r.to
+            )
+          );
+      }
+    }
+    return import_view.Decoration.set(marks, true);
+  }
+  const hit = (event) => event.target?.closest(".mousa-form-highlight");
+  const extension = import_view.ViewPlugin.fromClass(
+    class {
+      constructor(view) {
+        this.view = view;
+        views.add(view);
+        this.decorations = decorate(view);
+      }
+      view;
+      decorations = import_view.Decoration.none;
+      timer;
+      dragging = false;
+      destroy() {
+        views.delete(this.view);
+        this.view.dom.ownerDocument.defaultView.clearTimeout(this.timer);
+      }
+      update(u) {
+        if (u.docChanged || u.viewportChanged || infoFor(u.view)?.file?.path !== u.startState.field(import_obsidian.editorInfoField, false)?.file?.path || u.transactions.some((t) => t.effects.some((e) => e.is(refresh))))
+          this.decorations = decorate(this.view);
+        if (u.docChanged || u.selectionSet) {
+          this.view.dom.ownerDocument.defaultView.clearTimeout(this.timer);
+          if (!this.dragging && !u.docChanged && !this.view.state.selection.main.empty)
+            this.schedule();
+          else if (this.view.hasFocus) host.close();
+        }
+      }
+      // 等编辑器提交选区后再读取，工具栏鼠标按下时不夺走编辑焦点。
+      schedule() {
+        const v = this.view;
+        v.dom.ownerDocument.defaultView.clearTimeout(this.timer);
+        this.timer = v.dom.ownerDocument.defaultView.setTimeout(() => {
+          const info = infoFor(v), source = info?.file?.path;
+          const { main, ranges } = v.state.selection;
+          if (!v.hasFocus || !info?.editor || !source?.startsWith("01 Reading/") || ranges.length !== 1 || main.empty)
+            return;
+          const a = readLine(v.state.doc, main.from), z = readLine(v.state.doc, main.to);
+          const rect = v.coordsAtPos(main.head);
+          if (!a || !z || !rect) return;
+          host.selection(
+            v.dom,
+            {
+              source,
+              first: {
+                ...a,
+                at: Math.min(a.line.length, main.from - a.offset)
+              },
+              last: { ...z, at: Math.min(z.line.length, main.to - z.offset) }
+            },
+            new v.dom.ownerDocument.defaultView.DOMRect(
+              rect.left,
+              rect.top,
+              rect.right - rect.left,
+              rect.bottom - rect.top
+            ),
+            info
+          );
+        }, 90);
+      }
+    },
+    {
+      decorations: (p) => p.decorations,
+      eventHandlers: {
+        mousedown() {
+          this.dragging = true;
+          host.close();
+        },
+        mouseup() {
+          this.dragging = false;
+          this.schedule();
+        },
+        mouseover(e, v) {
+          const el = hit(e), info = infoFor(v), source = info?.file?.path;
+          if (!el || !info?.editor || !source || e.buttons || !v.state.selection.main.empty)
+            return;
+          const row = readLine(v.state.doc, v.posAtDOM(el));
+          if (row && row.id === el.dataset.mousaId)
+            host.hover(el, pickWord(source, row, el), info);
+        },
+        mouseout(e) {
+          const el = hit(e);
+          if (el && !el.contains(e.relatedTarget))
+            host.leave(el);
+        },
+        click(e, v) {
+          const file = hit(e)?.dataset.mousaFile, source = infoFor(v)?.file?.path;
+          if (!file || !source || !(e.ctrlKey || e.metaKey) || !v.state.selection.main.empty)
+            return false;
+          e.preventDefault();
+          host.jump(file, source);
+          return true;
+        }
+      }
+    }
+  );
+  return {
+    extension,
+    refresh: () => {
+      for (const v of views) v.dispatch({ effects: refresh.of() });
+    }
+  };
+}
+
+// selection-position.ts
+function positionSelectionPill(anchor, pill, viewport, offset) {
+  const clamp = (value, extent, size) => Math.max(6, Math.min(value, extent - size - 6));
+  return {
+    left: clamp(anchor.left + offset.x, viewport.width, pill.width),
+    top: clamp(anchor.bottom + 6 + offset.y, viewport.height, pill.height)
+  };
+}
+function positionBrowserSelectionPill(rect, pill, viewport, offset) {
+  const left = rect.left + (rect.width - pill.width) / 2;
+  const bottom = offset.y === 0 && rect.bottom + 6 + pill.height > viewport.height - 6 ? rect.top - pill.height - 12 : rect.bottom;
+  return positionSelectionPill({ left, bottom }, pill, viewport, offset);
+}
+
+// reader-frame-geometry.ts
+function overlayAnchorFor(element) {
+  let anchor = element;
+  while (anchor.ownerDocument.defaultView?.frameElement) {
+    anchor = anchor.ownerDocument.defaultView.frameElement;
+  }
+  return anchor;
+}
+function overlayDocumentFor(element) {
+  return overlayAnchorFor(element).ownerDocument;
+}
+function readerRectInDocument(rect, source, destination) {
+  let result = rect;
+  let current = source;
+  while (current !== destination) {
+    const frame = current.defaultView?.frameElement;
+    if (!frame) break;
+    const bounds = frame.getBoundingClientRect();
+    const scaleX = frame.offsetWidth ? bounds.width / frame.offsetWidth : 1;
+    const scaleY = frame.offsetHeight ? bounds.height / frame.offsetHeight : 1;
+    const left = bounds.left + (frame.clientLeft + result.left) * scaleX;
+    const top = bounds.top + (frame.clientTop + result.top) * scaleY;
+    const width = result.width * scaleX, height = result.height * scaleY;
+    result = { left, top, width, height, right: left + width, bottom: top + height };
+    current = frame.ownerDocument;
+  }
+  return result;
+}
+
+// reader-hover.ts
+var ReaderHover = class {
+  constructor(host, clock = window) {
+    this.host = host;
+    this.clock = clock;
+  }
+  host;
+  clock;
+  showing = null;
+  hiding = null;
+  target = null;
+  surfaceTarget = null;
+  // 指针停留达到延迟后才显示；快速扫过词形时不弹卡片。
+  enter(target2, delay) {
+    this.keepOpen();
+    if (this.target === target2) return;
+    if (this.host._popover) this.host.removePopover();
+    this.cancelOpen();
+    this.target = target2;
+    const open = () => {
+      this.showing = null;
+      if (this.target === target2 && target2.isConnected)
+        void this.host.showPopover(target2).catch((error) => console.error("Mo\xFBsa\uFF1A\u60AC\u6D6E\u5361\u7247\u8BFB\u53D6\u5931\u8D25", error));
+    };
+    if (delay) {
+      const clock = overlayDocumentFor(target2).defaultView || this.clock;
+      this.showing = { clock, id: clock.setTimeout(open, delay) };
+    } else open();
+  }
+  // 鼠标离开目标后延迟关闭，给用户移动到卡片上的时间。
+  leave(target2) {
+    if (this.target === target2) {
+      this.cancelOpen();
+      if (!this.host._popover) this.host.removePopover();
+    }
+    if (this.host._popover?.dataset.mousaKey === target2.dataset.mousaKey)
+      this.scheduleHide();
+  }
+  // 更新卡片表面目标，避免同一目标重复触发进入/离开处理。
+  move(target2, insidePopover) {
+    if (target2 === this.surfaceTarget) return false;
+    if (this.surfaceTarget) {
+      this.cancelOpen();
+      if (!insidePopover) this.scheduleHide();
+    }
+    this.surfaceTarget = target2;
+    return true;
+  }
+  keepOpen() {
+    if (this.hiding) this.hiding.clock.clearTimeout(this.hiding.id);
+    this.hiding = null;
+  }
+  scheduleHide() {
+    this.keepOpen();
+    const clock = this.host._popover?.ownerDocument.defaultView || this.clock;
+    this.hiding = {
+      clock,
+      id: clock.setTimeout(() => {
+        this.hiding = null;
+        const popover = this.host._popover;
+        if (popover?.dataset.mousaResizing !== "1" && popover?.dataset.mousaEditing !== "1")
+          this.host.removePopover();
+      }, 220)
+    };
+  }
+  cancelOpen() {
+    if (this.showing) this.showing.clock.clearTimeout(this.showing.id);
+    this.showing = null;
+    this.target = null;
+  }
+  dispose() {
+    this.cancelOpen();
+    this.keepOpen();
+    this.surfaceTarget = null;
+  }
+};
+
 // paradigm.ts
 var stems = "03 Morphology/Stems/";
 var paradigms = "03 Morphology/Paradigms/Verbs/";
@@ -549,7 +876,7 @@ function render(raw, items) {
 }
 
 // main.ts
-var import_obsidian = require("obsidian");
+var import_obsidian2 = require("obsidian");
 var lex = "02 Lexicon/";
 var texts = "01 Reading/";
 var examples = "07 Corpus/Sentences/";
@@ -560,7 +887,7 @@ var day = () => {
   return new Date(t.valueOf() - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 };
 var uid = () => crypto.randomUUID().slice(0, 12);
-var meta = (raw) => (0, import_obsidian.parseYaml)(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
+var meta = (raw) => (0, import_obsidian2.parseYaml)(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
 var safe = (s) => {
   s = norm(s);
   if (!s || /[\\/:*?"<>|#^[\]\r\n]/.test(s) || s.endsWith("."))
@@ -575,7 +902,7 @@ function field(raw, key2, value) {
   const row = key2 + ": " + (value ? q(value) : ""), re = new RegExp("^" + key2 + ":.*$", "m");
   return (re.test(m[0]) ? m[0].replace(re, () => row) : m[0].replace(/\n---$/, "\n" + row + "\n---")) + raw.slice(m[0].length);
 }
-var Box = class extends import_obsidian.Modal {
+var Box = class extends import_obsidian2.Modal {
   busy = false;
   constructor(app, title) {
     super(app);
@@ -617,7 +944,7 @@ var Box = class extends import_obsidian.Modal {
   }
 };
 function problem(e) {
-  new import_obsidian.Notice("Lexis \xB7 " + (e instanceof Error ? e.message : String(e)), 8e3);
+  new import_obsidian2.Notice("Mo\xFBsa \xB7 " + (e instanceof Error ? e.message : String(e)), 8e3);
 }
 function remember(raw, id, n, form, label) {
   const prefix = "<!-- mousa:word " + JSON.stringify([id, n]).slice(0, -1) + ",";
@@ -655,7 +982,11 @@ function record(raw, form, slot) {
 }
 var pendingForm = "\u6536\u5F55\uFF0C\u4F46\u6682\u4E0D\u5206\u6790";
 function analyses(labels) {
-  return [...new Set(labels)].filter((label) => !["\u8BCD\u5934", "\u5DF2\u786E\u8BA4", "\u5DF2\u786E\u8BA4\u8BCD\u5F62\uFF08\u6682\u4E0D\u5206\u6790\uFF09", pendingForm].includes(label));
+  return [...new Set(labels)].filter(
+    (label) => !["\u8BCD\u5934", "\u5DF2\u786E\u8BA4", "\u5DF2\u786E\u8BA4\u8BCD\u5F62\uFF08\u6682\u4E0D\u5206\u6790\uFF09", pendingForm].includes(
+      label
+    )
+  );
 }
 function slots(raw) {
   const map = /* @__PURE__ */ new Map([[pendingForm, pendingForm]]);
@@ -682,57 +1013,228 @@ function append(raw, s) {
   const i = raw.indexOf("<!-- lex-index:start -->");
   return i < 0 ? raw.trimEnd() + "\n\n" + s + "\n" : raw.slice(0, i).trimEnd() + "\n\n" + s + "\n\n" + raw.slice(i);
 }
-var Lexis = class extends import_obsidian.Plugin {
+var Mousa = class extends import_obsidian2.Plugin {
   // 阅读模式中只添加临时 DOM 装饰，不写回课文 Markdown。
   _popover = null;
   hover;
   cardVersion = 0;
-  async showPopover(target2) {
+  // 两种视图只负责采集位置；以下操作不依赖活动标签页、全局光标或当前 DOM 选区。
+  blocks = /* @__PURE__ */ new WeakMap();
+  intents = /* @__PURE__ */ new WeakMap();
+  readingDB;
+  refreshEditor;
+  sections = /* @__PURE__ */ new Set();
+  dataVersion = 0;
+  cardAnchor;
+  closeTools = () => {
+    this.hover.dispose();
     this.removePopover();
-    const version = this.cardVersion;
-    const path = target2.dataset.mousaFile;
-    if (!path) return;
-    const file = this.v().getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian.TFile)) return;
-    const raw = await this.v().cachedRead(file);
-    if (!target2.isConnected || version !== this.cardVersion) return;
-    const data = meta(raw);
-    const hostDoc = overlayDocumentFor(target2);
-    const hostWin = hostDoc.defaultView || window;
+  };
+  async loadReading() {
+    const version = ++this.dataVersion;
+    const db = await this.relations();
+    if (this.readingStopped || version !== this.dataVersion) return;
+    this.closeTools();
+    this.readingDB = db;
+    for (const draw of this.sections) draw(db);
+    this.refreshEditor?.();
+  }
+  enterWord(node, pick, editor) {
+    if (node.ownerDocument.getSelection()?.isCollapsed === false) return;
+    this.intents.set(node, { pick, editor });
+    this.hover.enter(node, 360);
+  }
+  selectTools(node, pick, rect, editor) {
+    this.closeTools();
+    if (pick.first.id === pick.last.id && pick.last.at <= pick.first.at) return;
+    const word = selectedWord(pick);
+    if (!word && pick.first.id === pick.last.id && tokens(pick.first.line.slice(pick.first.at, pick.last.at)).length < 2)
+      return;
+    const hit = word && this.readingDB?.index.resolve(word.form, pick.first.id, word.ordinal);
+    const intent = { pick, editor };
+    void this.showPopover(node, intent, rect, word, hit).catch(problem);
+  }
+  async intentContext(intent) {
+    const { pick, editor } = intent, f = this.file(pick.source);
+    if (!f.path.startsWith(texts)) throw Error("\u8BF7\u5728\u8BFE\u6587\u4E2D\u9009\u62E9");
+    const ed = editor?.editor;
+    if (editor && (!ed || editor.file !== f)) throw Error("\u539F\u6587\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u9009");
+    const raw = ed ? ed.getValue() : await this.v().read(f);
+    const located = locate(raw, pick);
+    const check = async () => {
+      if (this.readingStopped || f.path !== pick.source || this.v().getAbstractFileByPath(f.path) !== f)
+        throw Error("\u539F\u6587\u5DF2\u5173\u95ED\u6216\u6539\u540D\uFF0C\u8BF7\u91CD\u9009");
+      if (ed && (editor?.file !== f || ed.getValue() !== raw))
+        throw Error("\u8BFE\u6587\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+      if (!ed) {
+        const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
+          (l) => l.view instanceof import_obsidian2.MarkdownView && l.view.file === f && l.view.getMode() === "source" && l.view.editor.getValue() !== raw
+        );
+        if (dirty || await this.v().read(f) !== raw)
+          throw Error("\u8BFE\u6587\u5DF2\u6539\u53D8\uFF0C\u8BF7\u4FDD\u5B58\u540E\u91CD\u65B0\u9009\u62E9");
+      }
+    };
+    await check();
+    const addEvent = async (event) => {
+      if (ed) return this.insertEvent(ed, event);
+      await this.v().process(f, (now) => {
+        if (now !== raw) throw Error("\u8BFE\u6587\u5DF2\u53D8\u5316\uFF0C\u672A\u8FFD\u52A0\u5B66\u4E60\u8BB0\u5F55");
+        const at = now.indexOf(start);
+        return at < 0 || now.includes(event) ? now : now.slice(0, at) + event + "\n" + now.slice(at);
+      });
+    };
+    return { ...located, raw, f, unit: `[[${f.basename}]]`, check, addEvent };
+  }
+  insertEvent(ed, event) {
+    const now = ed.getValue(), at = now.indexOf(start);
+    if (at >= 0 && !now.includes(event))
+      ed.replaceRange(event + "\n", ed.offsetToPos(at), ed.offsetToPos(at));
+  }
+  async runTool(intent, action) {
+    const context = await this.intentContext(intent);
+    if (action === "extract") return this.extractAt(context);
+    if (action === "related") return this.relatedAt(context);
+    return this.wordAt(context, action === "edit");
+  }
+  async showPopover(target2, selection, anchor, selected, hit) {
+    this.removePopover();
+    const version = this.cardVersion, intent = selection || this.intents.get(target2);
+    const sentence = !!selection && !selected;
+    const path = selection ? hit ? `${lex}${hit.entry.name}.md` : "" : target2.dataset.mousaFile;
+    const form = selected?.form || target2.dataset.mousaForm;
+    const file = path && this.v().getAbstractFileByPath(path);
+    if (!(file instanceof import_obsidian2.TFile) && !intent) return;
+    const hostDoc = overlayDocumentFor(target2), hostWin = hostDoc.defaultView || window;
     const card = hostDoc.createElement("div");
     card.className = "mousa-hover-card";
     card.dataset.mousaKey = target2.dataset.mousaKey || "";
-    const entry = { name: file.basename, raw, meta: data };
-    const lemma = data.lemma || file.basename, form = target2.dataset.mousaForm;
-    const zh = meaning(entry), en = meaning(entry, true);
-    const line = (text, cls) => {
-      const row = hostDoc.createElement("div");
-      row.className = cls;
-      row.textContent = text;
-      card.append(row);
+    const actions = hostDoc.createElement("div");
+    actions.className = "mousa-tools";
+    actions.setAttribute("role", "toolbar");
+    actions.setAttribute("aria-label", sentence ? "\u4F8B\u53E5\u64CD\u4F5C" : "\u8BCD\u6C47\u64CD\u4F5C");
+    const button = (label, fn) => {
+      const button2 = hostDoc.createElement("button");
+      button2.type = "button";
+      button2.textContent = label;
+      button2.addEventListener("mousedown", (ev) => ev.preventDefault());
+      button2.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.closeTools();
+        void fn().catch(problem);
+      });
+      actions.append(button2);
     };
-    line(form && form !== lemma ? `${form} \u2192 ${lemma}` : lemma, "mousa-hover-form");
-    const info = [data.\u8BCD\u6027, data.\u6027].filter(Boolean).join(" \xB7 ");
-    if (info) line(info, "mousa-hover-meta");
-    if (zh || !en) line(zh || "\uFF08\u5C1A\u672A\u586B\u5199\u91CA\u4E49\uFF09", "mousa-hover-gloss");
-    if (en) line(en, "mousa-hover-meta");
-    const labels = analyses(parseEntry(file.basename, raw, data)?.forms.get(norm(form || "")) || []);
-    const selected = target2.dataset.mousaAnalysis;
-    const shown = selected && labels.includes(selected) ? [selected] : labels;
-    if (shown.length) line((shown.length > 1 ? "\u5019\u9009\uFF1A" : "") + shown.join(" / "), "mousa-hover-analysis");
+    if (intent) {
+      if (sentence) {
+        button("\u6458\u5F55\u4F8B\u53E5", () => this.runTool(intent, "extract"));
+        button("\u67E5\u770B\u5173\u8054\u4F8B\u53E5", () => this.runTool(intent, "related"));
+      } else if (file instanceof import_obsidian2.TFile) {
+        button("\u6253\u5F00\u8BCD\u6761", () => this.openFile(file));
+        const labels = analyses(
+          (this.readingDB?.index.get(form || "") || []).filter((h) => h.entry.name === file.basename).map((h) => h.label)
+        );
+        button(
+          labels.length > 1 ? "\u8BCD\u5F62\u6D88\u6B67" : "\u8865\u5145\u5F62\u6001",
+          () => this.runTool(intent, "edit")
+        );
+      } else {
+        const ambiguous = (this.readingDB?.index.get(form || "") || []).length > 1;
+        button(
+          ambiguous ? "\u9009\u62E9\u8BCD\u6761" : "\u65B0\u5EFA\u6216\u5173\u8054\u8BCD\u6761",
+          () => this.runTool(intent, "word")
+        );
+      }
+      card.append(actions);
+    }
+    if (file instanceof import_obsidian2.TFile) {
+      const raw = await this.v().cachedRead(file), data = meta(raw);
+      const entry = { name: file.basename, raw, meta: data };
+      const lemma = data.lemma || file.basename;
+      const zh = meaning(entry), en = meaning(entry, true);
+      const line = (text, cls) => {
+        const el = hostDoc.createElement("div");
+        el.className = cls;
+        el.textContent = text;
+        card.append(el);
+      };
+      line(
+        form && form !== lemma ? `${form} \u2192 ${lemma}` : lemma,
+        "mousa-hover-form"
+      );
+      const info = [data.\u8BCD\u6027, data.\u6027].filter(Boolean).join(" \xB7 ");
+      if (info) line(info, "mousa-hover-meta");
+      if (zh || !en) line(zh || "\uFF08\u5C1A\u672A\u586B\u5199\u91CA\u4E49\uFF09", "mousa-hover-gloss");
+      if (en) line(en, "mousa-hover-meta");
+      const labels = analyses(
+        parseEntry(file.basename, raw, data)?.forms.get(norm(form || "")) || []
+      );
+      const chosen = selection ? hit?.label : target2.dataset.mousaAnalysis;
+      const shown = chosen && labels.includes(chosen) ? [chosen] : labels;
+      if (shown.length)
+        line(
+          (shown.length > 1 ? "\u5019\u9009\uFF1A" : "") + shown.join(" / "),
+          "mousa-hover-analysis"
+        );
+      card.classList.add("has-entry");
+      if (!intent) card.addEventListener("click", () => this.openFile(file));
+    }
+    if (!target2.isConnected || version !== this.cardVersion || this.readingStopped)
+      return;
+    this._popover = card;
+    if (!selection) {
+      this.cardAnchor = target2;
+      target2.classList.add("mousa-active");
+    }
     hostDoc.body.append(card);
     card.addEventListener("mouseenter", () => this.hover.keepOpen());
     card.addEventListener("mouseleave", () => this.hover.scheduleHide());
-    card.addEventListener("click", () => this.openFile(file));
-    this._popover = card;
-    const rect = readerRectInDocument(target2.getBoundingClientRect(), target2.ownerDocument, hostDoc);
-    card.style.left = `${Math.max(8, Math.min(rect.left, hostWin.innerWidth - card.offsetWidth - 8))}px`;
-    card.style.top = `${Math.max(8, rect.bottom + card.offsetHeight + 16 <= hostWin.innerHeight ? rect.bottom + 8 : rect.top - card.offsetHeight - 8)}px`;
+    const rect = readerRectInDocument(
+      anchor || target2.getBoundingClientRect(),
+      target2.ownerDocument,
+      hostDoc
+    );
+    const pos = positionBrowserSelectionPill(
+      rect,
+      card.getBoundingClientRect(),
+      { width: hostWin.innerWidth, height: hostWin.innerHeight },
+      { x: 0, y: 0 }
+    );
+    card.style.left = `${pos.left}px`;
+    card.style.top = `${pos.top}px`;
   }
   removePopover() {
     this.cardVersion++;
+    this.cardAnchor?.classList.remove("mousa-active");
+    this.cardAnchor = void 0;
     this._popover?.remove();
     this._popover = null;
+  }
+  bindWord(node, pick) {
+    node.addEventListener("mouseenter", (e) => {
+      if (!e.buttons) this.enterWord(node, pick);
+    });
+    node.addEventListener("mouseleave", () => this.hover.leave(node));
+    const file = node.dataset.mousaFile;
+    if (!file) return;
+    node.tabIndex = 0;
+    node.setAttribute("role", "link");
+    const open = (e) => {
+      if (node.ownerDocument.getSelection()?.isCollapsed === false) return;
+      e.preventDefault();
+      this.closeTools();
+      void this.app.workspace.openLinkText(
+        file,
+        pick.source,
+        e.ctrlKey || e.metaKey || e.type === "auxclick" ? "tab" : false
+      ).catch(problem);
+    };
+    node.addEventListener("click", open);
+    node.addEventListener("auxclick", (e) => {
+      if (e.button === 1) open(e);
+    });
+    node.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") open(e);
+    });
   }
   // 每个渲染片段独立回收；插件热关闭时也要归还 Obsidian 原来的链接节点。
   readingStopped = false;
@@ -752,7 +1254,8 @@ var Lexis = class extends import_obsidian.Plugin {
       node.addEventListener("mouseenter", () => this.hover.enter(node, 180));
       node.addEventListener("mouseleave", () => this.hover.leave(node));
       const open = (event) => {
-        if (event.type === "click" && el.ownerDocument.getSelection()?.isCollapsed === false) return;
+        if (event.type === "click" && el.ownerDocument.getSelection()?.isCollapsed === false)
+          return;
         event.preventDefault();
         this.hover.dispose();
         this.removePopover();
@@ -769,12 +1272,16 @@ var Lexis = class extends import_obsidian.Plugin {
       originals.set(node, original);
       return node;
     };
-    for (const link of el.querySelectorAll("a.internal-link[data-href]")) {
+    for (const link of el.querySelectorAll(
+      "a.internal-link[data-href]"
+    )) {
       const form = link.textContent?.trim() || "";
       const dest = link.dataset.href;
-      if (!simple.test(form) || dest.includes("#") || link.closest("pre,code,.metadata-container")) continue;
+      if (!simple.test(form) || dest.includes("#") || link.closest("pre,code,.metadata-container"))
+        continue;
       const file = this.app.metadataCache.getFirstLinkpathDest(dest, source);
-      if (file?.path.startsWith(lex)) link.replaceWith(mark(link, file.path, form));
+      if (file?.path.startsWith(lex))
+        link.replaceWith(mark(link, file.path, form));
     }
     const owner = el.ownerDocument;
     const walker = owner.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -782,7 +1289,10 @@ var Lexis = class extends import_obsidian.Plugin {
     while (walker.nextNode()) {
       const node = walker.currentNode;
       const parent = node.parentElement;
-      if (!parent || parent.closest("a, code, pre, textarea, script, style, .mousa-form-highlight, .mousa-hover-card")) continue;
+      if (!parent || parent.closest(
+        "a, code, pre, textarea, script, style, .mousa-form-highlight, .mousa-hover-card"
+      ))
+        continue;
       nodes.push(node);
     }
     let ordinal = 0;
@@ -799,7 +1309,9 @@ var Lexis = class extends import_obsidian.Plugin {
         fragment.append(owner.createTextNode(text.slice(at, word.start)));
         const hit = word.hit.entry;
         const original = owner.createTextNode(text.slice(word.start, word.end));
-        fragment.append(mark(original, `${lex}${hit.name}.md`, word.form, word.hit.label));
+        fragment.append(
+          mark(original, `${lex}${hit.name}.md`, word.form, word.hit.label)
+        );
         at = word.end;
       }
       fragment.append(owner.createTextNode(text.slice(at)));
@@ -814,8 +1326,8 @@ var Lexis = class extends import_obsidian.Plugin {
     return this.app.vault;
   }
   file(path) {
-    const f = this.v().getAbstractFileByPath((0, import_obsidian.normalizePath)(path));
-    if (!(f instanceof import_obsidian.TFile)) throw Error("\u672A\u627E\u5230 " + path);
+    const f = this.v().getAbstractFileByPath((0, import_obsidian2.normalizePath)(path));
+    if (!(f instanceof import_obsidian2.TFile)) throw Error("\u672A\u627E\u5230 " + path);
     return f;
   }
   files(prefix) {
@@ -856,7 +1368,7 @@ var Lexis = class extends import_obsidian.Plugin {
   // 派生视图可重建；写入前检查是否有未保存编辑，防止刷新时覆盖正在填写的变位表。
   async syncParadigms() {
     const table2 = this.v().getAbstractFileByPath(relations);
-    if (!(table2 instanceof import_obsidian.TFile)) return;
+    if (!(table2 instanceof import_obsidian2.TFile)) return;
     const notes = [];
     for (const [dir, kind] of [
       [lex, "verb"],
@@ -880,7 +1392,7 @@ var Lexis = class extends import_obsidian.Plugin {
       const updated = render(raw, views.get(node.name));
       if (updated === raw) continue;
       if (this.app.workspace.getLeavesOfType?.("markdown").some(
-        (l) => l.view instanceof import_obsidian.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
+        (l) => l.view instanceof import_obsidian2.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
       ))
         continue;
       await this.v().process(
@@ -946,7 +1458,7 @@ var Lexis = class extends import_obsidian.Plugin {
         const updated = summarize(f.basename, raw, db);
         if (updated === raw) continue;
         const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
-          (l) => l.view instanceof import_obsidian.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
+          (l) => l.view instanceof import_obsidian2.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
         );
         if (!dirty)
           await this.v().process(
@@ -963,12 +1475,14 @@ var Lexis = class extends import_obsidian.Plugin {
     }
   }
   async related(v) {
-    const { row, raw, f, a, z } = this.context(v);
+    return this.relatedAt(this.context(v));
+  }
+  async relatedAt({ row, raw, f, a, z }) {
     const ranges = a === z ? row ? [{ id: row.id, from: 0, to: Infinity }] : [] : excerpt(raw, a, z);
     if (!ranges.length) throw Error("\u8BF7\u5C06\u5149\u6807\u653E\u56DE\u539F\u53E5\u6216\u9009\u62E9\u6B63\u6587\u7247\u6BB5");
     const matches = (await this.relations()).find(f.basename, ranges);
     if (!matches.length) {
-      new import_obsidian.Notice("\u6CA1\u6709\u8986\u76D6\u6B64\u5904\u7684\u4F8B\u53E5");
+      new import_obsidian2.Notice("\u6CA1\u6709\u8986\u76D6\u6B64\u5904\u7684\u4F8B\u53E5");
       return;
     }
     if (matches.length === 1)
@@ -992,7 +1506,16 @@ var Lexis = class extends import_obsidian.Plugin {
       for (const restore of this.readingCleanups) restore();
       this.readingCleanups.clear();
     });
+    let repaint;
+    this.register(() => window.clearTimeout(repaint));
     const watch = (f, prev = "") => {
+      if ([lex, examples].some((d) => f.path.startsWith(d) || prev.startsWith(d))) {
+        window.clearTimeout(repaint);
+        repaint = window.setTimeout(
+          () => this.loadReading().catch(problem),
+          160
+        );
+      }
       if ([texts, lex, grammar, examples, stems, paradigms, relations].some(
         (d) => f.path.startsWith(d) || prev.startsWith(d)
       ))
@@ -1001,42 +1524,129 @@ var Lexis = class extends import_obsidian.Plugin {
     for (const event of ["modify", "delete", "create"])
       this.registerEvent(this.v().on(event, (file) => watch(file)));
     this.registerEvent(this.v().on("rename", watch));
-    this.registerMarkdownPostProcessor(async (el, context) => {
-      if (!context.sourcePath.startsWith(texts) && !context.sourcePath.startsWith(examples)) return;
-      const child = new import_obsidian.MarkdownRenderChild(el);
-      let disposed = false;
-      let restore;
-      child.onunload = () => {
-        disposed = true;
-        if (restore) {
-          restore();
-          this.readingCleanups.delete(restore);
-        }
-      };
-      context.addChild(child);
-      try {
-        const index = await this.index();
-        if (disposed || this.readingStopped) return;
-        const part = context.getSectionInfo(el);
-        const rows2 = part ? sentences(part.text.split("\n").slice(part.lineStart, part.lineEnd + 1).join("\n")) : [];
-        const block = rows2.length === 1 && el.textContent?.trim() === rows2[0].line.trim() ? rows2[0].id : "";
-        restore = this.decorateReading(el, index, context.sourcePath, block);
-        this.readingCleanups.add(restore);
-      } catch (error) {
-        problem(error);
+    const bridge = editorBridge({
+      db: () => this.readingDB,
+      hover: (el, pick, info) => this.enterWord(el, pick, info),
+      leave: (el) => this.hover.leave(el),
+      selection: (el, pick, rect, info) => this.selectTools(el, pick, rect, info),
+      close: this.closeTools,
+      jump: (file, source) => {
+        this.closeTools();
+        void this.app.workspace.openLinkText(file, source, "tab").catch(problem);
       }
     });
-    this.app.workspace.onLayoutReady(() => this.schedule());
+    this.refreshEditor = bridge.refresh;
+    this.registerEditorExtension(bridge.extension);
+    const listen = (doc) => {
+      this.registerDomEvent(doc, "keydown", (e) => {
+        if (e.key === "Escape") this.closeTools();
+      });
+      this.registerDomEvent(
+        doc,
+        "mousedown",
+        (e) => {
+          if (!this._popover?.contains(e.target))
+            this.closeTools();
+        },
+        true
+      );
+      this.registerDomEvent(
+        doc,
+        "scroll",
+        (e) => {
+          if (!this._popover?.contains(e.target))
+            this.closeTools();
+        },
+        true
+      );
+      this.registerDomEvent(doc, "mouseup", (e) => {
+        if (e.button !== 0 || this._popover?.contains(e.target))
+          return;
+        const selection = doc.getSelection();
+        if (!selection || selection.isCollapsed || selection.rangeCount !== 1)
+          return;
+        const range = selection.getRangeAt(0), pick = selectionFromDOM(range, this.blocks);
+        if (!pick) return;
+        const rects = Array.from(range.getClientRects()).filter(
+          (r) => r.width > 0
+        );
+        const rect = rects.at(-1) || range.getBoundingClientRect();
+        this.selectTools(doc.body, pick, rect);
+      });
+    };
+    listen(document);
+    this.registerEvent(
+      this.app.workspace.on("window-open", (_, win) => listen(win.document))
+    );
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", this.closeTools)
+    );
+    this.registerMarkdownPostProcessor((el, context) => {
+      const source = context.sourcePath;
+      if (!source.startsWith(texts) && !source.startsWith(examples)) return;
+      const child = new import_obsidian2.MarkdownRenderChild(el);
+      let restore;
+      const part = context.getSectionInfo(el);
+      const section = part?.text.split("\n").slice(part.lineStart, part.lineEnd + 1).join("\n") || "";
+      const rows2 = sentences(section);
+      if (!rows2.length && part && part.text.split("\n").length <= part.lineEnd - part.lineStart + 2)
+        rows2.push(...sentences(part.text));
+      const draw = (db) => {
+        restore?.();
+        restore = void 0;
+        if (source.startsWith(examples) || rows2.some((r) => r.line.includes("[["))) {
+          restore = this.decorateReading(el, db.index, source);
+          return;
+        }
+        const paragraphs = el.matches("p") ? [el] : Array.from(el.querySelectorAll("p"));
+        const undo = [];
+        for (const [i, p] of paragraphs.entries()) {
+          const row = rows2[i];
+          if (!row || p.textContent?.trimEnd() !== row.line || p.querySelector("a,code,pre,button,em,strong") || p.hasAttribute("data-mousa-block"))
+            continue;
+          this.blocks.set(p, { source, row });
+          const clean = renderRow(
+            p,
+            row,
+            source,
+            db,
+            (node, pick) => this.bindWord(node, pick)
+          );
+          undo.push(() => {
+            this.blocks.delete(p);
+            clean();
+          });
+        }
+        restore = () => undo.forEach((fn) => fn());
+      };
+      const cleanup = () => {
+        restore?.();
+        restore = void 0;
+        this.sections.delete(draw);
+        this.readingCleanups.delete(cleanup);
+      };
+      child.onunload = cleanup;
+      context.addChild(child);
+      this.sections.add(draw);
+      this.readingCleanups.add(cleanup);
+      if (this.readingDB) draw(this.readingDB);
+    });
+    this.app.workspace.onLayoutReady(() => {
+      if (!this.readingStopped) {
+        void this.loadReading().catch(problem);
+        this.schedule();
+      }
+    });
     this.addCommand({
       id: "refresh-lessons",
       name: "\u5237\u65B0\u9605\u8BFB\u7B14\u8BB0\u6C47\u603B",
-      callback: () => this.refresh().then(() => new import_obsidian.Notice("\u9605\u8BFB\u6C47\u603B\u5DF2\u68C0\u67E5")).catch(problem)
+      callback: () => this.refresh().then(() => new import_obsidian2.Notice("\u9605\u8BFB\u6C47\u603B\u5DF2\u68C0\u67E5")).catch(problem)
     });
     const action = (id, name, fn) => this.addCommand({
       id,
       name,
       editorCallback: (_, view) => {
-        if (view instanceof import_obsidian.MarkdownView) fn(view).catch(problem);
+        if (view instanceof import_obsidian2.MarkdownView) fn(view).catch(problem);
       }
     });
     this.addCommand({
@@ -1044,7 +1654,7 @@ var Lexis = class extends import_obsidian.Plugin {
       name: "\u5BFC\u5165\u8BFE\u6587\uFF08\u7C98\u8D34 / Markdown\uFF09",
       callback: () => this.importer()
     });
-    this.addRibbonIcon("book-open", "Lexis \xB7 \u5BFC\u5165\u8BFE\u6587", () => this.importer());
+    this.addRibbonIcon("book-open", "Mo\xFBsa \xB7 \u5BFC\u5165\u8BFE\u6587", () => this.importer());
     action("convert-reading", "\u539F\u5730\u8F6C\u6362\u4E3A\u9605\u8BFB\u7B14\u8BB0", (v) => this.convert(v));
     action("word", "\u9009\u8BCD\uFF1A\u6536\u5F55\u8BCD\u5F62\u6216\u6D88\u6B67", (v) => this.word(v));
     action("edit-form", "\u9009\u8BCD\uFF1A\u4FEE\u6B63\u5173\u8054\u6216\u8865\u5145\u5F62\u6001", (v) => this.word(v, true));
@@ -1057,50 +1667,6 @@ var Lexis = class extends import_obsidian.Plugin {
     action("lemma", "\u8865\u5168\u6216\u4FEE\u6B63 lemma", (v) => this.lemma(v));
     action("table", "\u8FFD\u52A0\u52A8\u8BCD\u53D8\u4F4D\u7A7A\u8868", (v) => this.table(v));
     action("evidence", "\u4E3A\u77E5\u8BC6\u70B9\u9009\u62E9\u4F8B\u53E5\uFF08\u53EF\u591A\u9009\uFF09", (v) => this.evidence(v));
-    this.registerEvent(
-      this.app.workspace.on("editor-menu", (menu, ed, v) => {
-        if (v instanceof import_obsidian.MarkdownView && (v.file?.path.startsWith(stems) || v.file?.path.startsWith(lex) && /^词性: ["']?动词/m.test(ed.getValue())))
-          menu.addItem(
-            (i) => i.setTitle("Lexis \xB7 \u9009\u62E9\u53D8\u4F4D\u8303\u5F0F").onClick(() => {
-              this.paradigm(v).catch(problem);
-            })
-          );
-        if (v instanceof import_obsidian.MarkdownView && v.file?.path.startsWith(lex)) {
-          menu.addItem(
-            (i) => i.setTitle("Lexis \xB7 \u9009\u62E9\u8BCD\u6761\u72B6\u6001").onClick(() => {
-              this.status(v).catch(problem);
-            })
-          );
-          menu.addItem(
-            (i) => i.setTitle("Lexis \xB7 \u8865\u5168\u6216\u4FEE\u6B63 lemma").onClick(() => {
-              this.lemma(v).catch(problem);
-            })
-          );
-          return;
-        }
-        if (!(v instanceof import_obsidian.MarkdownView) || !v.file?.path.startsWith(texts))
-          return;
-        if (!ed.getValue().includes(start)) {
-          menu.addItem(
-            (i) => i.setTitle("Lexis \xB7 \u539F\u5730\u8F6C\u6362\u4E3A\u9605\u8BFB\u7B14\u8BB0").onClick(() => {
-              this.convert(v).catch(problem);
-            })
-          );
-          return;
-        }
-        for (const [title, fn] of [
-          ["\u9009\u8BCD\u4E0E\u5173\u8054", this.word],
-          ["\u6458\u5F55\u9009\u533A\u6216\u6574\u53E5", this.extract],
-          ["\u67E5\u770B\u5173\u8054\u4F8B\u53E5", this.related],
-          ["\u8BFE\u6587\u56DE\u987E", this.review]
-        ])
-          menu.addItem(
-            (i) => i.setTitle("Lexis \xB7 " + title).onClick(() => {
-              fn.call(this, v).catch(problem);
-            })
-          );
-      })
-    );
   }
   // 直接转换当前编辑器，不创建第二份阅读文件。仅处理纯文本，复杂 Markdown 交由用户先划分正文。
   async convert(v) {
@@ -1158,7 +1724,7 @@ var Lexis = class extends import_obsidian.Plugin {
       check();
       ed.replaceRange(result, ed.offsetToPos(0), ed.offsetToPos(raw.length));
       await v.save();
-      new import_obsidian.Notice(`\u5DF2\u539F\u5730\u8F6C\u6362 ${lines.length} \u4E2A\u53E5\u5757`);
+      new import_obsidian2.Notice(`\u5DF2\u539F\u5730\u8F6C\u6362 ${lines.length} \u4E2A\u53E5\u5757`);
     });
     b.open();
   }
@@ -1206,7 +1772,7 @@ var Lexis = class extends import_obsidian.Plugin {
         summarize(t, page(u, body, day()), await this.relations())
       );
       await this.openFile(f);
-      new import_obsidian.Notice(
+      new import_obsidian2.Notice(
         `\u5DF2\u5BFC\u5165 ${lines.length} \u4E2A\u53E5\u5757\uFF0C${lines.flatMap(tokens).length} \u4E2A\u5E0C\u814A\u8BED\u8BCD\u6B21\u3002`
       );
     });
@@ -1235,16 +1801,22 @@ var Lexis = class extends import_obsidian.Plugin {
       a,
       z,
       check,
+      addEvent: (event) => this.insertEvent(ed, event),
       unit: `[[${f.basename}]]`
     };
   }
   async scan(v) {
     const { rows: rows2 } = this.context(v), idx = await this.index();
-    const count = rows2.reduce((n, r) => n + tokens(r.line).filter((w) => idx.resolve(w.form, r.id, w.ordinal)).length, 0);
-    new import_obsidian.Notice(`\u5339\u914D\u5230 ${count} \u4E2A\u8BCD\u6B21\uFF0C\u672A\u5199\u5165\u6B63\u6587\u3002`);
+    const count = rows2.reduce(
+      (n, r) => n + tokens(r.line).filter((w) => idx.resolve(w.form, r.id, w.ordinal)).length,
+      0
+    );
+    new import_obsidian2.Notice(`\u5339\u914D\u5230 ${count} \u4E2A\u8BCD\u6B21\uFF0C\u672A\u5199\u5165\u6B63\u6587\u3002`);
   }
   async word(v, edit = false) {
-    const { row, f, a, z, ed, check, unit } = this.context(v);
+    return this.wordAt(this.context(v), edit);
+  }
+  async wordAt({ row, f, a, z, check, unit, addEvent }, edit = false) {
     if (!row) throw Error("\u8BF7\u5728\u53E5\u5185\u9009\u8BCD");
     const words = tokens(row.line);
     const ws = words.filter(
@@ -1257,11 +1829,20 @@ var Lexis = class extends import_obsidian.Plugin {
     const exact = [...new Set(hits.map((h) => h.entry.name))];
     const known = analyses(hits.map((h) => h.label));
     if (!edit && exact.length === 1 && current === exact[0] && known.length === 1) {
-      new import_obsidian.Notice(`${w.form} \u2192 ${current} \xB7 ${known[0]}\u3002\u5982\u9700\u66F4\u6539\uFF0C\u8BF7\u4F7F\u7528\u300C\u9009\u8BCD\uFF1A\u4FEE\u6B63\u5173\u8054\u6216\u8865\u5145\u5F62\u6001\u300D\u3002`);
+      new import_obsidian2.Notice(
+        `${w.form} \u2192 ${current} \xB7 ${known[0]}\u3002\u5982\u9700\u66F4\u6539\uFF0C\u8BF7\u4F7F\u7528\u300C\u9009\u8BCD\uFF1A\u4FEE\u6B63\u5173\u8054\u6216\u8865\u5145\u5F62\u6001\u300D\u3002`
+      );
       return;
     }
     const b = new Box(this.app, `${w.form} \xB7 \u7B2C ${w.ordinal} \u8BCD`);
-    const existing = b.select("\u5173\u8054\u8BCD\u6761", ["\u65B0\u5EFA\u8BCD\u6761", .../* @__PURE__ */ new Set([...exact, ...candidates, ...this.files(lex).map((f2) => f2.basename)])]);
+    const existing = b.select("\u5173\u8054\u8BCD\u6761", [
+      "\u65B0\u5EFA\u8BCD\u6761",
+      .../* @__PURE__ */ new Set([
+        ...exact,
+        ...candidates,
+        ...this.files(lex).map((f2) => f2.basename)
+      ])
+    ]);
     if (current) existing.value = current;
     const lemma = b.input("\u8BCD\u5178\u5F62 lemma", w.form), status = b.select("\u8BCD\u5934\u72B6\u6001", [...states]), pos = b.select("\u8BCD\u6027", ["\u540D\u8BCD", "\u52A8\u8BCD", "\u5F62\u5BB9\u8BCD", "\u4ECB\u8BCD", "\u8BCD\u6761"]);
     const info = b.note("");
@@ -1292,15 +1873,21 @@ var Lexis = class extends import_obsidian.Plugin {
       slot.empty();
       if (mode === "choose") {
         analysis.createEl("option", { text: "\u6682\u4E0D\u786E\u5B9A", value: "" });
-        for (const label of labels) analysis.createEl("option", { text: label, value: label });
-        if (resolved?.entry.name === existing.value && labels.includes(resolved.label)) analysis.value = resolved.label;
+        for (const label of labels)
+          analysis.createEl("option", { text: label, value: label });
+        if (resolved?.entry.name === existing.value && labels.includes(resolved.label))
+          analysis.value = resolved.label;
         show(analysis, true);
       } else if (mode === "add" || mode === "new") {
         map = slots(original);
         if (labels.length) map.delete(pendingForm);
-        for (const key2 of map.keys()) slot.createEl("option", { text: key2, value: key2 });
+        for (const key2 of map.keys())
+          slot.createEl("option", { text: key2, value: key2 });
         if (labels.length) {
-          const keep = slot.createEl("option", { text: "\u4FDD\u7559\u5DF2\u6709\u5F62\u6001", value: "" });
+          const keep = slot.createEl("option", {
+            text: "\u4FDD\u7559\u5DF2\u6709\u5F62\u6001",
+            value: ""
+          });
           slot.prepend(keep);
           slot.value = "";
         }
@@ -1311,7 +1898,7 @@ var Lexis = class extends import_obsidian.Plugin {
     };
     existing.onchange = pos.onchange = () => change().catch(problem);
     const save = b.button("\u521B\u5EFA\u8BCD\u6761", async () => {
-      check();
+      await check();
       if (!ready) throw Error("\u6B63\u5728\u8BFB\u53D6\u6A21\u677F");
       const old = existing.selectedIndex > 0, l = norm(lemma.value), name = old ? existing.value : l || "\u5F85\u8865-" + norm(w.form) + "-" + uid().slice(0, 5);
       safe(name);
@@ -1348,21 +1935,20 @@ var Lexis = class extends import_obsidian.Plugin {
         data = field(data, "\u72B6\u6001", status.value);
         await this.v().create(lex + name + ".md", data);
       }
-      check();
+      await check();
       if (choice && changedForm) {
-        const now = ed.getValue();
         const event = "<!-- lexis:form " + JSON.stringify([row.id, w.ordinal, w.form, choice]) + " -->";
-        const at = now.indexOf(start);
-        if (at >= 0 && !now.includes(event))
-          ed.replaceRange(event + "\n", ed.offsetToPos(at), ed.offsetToPos(at));
+        await addEvent(event);
       }
-      new import_obsidian.Notice("\u5DF2\u5173\u8054 " + name);
+      new import_obsidian2.Notice("\u5DF2\u5173\u8054 " + name);
     });
     await change();
     b.open();
   }
   async extract(v) {
-    const { row, f, a, z, raw, unit, check } = this.context(v);
+    return this.extractAt(this.context(v));
+  }
+  async extractAt({ row, f, a, z, raw, unit, check }) {
     const parts = excerpt(
       raw,
       a === z && row ? row.offset : a,
@@ -1372,7 +1958,7 @@ var Lexis = class extends import_obsidian.Plugin {
     const b = new Box(this.app, "\u6458\u5F55\u4F8B\u53E5 \xB7 " + parts.length + " \u4E2A\u53E5\u5757"), name = b.input("\u4F8B\u53E5\u540D", f.basename + "-" + uid().slice(0, 6));
     b.note(parts.map((p) => p.text).join("\n"));
     b.button("\u4FDD\u5B58\u4F8B\u53E5", async () => {
-      check();
+      await check();
       const t = safe(name.value);
       let data = await this.template("\u4F8B\u53E5", t);
       data = field(data, "\u6765\u6E90\u5355\u5143", unit);
@@ -1384,7 +1970,7 @@ var Lexis = class extends import_obsidian.Plugin {
         "## \u539F\u6587\u4F4D\u7F6E\n\n" + origins + "\n\n## \u539F\u53E5\n\n" + parts.map((p) => p.text).join("\n\n")
       );
       await this.v().create(examples + t + ".md", data);
-      new import_obsidian.Notice("\u5DF2\u6458\u5F55 " + t + "\uFF0C\u53EF\u7EE7\u7EED\u9605\u8BFB\u3002");
+      new import_obsidian2.Notice("\u5DF2\u6458\u5F55 " + t + "\uFF0C\u53EF\u7EE7\u7EED\u9605\u8BFB\u3002");
     });
     b.open();
   }
@@ -1441,7 +2027,7 @@ var Lexis = class extends import_obsidian.Plugin {
           const src = await this.v().read(note);
           if (patch(src) !== src) await this.v().process(note, patch);
         }
-      new import_obsidian.Notice("\u5DF2\u66F4\u65B0\u8BCD\u5934\uFF0C\u539F\u6587\u663E\u793A\u5F62\u5F0F\u4FDD\u7559\u3002");
+      new import_obsidian2.Notice("\u5DF2\u66F4\u65B0\u8BCD\u5934\uFF0C\u539F\u6587\u663E\u793A\u5F62\u5F0F\u4FDD\u7559\u3002");
     });
     b.open();
   }
@@ -1494,7 +2080,15 @@ var Lexis = class extends import_obsidian.Plugin {
   }
   async review(v) {
     const { rows: rows2, f, ed, check } = this.context(v), idx = await this.index(), b = new Box(this.app, "\u56DE\u987E \xB7 " + f.basename);
-    const all = rows2.flatMap((r) => tokens(r.line).map((w) => ({ w: { ...w, target: w.target || idx.resolve(w.form, r.id, w.ordinal)?.entry.name || "" }, r }))), unknown = all.filter((x) => !x.w.target);
+    const all = rows2.flatMap(
+      (r) => tokens(r.line).map((w) => ({
+        w: {
+          ...w,
+          target: w.target || idx.resolve(w.form, r.id, w.ordinal)?.entry.name || ""
+        },
+        r
+      }))
+    ), unknown = all.filter((x) => !x.w.target);
     b.note(
       `${rows2.length} \u4E2A\u53E5\u5757 \xB7 ${all.length} \u8BCD\u6B21 \xB7 ${unknown.length} \u672A\u8FDE\u63A5\uFF08\u542B\u9700\u6D88\u6B67\uFF09`
     );
