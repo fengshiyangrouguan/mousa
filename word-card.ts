@@ -243,11 +243,6 @@ export function cardFields(root: HTMLElement, form: string) {
     gender.parentElement!.hidden = !nominal;
     decl.parentElement!.hidden = !nominal;
     fill(gender, ["", "阳性", "中性", "阴性", "通性"], String(meta.性 || ""));
-    // 名词的通性即阴阳皆可。只修改下拉框文案，旧词条、汇总及查询仍共用「通性」这一值。
-    if (kind === "名词") {
-      const common = gender.querySelector('option[value="通性"]');
-      if (common) common.textContent = "通性（阴阳皆可）";
-    }
     fill(
       decl,
       ["", "第一变格法", "第二变格法", "第三变格法", "不变格"],
