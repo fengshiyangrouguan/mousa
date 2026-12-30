@@ -1,3 +1,4 @@
+import { parseOrigin } from "./origins";
 import { records } from "./word-records";
 import { formKey } from "./morphology/normalization";
 import { compile, type Variant } from "./morphology/pattern-compiler";
@@ -81,6 +82,7 @@ export type Entry = {
     sense?: string;
   }[];
   firstUnit: string;
+  senseUnits: Map<string, string>;
   pos: string;
   pending: boolean;
   forms: Map<string, Map<string, Variant[]>>;
@@ -143,8 +145,16 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
   // 只认词头和手动填写的形态；原文显示形式不会自动进入已学词形库。
   if (typeof meta.lemma === "string" && !forms.has(formKey(meta.lemma)))
     add(meta.lemma, "词头");
+  // 义项首见记录只读入词条索引；不把普通的词次绑定当作新增义项。
+  const senseUnits = new Map<string, string>();
+  for (const m of raw.matchAll(/^<!-- mousa:first (.+) -->$/gm)) {
+    const origin = parseOrigin(m[1]);
+    if (origin?.[0] === "sense" && !senseUnits.has(origin[1]))
+      senseUnits.set(origin[1], origin[2]);
+  }
   return {
     name,
+    senseUnits,
     occurrences: records(raw, "mousa:word"),
     firstUnit: String(meta.首见单元 || meta.首见例句 || ""),
     pos: meta.词性 || "",

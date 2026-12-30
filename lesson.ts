@@ -2,7 +2,16 @@ import catalog from "./markers.json";
 import { senses } from "./word-card";
 import { records, sameOccurrence } from "./word-records";
 import { collectOnly } from "./form-table";
-import { formKey, Index, parseEntry, strip, sentences, tokens } from "./core";
+import {
+  type Entry,
+  type Word,
+  formKey,
+  Index,
+  parseEntry,
+  strip,
+  sentences,
+  tokens,
+} from "./core";
 // 统一的来源索引：由例句保存的「文件 + 块 ID + 字符区间」推导反向边，不在课文里插入第二份来源数据。
 export type Doc = { name: string; raw: string; meta: any };
 export type Span = { id: string; from: number; to: number };
@@ -20,6 +29,30 @@ export function target(s: any) {
 // 既让全课重复词次共享荧光，也避免同形异义词或同词条的其他格位被误标。
 export const lessonFormKey = (name: string, form: string) =>
   JSON.stringify([key(name), formKey(form)]);
+// 扫描时的 01 是虚拟默认值。明确义项链接和手动选择优先，不靠修改笔记来初始化。
+export function occurrenceSense(entry: Entry, id: string, word: Word) {
+  return (
+    word.target.match(/#\^sense-(\d+)$/)?.[1] ||
+    entry.occurrences?.find(sameOccurrence(id, word))?.sense ||
+    "01"
+  );
+}
+// 正文和汇总唯一的生词判定。旧词只点亮新学到的写法或义项，不波及其他已学用法。
+export function isLessonWord(
+  entry: Entry,
+  source: string,
+  sense: string,
+  form: string,
+  learned?: ReadonlySet<string>,
+) {
+  const unit = key(source);
+  return (
+    !!unit &&
+    (target(entry.firstUnit) === unit ||
+      target(entry.senseUnits?.get(sense)) === unit ||
+      !!learned?.has(lessonFormKey(entry.name, form)))
+  );
+}
 function* formEvents(
   raw: string,
   index: Index,
@@ -90,7 +123,7 @@ export function heading(id: string) {
     : id;
 }
 export function page(unit: string, body: string, date: string) {
-  return `---\n单元: ${JSON.stringify(unit)}\n学习日期: ${date}\n---\n\n# ${heading(unit)}\n\n## 一、课文\n\n${body}\n\n${start}\n${end}\n\n## 六、个人笔记与疑问\n\n`;
+  return `---\n单元: ${JSON.stringify(unit)}\n学习日期: ${date}\n---\n\n# ${heading(unit)}\n\n## 一、课文\n\n${body}\n\n${start}\n${end}\n\n## 五、个人笔记与疑问\n\n`;
 }
 function cell(s: string) {
   return (
@@ -104,7 +137,9 @@ function table(head: string[], rows: string[][]) {
   return [
     "| " + head.join(" | ") + " |",
     "|" + head.map(() => "---").join("|") + "|",
-    ...rows.map((r) => "| " + r.map(cell).join(" | ") + " |"),
+    ...rows.map(
+      (r) => "| " + r.map((v) => (v === "" ? "" : cell(v))).join(" | ") + " |",
+    ),
   ].join("\n");
 }
 // 卡片与单元汇总共用同一套释义解析。横向空白不能跨行，否则空义项会吞掉下一行英文。
@@ -130,102 +165,137 @@ export function meaning(doc: Doc, english = false) {
 function links(raw: string) {
   return [...raw.matchAll(/\[\[([^\]#|\n]+)/g)].map((m) => key(m[1]));
 }
+// 汇总只按课文中实际出现的词形分行。不从变格表扩展未出现的形式，也不把词典形伪造为例句。
+function vocabulary(
+  name: string,
+  raw: string,
+  db: Relations,
+  rows: ReturnType<typeof sentences>,
+) {
+  const entries = new Map(db.index.entries.map((e) => [key(e.name), e]));
+  const docs = new Map(db.lex.map((d) => [key(d.name), d]));
+  const events = new Map<string, Map<string, string>>();
+  for (const { group, label, id } of formEvents(raw, db.index, rows)) {
+    if (!events.has(group)) events.set(group, new Map());
+    const labels = events.get(group)!;
+    if (!labels.has(label)) labels.set(label, id);
+  }
+  const learned = new Set(events.keys());
+  type Line = {
+    form: string;
+    senses: Set<string>;
+    analyses: Set<string>;
+    origins: Set<string>;
+  };
+  const words = new Map<string, Map<string, Line>>();
+  for (const { id, line } of rows)
+    for (const w of tokens(line)) {
+      const entry = w.target
+        ? entries.get(target(w.target))
+        : db.index.resolveWord(w, id)?.entry;
+      if (!entry) continue;
+      const sense = occurrenceSense(entry, id, w);
+      if (!isLessonWord(entry, name, sense, w.form, learned)) continue;
+      const k = key(entry.name),
+        group = lessonFormKey(k, w.form);
+      if (!words.has(k)) words.set(k, new Map());
+      const forms = words.get(k)!;
+      if (!forms.has(group)) {
+        const labels = new Map(events.get(group));
+        if (labels.size > 1) labels.delete(collectOnly);
+        forms.set(group, {
+          form: w.form,
+          senses: new Set(),
+          analyses: new Set(labels.keys()),
+          origins: new Set(labels.values()),
+        });
+      }
+      const row = forms.get(group)!;
+      row.senses.add(sense);
+      if (!row.origins.size) row.origins.add(id);
+      if (!events.has(group)) {
+        const label = db.index.resolveWord(w, id);
+        if (
+          label?.entry === entry &&
+          label.label &&
+          label.label !== collectOnly
+        )
+          row.analyses.add(label.label);
+      }
+    }
+  // Map 保留首次出现顺序。续行留空重复的词条和名词属性，释义按本行实际使用的义项组合。
+  const groups = new Map<string, string[][]>();
+  for (const [k, forms] of words) {
+    const doc = docs.get(k)!;
+    const pos = String(doc.meta.词性 || "未分类").trim();
+    if (!groups.has(pos)) groups.set(pos, []);
+    const list = senses(doc.raw);
+    let first = true;
+    for (const row of forms.values()) {
+      const gloss = [...row.senses]
+        .map((id) => {
+          const s = list.find((x) => x.id === id);
+          return (
+            s?.zh ||
+            s?.en ||
+            (!list.length && id === "01"
+              ? meaning(doc) || meaning(doc, true)
+              : "")
+          );
+        })
+        .filter(Boolean);
+      const line = [
+        first ? `[[${doc.name}]]` : "",
+        row.form,
+        [...new Set(gloss)].join("；") || "—",
+        [...row.analyses].join("；") || "—",
+        [...row.origins].map((id) => `[[#^${id}|原句]]`).join("、"),
+      ];
+      if (pos === "名词")
+        line.push(
+          first ? String(doc.meta.性 || "—") : "",
+          first ? String(doc.meta.变格法 || "—") : "",
+        );
+      groups.get(pos)!.push(line);
+      first = false;
+    }
+  }
+  const headers = ["词条", "词形", "释义", "分析", "出处"];
+  return (
+    [...new Set([...Object.keys(catalog), ...groups.keys()])]
+      .filter((p) => groups.has(p))
+      .map(
+        (p) =>
+          `### ${p}\n\n` +
+          table(
+            p === "名词" ? [...headers, "性", "变格法"] : headers,
+            groups.get(p)!,
+          ),
+      )
+      .join("\n\n") || "暂无记录。"
+  );
+}
 // 新增形态的来源取自手动填格位的事件，不把导入时已经认识的词形记成新学。
 export function summarize(name: string, raw: string, db: Relations) {
   if (
     raw.split(start).length !== 2 ||
     raw.split(end).length !== 2 ||
     raw.indexOf(end) < raw.indexOf(start) ||
-    !raw.slice(raw.indexOf(end)).includes("## 六、个人笔记与疑问")
+    !/^## [五六]、个人笔记与疑问[ \t]*$/m.test(raw.slice(raw.indexOf(end)))
   )
     return raw;
   const before = raw.slice(0, raw.indexOf(start)),
-    after = raw.slice(raw.indexOf(end));
+    after = raw
+      .slice(raw.indexOf(end))
+      .replace(
+        /^(<!-- \/lexis:lesson -->\s*)## 六、个人笔记与疑问/m,
+        "$1## 五、个人笔记与疑问",
+      );
   const rows = sentences(before);
-  // 只从当前单元的实际词次取义项。词条的首见和其他单元的用法都不是本句的证据。
-  const bound = new Map<string, Set<string>>();
-  const lexicon = new Map(db.lex.map((x) => [x.name, x]));
-  const entries = new Map(db.index.entries.map((e) => [e.name, e]));
-  const order = new Map<string, number>(),
-    first = new Map<string, string>();
-  for (const r of rows)
-    for (const w of tokens(r.line)) {
-      const k = target(w.target) || db.index.resolveWord(w, r.id)?.entry.name;
-      if (k) {
-        const sense =
-          w.target.match(/#\^sense-(\d+)$/)?.[1] ||
-          entries.get(k)?.occurrences.find(sameOccurrence(r.id, w))?.sense;
-        if (sense) {
-          if (!bound.has(k)) bound.set(k, new Set());
-          bound.get(k)!.add(sense);
-        }
-      }
-      if (k && !order.has(k)) {
-        order.set(k, order.size);
-        first.set(k, w.form);
-      }
-    }
   const src = (x: Doc) =>
     target(x.meta.首见单元) === key(name) ||
     target(x.meta.首见例句) === key(name);
-  const words = db.lex
-    .filter(src)
-    .sort(
-      (a, b) =>
-        (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity),
-    )
-    .map((x) => {
-      const list = senses(x.raw);
-      const gloss = [...(bound.get(x.name) || [])]
-        .map((id) => list.find((s) => s.id === id))
-        .map((s) => s?.zh || s?.en)
-        .filter(Boolean)
-        .join("；");
-      return [`[[${x.name}]]`, first.get(x.name) || "", gloss];
-    });
-  // 两个汇总区共享词性顺序及名词附加列；空分类不输出标题。
-  function grouped(headers: string[], data: string[][]) {
-    const sets = new Map<string, string[][]>();
-    for (const row of data) {
-      const meta = lexicon.get(target(row[0]))?.meta || {};
-      const pos = String(meta.词性 || "未分类").trim();
-      if (!sets.has(pos)) sets.set(pos, []);
-      sets
-        .get(pos)!
-        .push(
-          pos === "名词"
-            ? [...row, String(meta.性 || ""), String(meta.变格法 || "")]
-            : row,
-        );
-    }
-    const order = Object.keys(catalog);
-    return (
-      [...new Set([...order, ...sets.keys()])]
-        .filter((p) => sets.has(p))
-        .map(
-          (p) =>
-            `### ${p}\n\n` +
-            table(
-              p === "名词" ? [...headers, "性", "变格法"] : headers,
-              sets.get(p)!,
-            ),
-        )
-        .join("\n\n") || "暂无记录。"
-    );
-  }
-  // 只在当前课文的派生视图合并。先按词条和规范化词形分组，再按分析去重，
-  // 因而前后顺序不影响具体分析的优先级，也不会把同形异义词或不同格位合并。
-  const groups = new Map<string, Map<string, string[]>>();
-  for (const { group, k, w, label, id } of formEvents(raw, db.index, rows)) {
-    if (!groups.has(group)) groups.set(group, new Map());
-    const entries = groups.get(group)!;
-    if (!entries.has(label))
-      entries.set(label, [`[[${k}]]`, w.form, label, `[[#^${id}|原句]]`]);
-  }
-  const forms = [...groups.values()].flatMap((entries) => {
-    if (entries.size > 1) entries.delete(collectOnly);
-    return [...entries.values()];
-  });
+  const words = vocabulary(name, raw, db, rows);
   const examples = db.find(name);
   const exampleNames = new Set(examples.map((e) => key(e.name))),
     byExample = new Set(examples.flatMap((e) => links(e.raw)));
@@ -250,12 +320,10 @@ export function summarize(name: string, raw: string, db: Relations) {
   });
   const body = [
     "## 二、本课生词",
-    grouped(["词条", "首见词形", "释义"], words),
-    "## 三、本课新增词形",
-    grouped(["词条", "词形", "分析", "出处"], forms),
-    "## 四、本课语法",
+    words,
+    "## 三、本课语法",
     grammar.join("\n") || "暂无关联语法。",
-    "## 五、重点例句",
+    "## 四、重点例句",
     selections.join("\n") || "尚未摘录。",
   ].join("\n\n");
   return before + start + "\n\n" + body + "\n\n" + after;

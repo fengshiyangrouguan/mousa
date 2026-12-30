@@ -220,7 +220,7 @@ export function cardFields(root: HTMLElement, form: string) {
     ];
     zh.parentElement!.hidden = en.parentElement!.hidden = !prior;
     tip.textContent = !prior
-      ? "不指定义项时，悬浮卡片展示全部释义。"
+      ? "取消手动指定后，按默认义项 01 显示。"
       : item
         ? "修改译文将更新整个词条；此处选择只影响这一次出现。"
         : "填写后自动绑定当前词次，并保存新义项的首见原句。";
@@ -254,12 +254,13 @@ export function cardFields(root: HTMLElement, form: string) {
       const o = sense.createEl("option", { text });
       o.value = value;
     };
-    option("不指定", "");
+    option("恢复默认（01）", "");
     for (const s of list)
       if (s.zh || s.en) option(`${s.id} · ${s.zh || s.en}`, s.id);
     option("＋ 新增义项", "new");
     locked = !!explicit;
-    const initial = explicit || bound;
+    const initial =
+      explicit || bound || (list.some((s) => s.id === "01") ? "01" : "");
     if (initial && ![...sense.options].some((o) => o.value === initial))
       option(initial + " · 未填写", initial);
     sense.value = initial || (list.some((s) => s.zh || s.en) ? "" : "new");

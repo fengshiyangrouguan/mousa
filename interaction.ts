@@ -1,6 +1,12 @@
 import catalog from "./markers.json";
 import { Index, sentences, tokens } from "./core";
-import { key, target, Relations, lessonFormKey } from "./lesson";
+import {
+  key,
+  target,
+  Relations,
+  occurrenceSense,
+  isLessonWord,
+} from "./lesson";
 
 // 阅读模式来自 DOM Range，编辑模式来自 CodeMirror。两者在此处以后只传句块和 UTF-16 范围。
 // 不保存屏幕坐标或全篇词序；同一句前面插入段落不影响定位。文本变化后停止写入。
@@ -19,12 +25,8 @@ export const colors: Record<string, string> = Object.fromEntries(
 export function highlightData(
   entry: Index["entries"][number] | undefined,
   source: string,
-  learnedHere = false,
+  fresh = !!entry && target(entry.firstUnit) === key(source),
 ) {
-  const fresh =
-    !!entry &&
-    !!source &&
-    (target(entry.firstUnit) === key(source) || learnedHere);
   return {
     class: `mousa-form-highlight${fresh ? " mousa-new" : ""}`,
     "data-mousa-pos": entry
@@ -52,7 +54,14 @@ export function wordData(
     ...highlightData(
       entry,
       source,
-      entry && learned?.has(lessonFormKey(entry.name, word.form)),
+      entry &&
+        isLessonWord(
+          entry,
+          source,
+          occurrenceSense(entry, id, word),
+          word.form,
+          learned,
+        ),
     ),
     "data-mousa-key": `${id}:${word.ordinal}:${word.form}`,
     "data-mousa-file": file,

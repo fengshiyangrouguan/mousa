@@ -605,9 +605,19 @@ export default class Mousa extends Plugin {
               sameOccurrence(intent.pick.first.id, activeWord),
             )?.sense
           : "");
-      const selectedSense = bound && senses(raw).find((s) => s.id === bound);
-      const zh = selectedSense ? selectedSense.zh : meaning(entry),
-        en = selectedSense ? selectedSense.en : meaning(entry, true);
+      // 自动扫描只应用默认义项，不批量写入人工绑定；历史未编号词条仍可显示原有释义。
+      const list = senses(raw);
+      const selectedSense = list.find((s) => s.id === (bound || "01"));
+      const zh = selectedSense
+          ? selectedSense.zh
+          : list.length
+            ? ""
+            : meaning(entry),
+        en = selectedSense
+          ? selectedSense.en
+          : list.length
+            ? ""
+            : meaning(entry, true);
       const line = (text: string, cls: string) => {
         const el = hostDoc.createElement("div");
         el.className = cls;

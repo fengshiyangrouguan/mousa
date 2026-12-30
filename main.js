@@ -50,7 +50,7 @@ function mountCoverage(plugin, prefix) {
         button2.setAttribute("aria-pressed", String(enabled));
         button2.setAttribute(
           "aria-label",
-          enabled ? "\u5DF2\u9AD8\u4EAE\u6240\u6709\u5173\u8054\u8BCD\u6C47 \xB7 \u70B9\u51FB\u6062\u590D\u672C\u8BFE\u751F\u8BCD\u548C\u65B0\u589E\u8BCD\u5F62" : "\u9AD8\u4EAE\u6240\u6709\u5DF2\u5173\u8054\u8BCD\u6C47"
+          enabled ? "\u5DF2\u9AD8\u4EAE\u6240\u6709\u5173\u8054\u8BCD\u6C47 \xB7 \u70B9\u51FB\u6062\u590D\u4EC5\u672C\u8BFE\u751F\u8BCD" : "\u9AD8\u4EAE\u6240\u6709\u5DF2\u5173\u8054\u8BCD\u6C47"
         );
       };
       if (buttons.has(view)) continue;
@@ -394,7 +394,7 @@ function cardFields(root, form) {
       item?.en || ""
     ];
     zh.parentElement.hidden = en.parentElement.hidden = !prior;
-    tip.textContent = !prior ? "\u4E0D\u6307\u5B9A\u4E49\u9879\u65F6\uFF0C\u60AC\u6D6E\u5361\u7247\u5C55\u793A\u5168\u90E8\u91CA\u4E49\u3002" : item ? "\u4FEE\u6539\u8BD1\u6587\u5C06\u66F4\u65B0\u6574\u4E2A\u8BCD\u6761\uFF1B\u6B64\u5904\u9009\u62E9\u53EA\u5F71\u54CD\u8FD9\u4E00\u6B21\u51FA\u73B0\u3002" : "\u586B\u5199\u540E\u81EA\u52A8\u7ED1\u5B9A\u5F53\u524D\u8BCD\u6B21\uFF0C\u5E76\u4FDD\u5B58\u65B0\u4E49\u9879\u7684\u9996\u89C1\u539F\u53E5\u3002";
+    tip.textContent = !prior ? "\u53D6\u6D88\u624B\u52A8\u6307\u5B9A\u540E\uFF0C\u6309\u9ED8\u8BA4\u4E49\u9879 01 \u663E\u793A\u3002" : item ? "\u4FEE\u6539\u8BD1\u6587\u5C06\u66F4\u65B0\u6574\u4E2A\u8BCD\u6761\uFF1B\u6B64\u5904\u9009\u62E9\u53EA\u5F71\u54CD\u8FD9\u4E00\u6B21\u51FA\u73B0\u3002" : "\u586B\u5199\u540E\u81EA\u52A8\u7ED1\u5B9A\u5F53\u524D\u8BCD\u6B21\uFF0C\u5E76\u4FDD\u5B58\u65B0\u4E49\u9879\u7684\u9996\u89C1\u539F\u53E5\u3002";
   }
   sense.onchange = switchSense;
   function load(name, kind, raw, meta2, bound, explicit) {
@@ -417,12 +417,12 @@ function cardFields(root, form) {
       const o = sense.createEl("option", { text });
       o.value = value;
     };
-    option("\u4E0D\u6307\u5B9A", "");
+    option("\u6062\u590D\u9ED8\u8BA4\uFF0801\uFF09", "");
     for (const s of list)
       if (s.zh || s.en) option(`${s.id} \xB7 ${s.zh || s.en}`, s.id);
     option("\uFF0B \u65B0\u589E\u4E49\u9879", "new");
     locked = !!explicit;
-    const initial = explicit || bound;
+    const initial = explicit || bound || (list.some((s) => s.id === "01") ? "01" : "");
     if (initial && ![...sense.options].some((o) => o.value === initial))
       option(initial + " \xB7 \u672A\u586B\u5199", initial);
     sense.value = initial || (list.some((s) => s.zh || s.en) ? "" : "new");
@@ -710,8 +710,15 @@ function parseEntry(name, raw, meta2) {
     if (!forms.has(formKey(form))) add(form, "\u5DF2\u786E\u8BA4");
   if (typeof meta2.lemma === "string" && !forms.has(formKey(meta2.lemma)))
     add(meta2.lemma, "\u8BCD\u5934");
+  const senseUnits = /* @__PURE__ */ new Map();
+  for (const m of raw.matchAll(/^<!-- mousa:first (.+) -->$/gm)) {
+    const origin = parseOrigin(m[1]);
+    if (origin?.[0] === "sense" && !senseUnits.has(origin[1]))
+      senseUnits.set(origin[1], origin[2]);
+  }
   return {
     name,
+    senseUnits,
     occurrences: records(raw, "mousa:word"),
     firstUnit: String(meta2.\u9996\u89C1\u5355\u5143 || meta2.\u9996\u89C1\u4F8B\u53E5 || ""),
     pos: meta2.\u8BCD\u6027 || "",
@@ -763,6 +770,13 @@ function target(s) {
   );
 }
 var lessonFormKey = (name, form) => JSON.stringify([key(name), formKey(form)]);
+function occurrenceSense(entry, id, word) {
+  return word.target.match(/#\^sense-(\d+)$/)?.[1] || entry.occurrences?.find(sameOccurrence(id, word))?.sense || "01";
+}
+function isLessonWord(entry, source, sense, form, learned) {
+  const unit = key(source);
+  return !!unit && (target(entry.firstUnit) === unit || target(entry.senseUnits?.get(sense)) === unit || !!learned?.has(lessonFormKey(entry.name, form)));
+}
 function* formEvents(raw, index, rows2 = sentences(raw.split(start, 1)[0])) {
   const byBlock = new Map(rows2.map((r) => [r.id, tokens(r.line)]));
   for (const { id, ordinal, form, label } of records(raw, "lexis:form")) {
@@ -838,7 +852,7 @@ ${body}
 ${start}
 ${end}
 
-## \u516D\u3001\u4E2A\u4EBA\u7B14\u8BB0\u4E0E\u7591\u95EE
+## \u4E94\u3001\u4E2A\u4EBA\u7B14\u8BB0\u4E0E\u7591\u95EE
 
 `;
 }
@@ -849,7 +863,9 @@ function table(head, rows2) {
   return [
     "| " + head.join(" | ") + " |",
     "|" + head.map(() => "---").join("|") + "|",
-    ...rows2.map((r) => "| " + r.map(cell).join(" | ") + " |")
+    ...rows2.map(
+      (r) => "| " + r.map((v) => v === "" ? "" : cell(v)).join(" | ") + " |"
+    )
   ].join("\n");
 }
 function meaning(doc, english = false) {
@@ -867,69 +883,93 @@ function meaning(doc, english = false) {
 function links(raw) {
   return [...raw.matchAll(/\[\[([^\]#|\n]+)/g)].map((m) => key(m[1]));
 }
-function summarize(name, raw, db) {
-  if (raw.split(start).length !== 2 || raw.split(end).length !== 2 || raw.indexOf(end) < raw.indexOf(start) || !raw.slice(raw.indexOf(end)).includes("## \u516D\u3001\u4E2A\u4EBA\u7B14\u8BB0\u4E0E\u7591\u95EE"))
-    return raw;
-  const before = raw.slice(0, raw.indexOf(start)), after = raw.slice(raw.indexOf(end));
-  const rows2 = sentences(before);
-  const bound = /* @__PURE__ */ new Map();
-  const lexicon = new Map(db.lex.map((x) => [x.name, x]));
-  const entries = new Map(db.index.entries.map((e) => [e.name, e]));
-  const order = /* @__PURE__ */ new Map(), first = /* @__PURE__ */ new Map();
-  for (const r of rows2)
-    for (const w of tokens(r.line)) {
-      const k = target(w.target) || db.index.resolveWord(w, r.id)?.entry.name;
-      if (k) {
-        const sense = w.target.match(/#\^sense-(\d+)$/)?.[1] || entries.get(k)?.occurrences.find(sameOccurrence(r.id, w))?.sense;
-        if (sense) {
-          if (!bound.has(k)) bound.set(k, /* @__PURE__ */ new Set());
-          bound.get(k).add(sense);
-        }
+function vocabulary(name, raw, db, rows2) {
+  const entries = new Map(db.index.entries.map((e) => [key(e.name), e]));
+  const docs = new Map(db.lex.map((d) => [key(d.name), d]));
+  const events = /* @__PURE__ */ new Map();
+  for (const { group, label, id } of formEvents(raw, db.index, rows2)) {
+    if (!events.has(group)) events.set(group, /* @__PURE__ */ new Map());
+    const labels = events.get(group);
+    if (!labels.has(label)) labels.set(label, id);
+  }
+  const learned = new Set(events.keys());
+  const words = /* @__PURE__ */ new Map();
+  for (const { id, line } of rows2)
+    for (const w of tokens(line)) {
+      const entry = w.target ? entries.get(target(w.target)) : db.index.resolveWord(w, id)?.entry;
+      if (!entry) continue;
+      const sense = occurrenceSense(entry, id, w);
+      if (!isLessonWord(entry, name, sense, w.form, learned)) continue;
+      const k = key(entry.name), group = lessonFormKey(k, w.form);
+      if (!words.has(k)) words.set(k, /* @__PURE__ */ new Map());
+      const forms = words.get(k);
+      if (!forms.has(group)) {
+        const labels = new Map(events.get(group));
+        if (labels.size > 1) labels.delete(collectOnly);
+        forms.set(group, {
+          form: w.form,
+          senses: /* @__PURE__ */ new Set(),
+          analyses: new Set(labels.keys()),
+          origins: new Set(labels.values())
+        });
       }
-      if (k && !order.has(k)) {
-        order.set(k, order.size);
-        first.set(k, w.form);
+      const row = forms.get(group);
+      row.senses.add(sense);
+      if (!row.origins.size) row.origins.add(id);
+      if (!events.has(group)) {
+        const label = db.index.resolveWord(w, id);
+        if (label?.entry === entry && label.label && label.label !== collectOnly)
+          row.analyses.add(label.label);
       }
     }
-  const src = (x) => target(x.meta.\u9996\u89C1\u5355\u5143) === key(name) || target(x.meta.\u9996\u89C1\u4F8B\u53E5) === key(name);
-  const words = db.lex.filter(src).sort(
-    (a, b) => (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity)
-  ).map((x) => {
-    const list = senses(x.raw);
-    const gloss = [...bound.get(x.name) || []].map((id) => list.find((s) => s.id === id)).map((s) => s?.zh || s?.en).filter(Boolean).join("\uFF1B");
-    return [`[[${x.name}]]`, first.get(x.name) || "", gloss];
-  });
-  function grouped(headers, data) {
-    const sets = /* @__PURE__ */ new Map();
-    for (const row of data) {
-      const meta2 = lexicon.get(target(row[0]))?.meta || {};
-      const pos = String(meta2.\u8BCD\u6027 || "\u672A\u5206\u7C7B").trim();
-      if (!sets.has(pos)) sets.set(pos, []);
-      sets.get(pos).push(
-        pos === "\u540D\u8BCD" ? [...row, String(meta2.\u6027 || ""), String(meta2.\u53D8\u683C\u6CD5 || "")] : row
-      );
+  const groups = /* @__PURE__ */ new Map();
+  for (const [k, forms] of words) {
+    const doc = docs.get(k);
+    const pos = String(doc.meta.\u8BCD\u6027 || "\u672A\u5206\u7C7B").trim();
+    if (!groups.has(pos)) groups.set(pos, []);
+    const list = senses(doc.raw);
+    let first = true;
+    for (const row of forms.values()) {
+      const gloss = [...row.senses].map((id) => {
+        const s = list.find((x) => x.id === id);
+        return s?.zh || s?.en || (!list.length && id === "01" ? meaning(doc) || meaning(doc, true) : "");
+      }).filter(Boolean);
+      const line = [
+        first ? `[[${doc.name}]]` : "",
+        row.form,
+        [...new Set(gloss)].join("\uFF1B") || "\u2014",
+        [...row.analyses].join("\uFF1B") || "\u2014",
+        [...row.origins].map((id) => `[[#^${id}|\u539F\u53E5]]`).join("\u3001")
+      ];
+      if (pos === "\u540D\u8BCD")
+        line.push(
+          first ? String(doc.meta.\u6027 || "\u2014") : "",
+          first ? String(doc.meta.\u53D8\u683C\u6CD5 || "\u2014") : ""
+        );
+      groups.get(pos).push(line);
+      first = false;
     }
-    const order2 = Object.keys(markers_default);
-    return [.../* @__PURE__ */ new Set([...order2, ...sets.keys()])].filter((p) => sets.has(p)).map(
-      (p) => `### ${p}
+  }
+  const headers = ["\u8BCD\u6761", "\u8BCD\u5F62", "\u91CA\u4E49", "\u5206\u6790", "\u51FA\u5904"];
+  return [.../* @__PURE__ */ new Set([...Object.keys(markers_default), ...groups.keys()])].filter((p) => groups.has(p)).map(
+    (p) => `### ${p}
 
 ` + table(
-        p === "\u540D\u8BCD" ? [...headers, "\u6027", "\u53D8\u683C\u6CD5"] : headers,
-        sets.get(p)
-      )
-    ).join("\n\n") || "\u6682\u65E0\u8BB0\u5F55\u3002";
-  }
-  const groups = /* @__PURE__ */ new Map();
-  for (const { group, k, w, label, id } of formEvents(raw, db.index, rows2)) {
-    if (!groups.has(group)) groups.set(group, /* @__PURE__ */ new Map());
-    const entries2 = groups.get(group);
-    if (!entries2.has(label))
-      entries2.set(label, [`[[${k}]]`, w.form, label, `[[#^${id}|\u539F\u53E5]]`]);
-  }
-  const forms = [...groups.values()].flatMap((entries2) => {
-    if (entries2.size > 1) entries2.delete(collectOnly);
-    return [...entries2.values()];
-  });
+      p === "\u540D\u8BCD" ? [...headers, "\u6027", "\u53D8\u683C\u6CD5"] : headers,
+      groups.get(p)
+    )
+  ).join("\n\n") || "\u6682\u65E0\u8BB0\u5F55\u3002";
+}
+function summarize(name, raw, db) {
+  if (raw.split(start).length !== 2 || raw.split(end).length !== 2 || raw.indexOf(end) < raw.indexOf(start) || !/^## [五六]、个人笔记与疑问[ \t]*$/m.test(raw.slice(raw.indexOf(end))))
+    return raw;
+  const before = raw.slice(0, raw.indexOf(start)), after = raw.slice(raw.indexOf(end)).replace(
+    /^(<!-- \/lexis:lesson -->\s*)## 六、个人笔记与疑问/m,
+    "$1## \u4E94\u3001\u4E2A\u4EBA\u7B14\u8BB0\u4E0E\u7591\u95EE"
+  );
+  const rows2 = sentences(before);
+  const src = (x) => target(x.meta.\u9996\u89C1\u5355\u5143) === key(name) || target(x.meta.\u9996\u89C1\u4F8B\u53E5) === key(name);
+  const words = vocabulary(name, raw, db, rows2);
   const examples2 = db.find(name);
   const exampleNames = new Set(examples2.map((e) => key(e.name))), byExample = new Set(examples2.flatMap((e) => links(e.raw)));
   const grammar2 = db.grammar.filter(
@@ -943,12 +983,10 @@ function summarize(name, raw, db) {
   });
   const body = [
     "## \u4E8C\u3001\u672C\u8BFE\u751F\u8BCD",
-    grouped(["\u8BCD\u6761", "\u9996\u89C1\u8BCD\u5F62", "\u91CA\u4E49"], words),
-    "## \u4E09\u3001\u672C\u8BFE\u65B0\u589E\u8BCD\u5F62",
-    grouped(["\u8BCD\u6761", "\u8BCD\u5F62", "\u5206\u6790", "\u51FA\u5904"], forms),
-    "## \u56DB\u3001\u672C\u8BFE\u8BED\u6CD5",
+    words,
+    "## \u4E09\u3001\u672C\u8BFE\u8BED\u6CD5",
     grammar2.join("\n") || "\u6682\u65E0\u5173\u8054\u8BED\u6CD5\u3002",
-    "## \u4E94\u3001\u91CD\u70B9\u4F8B\u53E5",
+    "## \u56DB\u3001\u91CD\u70B9\u4F8B\u53E5",
     selections.join("\n") || "\u5C1A\u672A\u6458\u5F55\u3002"
   ].join("\n\n");
   return before + start + "\n\n" + body + "\n\n" + after;
@@ -1799,8 +1837,7 @@ var markers = markers_default;
 var colors = Object.fromEntries(
   Object.entries(markers).map(([label, item]) => [label, item.id])
 );
-function highlightData(entry, source, learnedHere = false) {
-  const fresh = !!entry && !!source && (target(entry.firstUnit) === key(source) || learnedHere);
+function highlightData(entry, source, fresh = !!entry && target(entry.firstUnit) === key(source)) {
   return {
     class: `mousa-form-highlight${fresh ? " mousa-new" : ""}`,
     "data-mousa-pos": entry ? colors[String(entry.pos || "").trim()] || "other" : "unknown"
@@ -1815,7 +1852,13 @@ function wordData(index, source, id, word, learned) {
     ...highlightData(
       entry,
       source,
-      entry && learned?.has(lessonFormKey(entry.name, word.form))
+      entry && isLessonWord(
+        entry,
+        source,
+        occurrenceSense(entry, id, word),
+        word.form,
+        learned
+      )
     ),
     "data-mousa-key": `${id}:${word.ordinal}:${word.form}`,
     "data-mousa-file": file,
@@ -2809,8 +2852,9 @@ ${detail}`);
       const bound = anchorLink.match(/^#\^sense-(\d+)$/)?.[1] || (intent && activeWord ? records(raw, "mousa:word").find(
         sameOccurrence(intent.pick.first.id, activeWord)
       )?.sense : "");
-      const selectedSense = bound && senses(raw).find((s) => s.id === bound);
-      const zh = selectedSense ? selectedSense.zh : meaning(entry), en = selectedSense ? selectedSense.en : meaning(entry, true);
+      const list = senses(raw);
+      const selectedSense = list.find((s) => s.id === (bound || "01"));
+      const zh = selectedSense ? selectedSense.zh : list.length ? "" : meaning(entry), en = selectedSense ? selectedSense.en : list.length ? "" : meaning(entry, true);
       const line = (text, cls) => {
         const el = hostDoc.createElement("div");
         el.className = cls;

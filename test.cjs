@@ -192,7 +192,7 @@ lemma: ἀγρός
 ## 六、个人笔记与疑问`,
     );
     await plugin.refresh();
-    assert(lesson.raw.includes("| [[ἀγρός]] | Ἀγρὸς | 主格 |"));
+    assert(lesson.raw.includes("| [[ἀγρός]] | Ἀγρὸς | — | 主格 |"));
     const other = await vault.create(
       "02 Lexicon/另一条.md",
       "---\nlemma: Ἀγρὸς\n---",
@@ -413,7 +413,7 @@ lemma: ἀγρός
   assert(
     draft.raw.includes("作者: 测试") &&
       draft.raw.includes("# 原有标题") &&
-      draft.raw.includes("## 六、个人笔记与疑问"),
+      draft.raw.includes("## 五、个人笔记与疑问"),
   );
   assert.equal(draft.raw.match(/\^lx-/g).length, 2);
   await assert.rejects(plugin.convert(view(draft)), /不重复/);
@@ -502,7 +502,7 @@ lemma: ἀγρός
   g.raw += "我自己的笔记。";
   n.raw = n.raw.replace("释义：  ", "释义：田地  ");
   await plugin.refresh();
-  assert(f.raw.includes("[[ἀγρός]] | ἀγρῷ | —"));
+  assert(f.raw.includes("[[ἀγρός]] | ἀγρῷ | 田地"));
   assert(g.raw.includes("| ἀγρόν |"));
   assert(g.raw.includes("[[" + ex.basename + "]]"));
   assert(g.raw.endsWith("我自己的笔记。"));
@@ -527,7 +527,7 @@ lemma: ἀγρός
   plugin.rebuildPending = true;
   await plugin.refresh();
   assert(n.raw.includes("[[01 Reading/新标题#^"));
-  assert(f.raw.includes("[[ἀγρός]] | ἀγρῷ | —"));
+  assert(f.raw.includes("[[ἀγρός]] | ἀγρῷ | 田地"));
   assert.equal(empty.raw, "");
   files.delete(empty.path);
   await plugin.app.fileManager.renameFile(f, oldPath);
@@ -757,8 +757,7 @@ lemma: ἀγρός
     await plugin.refresh();
     assert(unit.raw.includes(events));
     assert(!unit.raw.includes("| 仅收录 |"));
-    for (const label of ["分析甲", "分析乙"])
-      assert.equal(unit.raw.split(`| ${label} |`).length, 2);
+    assert.equal(unit.raw.split("| 分析甲；分析乙 |").length, 2);
     const pick = {
       source: unit.path,
       first: { id, line: "ὁ ὁ ὁ ὁ ὁ.", at: 0 },
@@ -883,7 +882,7 @@ lemma: ἀγρός
     assert(!entry.raw.includes("## 首见记录"));
     await plugin.refresh();
     assert(lesson.raw.includes("测试一；测试二"));
-    assert.equal(lesson.raw.split("### 名词").length, 3);
+    assert.equal(lesson.raw.split("### 名词").length, 2);
     assert(lesson.raw.includes("阳性 | 第二变格法"));
     const idx = await plugin.index(),
       id = lesson.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
@@ -927,6 +926,75 @@ lemma: ἀγρός
     files.delete(lesson.path);
     files.delete(entry.path);
     console.log("PASS: 自动补充词形、双语义项、独立首见与同句词次重绑");
+  }
+  // 旧词形只在第二个词次引入新义项；自动扫描不应把第一个词次写成手动关联。
+  {
+    const lesson = await paste("新义复习", "λόγος λόγος.");
+    const entry = await vault.create(
+      "02 Lexicon/λόγος.md",
+      `---
+lemma: λόγος
+词性: 名词
+首见单元: "[[旧课]]"
+---
+## 释义
+
+**01**　释义：言语
+英文释义：speech ^sense-01
+`,
+    );
+    const first = lesson.raw.indexOf("λόγος");
+    const initial = entry.raw;
+    await plugin.scan(view(lesson));
+    assert.equal(entry.raw, initial);
+    await plugin.word(view(lesson, first + 6), true);
+    const fld = (k) => box.querySelector(`[data-field="${k}"]`);
+    assert.equal(fld("此处义项").value, "01");
+    fld("此处义项").value = "new";
+    fld("此处义项").onchange();
+    fld("释义").value = "道理";
+    await ok();
+    await plugin.refresh();
+    assert(!lesson.raw.includes("lexis:form"));
+    assert(!lesson.raw.includes("本课新增词形"));
+    assert(lesson.raw.includes("[[λόγος]] | λόγος | 道理 |"));
+    assert(!lesson.raw.includes("言语"));
+    const point = {
+      id: lesson.raw.match(/\^(lx-[\w-]+)/)[1],
+      line: "λόγος λόγος.",
+      at: 0,
+    };
+    const mark = document.createElement("p");
+    document.body.append(mark);
+    mark.textContent = point.line;
+    const db = await plugin.relations();
+    plugin.renderReading(
+      mark,
+      db.index,
+      lesson.path,
+      { ...point, offset: 0 },
+      db,
+    );
+    assert.equal(mark.querySelectorAll(".mousa-new").length, 1);
+    assert(!mark.firstElementChild.classList.contains("mousa-new"));
+    mark.remove();
+    await plugin.word(view(lesson, first), true);
+    assert.equal(fld("此处义项").value, "01");
+    assert.equal(fld("释义").value, "言语");
+    entry.raw = entry.raw
+      .replace("旧课", "新义复习")
+      .replace(
+        "## 释义",
+        "| 格 | 单数 |\n|---|---|\n| 宾格 | λόγον |\n\n## 释义",
+      );
+    lesson.raw = lesson.raw.replace("λόγος λόγος.", "λόγος λόγος λόγον.");
+    await plugin.refresh();
+    assert(lesson.raw.includes("[[λόγος]] | λόγος | 言语；道理 |"));
+    assert(lesson.raw.includes("|  | λόγον | 言语 |"));
+    assert.equal(lesson.raw.split("[[λόγος]]").length, 2);
+    files.delete(entry.path);
+    files.delete(lesson.path);
+    console.log("PASS: 默认 01、旧词新义单独高亮、同词多形连续汇总");
   }
   // 直接加载插件入口，测试实际注册的 Markdown 后处理器和 CodeMirror 扩展。
   // 所有写入仍然走上面的内存仓库，正式课文不参与测试。
