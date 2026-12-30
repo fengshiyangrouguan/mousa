@@ -23,6 +23,26 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
+// morphology/pattern-parser.ts
+function* patterns(cell2) {
+  for (const part of cell2.split(/[,，、/／]/)) {
+    const source = part.trim().normalize("NFC");
+    const body = source.replace(/\\?\*$/u, "");
+    const segments = [];
+    let count = 0, at = 0;
+    for (const m of body.matchAll(
+      /\(((?:\p{Script=Greek}\p{M}*)+)\)|((?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?)/gu
+    )) {
+      if (m.index !== at) break;
+      at += m[0].length;
+      if (m[1] && ++count > 6) break;
+      segments.push({ text: m[1] || m[2], optional: !!m[1] });
+    }
+    if (at === body.length && count <= 6 && segments.some((s) => !s.optional))
+      yield { source, segments, enclitic: body !== source };
+  }
+}
+
 // relation-graph.ts
 var import_obsidian = require("obsidian");
 
@@ -204,7 +224,7 @@ function gridDraft(raw, kind) {
     return raw;
   const genders = kind === "\u540D\u8BCD" ? [""] : ["\u9633\u6027 \xB7 ", "\u4E2D\u6027 \xB7 ", "\u9634\u6027 \xB7 "];
   const cases = ["\u4E3B\u683C Nom.", "\u5C5E\u683C Gen.", "\u4E0E\u683C Dat.", "\u5BBE\u683C Acc."];
-  if (["\u540D\u8BCD", "\u5F62\u5BB9\u8BCD"].includes(kind)) cases.push("\u547C\u683C Voc.");
+  if (["\u540D\u8BCD", "\u5F62\u5BB9\u8BCD", "\u51A0\u8BCD"].includes(kind)) cases.push("\u547C\u683C Voc.");
   const nl = raw.includes("\r\n") ? "\r\n" : "\n";
   return insertSection(
     raw,
@@ -220,7 +240,8 @@ function gridDraft(raw, kind) {
 function morphologyGrid(root, raw, form, changed) {
   root.empty();
   root.hidden = true;
-  let selected, title2 = "", body, cols = [];
+  const selected = /* @__PURE__ */ new Set();
+  let title2 = "", body, cols = [];
   const dual = showDual(root.ownerDocument);
   raw.split(/\r?\n/).forEach((line, i) => {
     if (line.startsWith("#")) title2 = line.replace(/^#+ /, "").trim();
@@ -234,9 +255,9 @@ function morphologyGrid(root, raw, form, changed) {
       root.hidden = false;
       cols = cells;
       const group = root.createEl("details");
-      group.open = cells[0] !== "\u7CFB\u7EDF" && root.childElementCount <= 2 && !raw.includes("\u9633\u6027 \xB7 \u4E3B\u683C");
+      group.open = cells[0] === "\u683C" || cells[0] !== "\u7CFB\u7EDF" && root.childElementCount <= 2;
       group.createEl("summary", {
-        text: (title2 || cells[0]) + " \xB7 \u70B9\u51FB\u683C\u4F4D\uFF0C\u518D\u70B9\u53D6\u6D88"
+        text: (title2 || cells[0]) + " \xB7 \u53EF\u591A\u9009\uFF0C\u518D\u70B9\u53D6\u6D88"
       });
       const table3 = group.createEl("table");
       body = table3.createEl("tbody");
@@ -268,21 +289,15 @@ function morphologyGrid(root, raw, form, changed) {
       button2.setAttribute("aria-pressed", "false");
       button2.dataset.slot = `${i}:${j + 1}`;
       button2.onclick = () => {
-        const prior = selected;
-        if (prior) {
-          prior.setAttribute("aria-pressed", "false");
-          prior.textContent = "\uFF0B";
-        }
-        selected = prior === button2 ? void 0 : button2;
-        if (selected) {
-          button2.setAttribute("aria-pressed", "true");
-          button2.textContent = form;
-        }
+        if (selected.has(button2)) selected.delete(button2);
+        else selected.add(button2);
+        button2.setAttribute("aria-pressed", String(selected.has(button2)));
+        button2.textContent = selected.has(button2) ? form : "\uFF0B";
         changed();
       };
     });
   });
-  return () => selected;
+  return () => [...selected];
 }
 function cardFields(root, form) {
   const panel = root.createEl("div");
@@ -402,26 +417,6 @@ function records(raw, kind) {
 }
 function sameOccurrence(id, word) {
   return (r) => r.id === id && r.ordinal === word.ordinal && formKey(r.form) === formKey(word.form);
-}
-
-// morphology/pattern-parser.ts
-function* patterns(cell2) {
-  for (const part of cell2.split(/[,，、/／]/)) {
-    const source = part.trim().normalize("NFC");
-    const body = source.replace(/\\?\*$/u, "");
-    const segments = [];
-    let count = 0, at = 0;
-    for (const m of body.matchAll(
-      /\(((?:\p{Script=Greek}\p{M}*)+)\)|((?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?)/gu
-    )) {
-      if (m.index !== at) break;
-      at += m[0].length;
-      if (m[1] && ++count > 6) break;
-      segments.push({ text: m[1] || m[2], optional: !!m[1] });
-    }
-    if (at === body.length && count <= 6 && segments.some((s) => !s.optional))
-      yield { source, segments, enclitic: body !== source };
-  }
 }
 
 // morphology/pattern-compiler.ts
@@ -2432,13 +2427,17 @@ function verbTable(title2, imperative = false) {
 |---|---|---|
 ` + ["\u7B2C\u4E00", "\u7B2C\u4E8C", "\u7B2C\u4E09"].slice(imperative ? 1 : 0).map((v) => `| ${v}\u4EBA\u79F0 |  |  |`).join("\n") + "\n";
 }
-function record(raw, form, slot) {
-  const [i, j] = slot.split(":").map(Number), lines = raw.split("\n"), cells = lines[i].split("|");
-  if (cells[j].trim() && formKey(cells[j]) === formKey(form)) return raw;
-  if (cells[j].trim()) throw Error("\u8BE5\u683C\u5DF2\u6709\u5176\u4ED6\u5185\u5BB9\uFF0C\u8BF7\u624B\u52A8\u6838\u5BF9\u3002");
-  cells[j] = " " + form + " ";
-  lines[i] = cells.join("|");
-  return supplement(lines.join("\n"), form, null);
+function record(raw, form, slots2) {
+  const lines = raw.split(/\r?\n/);
+  for (const slot of slots2) {
+    const [i, j] = slot.split(":").map(Number), cells = lines[i]?.split("|");
+    if (!cells || !j || j >= cells.length - 1 || cells[j].trim())
+      throw Error("\u683C\u4F4D\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+    cells[j] = " " + form + " ";
+    lines[i] = cells.join("|");
+  }
+  const filled = lines.join(raw.includes("\r\n") ? "\r\n" : "\n");
+  return supplement(filled, form, null);
 }
 function analyses(labels) {
   return [...new Set(labels)].filter(
@@ -3450,9 +3449,9 @@ ${detail}`);
     if (!current && exact.length > 1) {
       existing.selectedIndex = -1;
     }
-    const lemma = b.input("\u8BCD\u5178\u5F62 lemma", w.form), status = b.select("\u8BCD\u5178\u5F62\u786E\u8BA4\u72B6\u6001", [...states]), pos = b.select("\u8BCD\u6027", Object.keys(colors));
+    const initialForm = w.form.normalize("NFD").replace(/\u0300/g, "\u0301").normalize("NFC");
+    const lemma = b.input("\u8BCD\u5178\u5F62 lemma", initialForm), status = b.select("\u8BCD\u5178\u5F62\u786E\u8BA4\u72B6\u6001", [...states]), pos = b.select("\u8BCD\u6027", Object.keys(colors));
     const info = b.note("");
-    const analysis = b.select("\u6B64\u5904\u7684\u5F62\u6001", []);
     const fields = cardFields(b.contentEl, w.form);
     const parentPanel = b.contentEl.createEl("fieldset");
     parentPanel.addClass("mousa-parents");
@@ -3466,9 +3465,12 @@ ${detail}`);
       if (system) nodes.push({ name: file.basename, system });
     }
     let changedEdges = (name) => edgeRaw;
+    const written = b.input("\u586B\u5165\u5F62\u5F0F \xB7 \u53EF\u4FEE\u6539\uFF0C\u539F\u6587\u4E0D\u53D8", initialForm);
+    written.dataset.field = "\u586B\u5165\u5F62\u5F0F";
     const grid = b.contentEl.createEl("div");
     grid.addClass("mousa-grid");
-    let selectedCell = () => void 0;
+    const analysis = b.select("\u6B64\u5904\u7684\u5F62\u6001 \xB7 \u4EC5\u672C\u6B21\u51FA\u73B0", []);
+    let selectedCells = () => [];
     let priorSense = "", priorAnalysis = "", recognized = false, gridSource = "";
     const route = b.note("");
     route.addClass("mousa-route");
@@ -3479,14 +3481,35 @@ ${detail}`);
     let dictionary = "";
     const drafts = /* @__PURE__ */ new Map();
     description.oninput = () => drafts.set(existing.value, description.value);
+    let knownLabels = [];
     const updateDescription = () => {
       const head = existing.selectedIndex > 0 ? dictionary : lemma.value;
-      const cell2 = selectedCell();
-      const different = formKey(head) !== formKey(w.form);
-      const visible = different && !cell2 && (!recognized || usage(original, w.form) !== void 0);
+      const cells = selectedCells(), form = recognized && !cells.length ? w.form : norm(written.value);
+      for (const cell2 of cells) cell2.textContent = form || "\u2026";
+      const different = formKey(head) !== formKey(form);
+      const visible = different && !cells.length && (!recognized || usage(original, w.form) !== void 0);
       show(description, visible);
-      route.textContent = cell2 ? `${w.form} \u2192 ${cell2.title}` : visible ? `${w.form} \u2192 \u8865\u5145\u8BCD\u5F62` : recognized ? `${w.form} \xB7 \u5DF2\u5728\u8BCD\u6761\u4E2D\uFF0C\u6CBF\u7528\u73B0\u6709\u5F62\u5F0F` : `${w.form} \xB7 \u4E0E\u8BCD\u5178\u5F62\u76F8\u540C\uFF0C\u4E0D\u91CD\u590D\u5EFA\u8868`;
+      show(written, !!cells.length || !recognized);
+      route.textContent = cells.length ? `${form} \u2192 ${cells.map((c) => c.title).join("\uFF1B")}` : visible ? `${form} \u2192 \u8865\u5145\u8BCD\u5F62` : recognized ? `${w.form} \xB7 \u5DF2\u5728\u8BCD\u6761\u4E2D\uFF0C\u6CBF\u7528\u73B0\u6709\u5F62\u5F0F` : `${form} \xB7 \u4E0E\u8BCD\u5178\u5F62\u76F8\u540C\uFF0C\u4E0D\u91CD\u590D\u5EFA\u8868`;
+      const candidates2 = [
+        .../* @__PURE__ */ new Set([...knownLabels, ...cells.map((c) => c.title)])
+      ];
+      const previous = analysis.value;
+      analysis.empty();
+      if (candidates2.length > 1) {
+        analysis.createEl("option", { text: "\u6682\u4E0D\u786E\u5B9A", value: "" });
+        for (const label of candidates2)
+          analysis.createEl("option", { text: label, value: label });
+        if (candidates2.includes(previous)) analysis.value = previous;
+        else if (!previous && candidates2.includes(priorAnalysis) && !analysis.dataset.manual)
+          analysis.value = priorAnalysis;
+      }
+      show(analysis, candidates2.length > 1);
     };
+    analysis.onchange = () => {
+      analysis.dataset.manual = "1";
+    };
+    written.oninput = updateDescription;
     lemma.oninput = () => {
       if (!lemma.value.trim()) status.value = states[0];
       updateDescription();
@@ -3503,7 +3526,7 @@ ${detail}`);
       show(description, false);
       parentPanel.hidden = fields.panel.hidden = grid.hidden = route.hidden = true;
       if (existing.selectedIndex < 0) {
-        for (const control of [lemma, status, pos, analysis])
+        for (const control of [lemma, status, pos, analysis, written])
           show(control, false);
         info.hidden = false;
         info.textContent = "\u8BF7\u9009\u62E9\uFF1A" + exact.join(" / ") + "\uFF0C\u6216\u65B0\u5EFA\u8BCD\u6761\u3002";
@@ -3532,6 +3555,7 @@ ${detail}`);
       info.textContent = old ? [entry?.pos, meta(data).\u6027, mode === "known" ? labels[0] : ""].filter(Boolean).join(" \xB7 ") : exact.length > 1 ? "\u8BE5\u5199\u6CD5\u5BF9\u5E94\u591A\u4E2A\u8BCD\u6761\uFF0C\u8BF7\u5148\u9009\u62E9\u5BF9\u5E94\u7684\u8BCD\u6761\u3002" : "";
       info.hidden = !info.textContent;
       analysis.empty();
+      delete analysis.dataset.manual;
       const prior = entry?.occurrences.find(sameOccurrence(row.id, w));
       priorSense = prior?.sense || "";
       priorAnalysis = prior?.label || "";
@@ -3552,7 +3576,8 @@ ${detail}`);
         entry?.pos || pos.value
       );
       gridSource = gridDraft(data, entry?.pos || pos.value);
-      selectedCell = morphologyGrid(
+      knownLabels = labels;
+      selectedCells = morphologyGrid(
         grid,
         gridSource,
         w.form,
@@ -3560,9 +3585,7 @@ ${detail}`);
       );
       route.hidden = false;
       if (mode === "choose") {
-        analysis.createEl("option", { text: "\u6682\u4E0D\u786E\u5B9A", value: "" });
-        for (const label of labels)
-          analysis.createEl("option", { text: label, value: label });
+        updateDescription();
         if (resolved?.entry.name === existing.value && labels.includes(resolved.label))
           analysis.value = resolved.label;
         show(analysis, true);
@@ -3609,23 +3632,31 @@ ${detail}`);
         throw Error("\u8BE5\u8BCD\u5F62\u5DF2\u88AB\u6536\u5F55\u3002\u8BF7\u9009\u5DF2\u6709\u8BCD\u6761\uFF0C\u6216\u4E3A\u540C\u5F62\u8BCD\u586B\u5199\u4E0D\u540C\u7684\u8BCD\u5934\u3002");
       if (!old && l && !simple.test(l))
         throw Error("lemma \u8BF7\u586B\u4E00\u4E2A\u5E0C\u814A\u8BED\u5355\u8BCD\uFF0C\u6216\u7559\u7A7A");
-      const cell2 = selectedCell(), choice = cell2?.title || collectOnly;
-      const different = formKey(old ? dictionary : l) !== formKey(w.form);
+      const cells = selectedCells(), form = recognized && !cells.length ? w.form : norm(written.value);
+      const different = formKey(old ? dictionary : l) !== formKey(form);
       const source = `[[${f.basename}#^${row.id}]] \xB7 \u7B2C ${w.ordinal} \u8BCD`;
       let data = original;
-      if (cell2) data = record(gridSource, w.form, cell2.dataset.slot);
+      if (!written.disabled && (![...patterns(form)].length || /[,，、/／]/.test(form)))
+        throw Error("\u8BF7\u586B\u5199\u4E00\u4E2A\u5E0C\u814A\u8BED\u8BCD\u5F62\uFF0C\u53EF\u4F7F\u7528\u53EF\u9009\u7EC4\u548C\u672B\u5C3E *");
+      if (cells.length)
+        data = record(
+          gridSource,
+          form,
+          cells.map((c) => c.dataset.slot)
+        );
       else if (different && (!recognized || usage(original, w.form) !== void 0)) {
-        data = supplement(data, w.form, description.value);
-        if (!recognized) data = sourceLine(data, "form", w.form, source);
+        const value = recognized ? w.form : form;
+        data = supplement(data, value, description.value);
+        if (!recognized) data = sourceLine(data, "form", value, source);
       }
-      const changedForm = cell2 ? data !== original : !old || !recognized;
+      const changedForm = cells.length ? data !== original : !old || !recognized;
       const updatedEdges = changedEdges(name);
       const store = new GraphStore(this.app);
       if (updatedEdges !== edgeRaw) await store.check(edgeRaw);
       const result = fields.apply(data, source, field);
       data = result.raw;
-      const selected = cell2?.title || (mode === "choose" ? analysis.value : priorAnalysis);
-      if (!old || selected || current !== name || mode === "choose" || result.id !== priorSense)
+      const selected = !analysis.disabled ? analysis.value : cells[0]?.title || priorAnalysis;
+      if (!old || selected || current !== name || !analysis.disabled || result.id !== priorSense)
         data = remember(data, row.id, w.ordinal, w.form, selected, result.id);
       if (old) {
         const file = this.file(lex + name + ".md");
@@ -3652,9 +3683,11 @@ ${detail}`);
         await this.v().create(lex + name + ".md", data);
       }
       await check();
-      if (choice && changedForm) {
-        const event = "<!-- lexis:form " + JSON.stringify([row.id, w.ordinal, w.form, choice]) + " -->";
-        await addEvent(event);
+      if (changedForm) {
+        const events = (cells.length ? cells.map((c) => c.title) : [collectOnly]).map(
+          (choice) => "<!-- lexis:form " + JSON.stringify([row.id, w.ordinal, w.form, choice]) + " -->"
+        );
+        await addEvent(events.join("\n"));
       }
       try {
         await store.update(edgeRaw, updatedEdges);

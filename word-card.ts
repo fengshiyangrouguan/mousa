@@ -81,7 +81,7 @@ export function gridDraft(raw: string, kind: string) {
     return raw;
   const genders = kind === "名词" ? [""] : ["阳性 · ", "中性 · ", "阴性 · "];
   const cases = ["主格 Nom.", "属格 Gen.", "与格 Dat.", "宾格 Acc."];
-  if (["名词", "形容词"].includes(kind)) cases.push("呼格 Voc.");
+  if (["名词", "形容词", "冠词"].includes(kind)) cases.push("呼格 Voc.");
   const nl = raw.includes("\r\n") ? "\r\n" : "\n";
   return insertSection(
     raw,
@@ -104,8 +104,8 @@ export function morphologyGrid(
 ) {
   root.empty();
   root.hidden = true;
-  let selected: HTMLButtonElement | undefined,
-    title = "",
+  const selected = new Set<HTMLButtonElement>();
+  let title = "",
     body: HTMLElement | undefined,
     cols: string[] = [];
   const dual = showDual(root.ownerDocument);
@@ -125,11 +125,10 @@ export function morphologyGrid(
       cols = cells;
       const group = root.createEl("details");
       group.open =
-        cells[0] !== "系统" &&
-        root.childElementCount <= 2 &&
-        !raw.includes("阳性 · 主格");
+        cells[0] === "格" ||
+        (cells[0] !== "系统" && root.childElementCount <= 2);
       group.createEl("summary", {
-        text: (title || cells[0]) + " · 点击格位，再点取消",
+        text: (title || cells[0]) + " · 可多选，再点取消",
       });
       const table = group.createEl("table");
       body = table.createEl("tbody");
@@ -161,21 +160,16 @@ export function morphologyGrid(
       button.setAttribute("aria-pressed", "false");
       button.dataset.slot = `${i}:${j + 1}`;
       button.onclick = () => {
-        const prior = selected;
-        if (prior) {
-          prior.setAttribute("aria-pressed", "false");
-          prior.textContent = "＋";
-        }
-        selected = prior === button ? undefined : button;
-        if (selected) {
-          button.setAttribute("aria-pressed", "true");
-          button.textContent = form;
-        }
+        // 每个空格位独立切换；同一张卡片的所有变格表和变位表共享选择集合。
+        if (selected.has(button)) selected.delete(button);
+        else selected.add(button);
+        button.setAttribute("aria-pressed", String(selected.has(button)));
+        button.textContent = selected.has(button) ? form : "＋";
         changed();
       };
     });
   });
-  return () => selected;
+  return () => [...selected];
 }
 
 // 同一张卡片既能新建词条，也能给已有词条增补义项。控件用词性声明驱动，

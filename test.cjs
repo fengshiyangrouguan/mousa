@@ -293,7 +293,9 @@ lemma: ἀγρός
 
       if (kind === "形容词") {
         for (const field of ["性", "变格法"])
-          assert(box.querySelector(`[data-field="${field}"]`).parentElement.hidden);
+          assert(
+            box.querySelector(`[data-field="${field}"]`).parentElement.hidden,
+          );
         for (const gender of ["阳性", "中性", "阴性"])
           assert(box.querySelector(`[data-slot][title*="${gender}"]`));
       }
@@ -311,21 +313,23 @@ lemma: ἀγρός
       if (kind === "冠词") {
         const slots = () =>
           [...box.querySelectorAll("[data-slot]")].map((o) => o.title);
-        assert.equal(slots().length, 36);
+        assert.equal(slots().length, 45);
+        assert.equal(slots().filter((x) => x.includes("呼格")).length, 9);
+        assert(box.querySelector(".mousa-grid details").open);
         document.body.classList.add("css-settings-manager");
         await pos.onchange();
-        assert.equal(slots().length, 24);
+        assert.equal(slots().length, 30);
         assert(!slots().some((v) => v.includes("双数")));
         document.body.classList.add("mousa-show-dual");
         await pos.onchange();
-        assert.equal(slots().filter((v) => v.includes("双数")).length, 12);
+        assert.equal(slots().filter((v) => v.includes("双数")).length, 15);
         document.body.classList.remove(
           "css-settings-manager",
           "mousa-show-dual",
         );
       }
       await ok();
-      const item = files.get("02 Lexicon/δὲ.md");
+      const item = files.get("02 Lexicon/δέ.md");
       assert.equal(yaml.parse(item.raw.split("---")[1]).词性, kind);
       if (kind === "形容词") assert.doesNotMatch(item.raw, /^(性|变格法):/m);
 
@@ -349,6 +353,47 @@ lemma: ἀγρός
     files.delete(lesson.path);
     console.log("PASS: 十二项词性菜单、模板选择、属性写入和索引读取");
   }
+  // 同形格位可以批量录入；本次分析只绑定一个，课文仍使用原有钝音。
+  for (const kind of ["形容词", "动词"]) {
+    const lesson = await paste("多选" + kind, "καλὸν.");
+    await plugin.word(view(lesson, lesson.raw.indexOf("καλὸν")));
+    const lemma = controls()[1],
+      pos = controls()[3];
+    assert.equal(lemma.value, "καλόν");
+    lemma.value = "καλός";
+    pos.value = kind;
+    await pos.onchange();
+    const written = box.querySelector('[data-field="填入形式"]');
+    assert.equal(written.value, "καλόν");
+    const buttons = [...box.querySelectorAll("[data-slot]")];
+    const a = buttons[0],
+      b = kind === "形容词" ? buttons[3] : buttons.at(-1);
+    if (kind === "形容词")
+      assert(box.querySelector(".mousa-grid details").open);
+    a.click();
+    b.click();
+    a.click();
+    assert.equal(b.getAttribute("aria-pressed"), "true");
+    a.click();
+    written.value = "καλό(ν)";
+    written.oninput();
+    assert.equal(a.textContent, written.value);
+    assert.equal(b.textContent, written.value);
+    const analysis = controls()[4];
+    assert.equal(analysis.value, "");
+    assert.equal(analysis.options.length, 3);
+    analysis.value = b.title;
+    await ok();
+    const item = files.get("02 Lexicon/καλός.md");
+    assert.equal(item.raw.split(" καλό(ν) |").length, 3);
+    assert(item.raw.includes('"καλὸν","' + b.title + '"'));
+    assert.equal(lesson.raw.split("<!-- lexis:form ").length, 3);
+    assert(lesson.raw.includes("καλὸν."));
+    assert(!item.raw.includes("## 补充词形"));
+    files.delete(lesson.path);
+    files.delete(item.path);
+  }
+  console.log("PASS: 三性表展开、钝音转锐音、跨表多选和独立词次消歧");
   const backups = [];
   plugin.manifest = { dir: "mock" };
   vault.adapter = {
@@ -947,7 +992,7 @@ lemma: ἀγρός
     [...table.querySelectorAll(".mousa-dual-cell")].map((c) => c.textContent),
     ["双数", "τώ"],
   );
-  console.log("PASS: 冠词 36 格、双数开关、非固定列序、仅收录事件");
+  console.log("PASS: 冠词 45 格、双数开关、非固定列序、仅收录事件");
   for (const word of samples) {
     const id = word.dataset.mousaPos;
     assert.equal(byId.get(`mousa-aid-${id}`).default, false);
