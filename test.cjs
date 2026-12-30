@@ -275,6 +275,7 @@ lemma: ἀγρός
         " ",
       );
     const lesson = await vault.create("01 Reading/词性.md", "δὲ ^lx-987");
+    const inks = new Set();
     for (const kind of kinds) {
       await plugin.word(view(lesson));
       const pos = controls()[3];
@@ -289,6 +290,20 @@ lemma: ἀγρός
       const item = files.get("02 Lexicon/δὲ.md");
       assert.equal(yaml.parse(item.raw.split("---")[1]).词性, kind);
       assert.equal((await plugin.index()).resolve("δὲ").entry.pos, kind);
+      // 逐个验证实际渲染结果，确保菜单新增的类型都有独立的 CSS 颜色。
+      const el = document.createElement("p");
+      el.textContent = "δὲ";
+      global.NodeFilter = window.NodeFilter;
+      plugin.renderReading(el, await plugin.index(), lesson.path);
+      const mark = el.querySelector(".mousa-new");
+      assert(mark, kind);
+      const css = fs.readFileSync("styles.css", "utf8");
+      const ink = css
+        .split(`[data-mousa-pos="${mark.dataset.mousaPos}"] {`)[1]
+        ?.split("}")[0]
+        .trim();
+      assert(ink && !inks.has(ink), kind);
+      inks.add(ink);
       files.delete(item.path);
     }
     files.delete(lesson.path);
@@ -530,10 +545,10 @@ lemma: ἀγρός
     resolveWord: ({ form }) =>
       form === "παῖς" ? { entry: { name: "παῖς" } } : undefined,
   };
-  plugin.decorateReading(reading, readingIndex);
+  plugin.renderReading(reading, readingIndex);
   assert.equal(reading.querySelectorAll(".mousa-form-highlight").length, 1);
   assert.equal(reading.textContent, "παῖςπαῖςπαῖς");
-  plugin.decorateReading(reading, readingIndex);
+  plugin.renderReading(reading, readingIndex);
   assert.equal(reading.querySelectorAll(".mousa-form-highlight").length, 1);
   // 复现同一课文中手工双链与普通文字并存，且释义位于 Markdown 正文的情况。
   plugin.app.metadataCache = {
@@ -545,8 +560,8 @@ lemma: ἀγρός
     '<a class="internal-link" data-href="οἰκέω" href="οἰκέω">οἰκεῖ</a> οἰκεῖ';
   document.body.append(reading);
   const oldAnchor = reading.querySelector("a");
-  const restore = plugin.decorateReading(reading, idx, "01 Reading/test.md");
-  plugin.decorateReading(reading, idx);
+  const restore = plugin.renderReading(reading, idx, "01 Reading/test.md");
+  plugin.renderReading(reading, idx);
   // 模拟页面预览委托：鼠标所指节点及祖先不再有原生双链，普通词形和原双链均可跳转。
   const opened = [];
   plugin.app.workspace.openLinkText = async (...args) => opened.push(args);
@@ -554,6 +569,7 @@ lemma: ἀγρός
   const marks = reading.querySelectorAll(".mousa-form-highlight");
   assert.equal(marks.length, 2);
   for (const mark of marks) {
+    assert.equal(mark.dataset.mousaPos, "verb");
     assert.equal(mark.closest("a.internal-link"), null);
     mark.click();
     assert.deepEqual(opened.at(-1), [verb.path, "01 Reading/test.md", false]);
@@ -588,7 +604,7 @@ lemma: ἀγρός
   const two = await paste("B2", "οἶκον.");
   const position = view(two, two.raw.indexOf("οἶκον"));
   reading.textContent = "οἶκον";
-  plugin.decorateReading(reading, await plugin.index());
+  plugin.renderReading(reading, await plugin.index());
   const mark = reading.querySelector(".mousa-form-highlight");
   await plugin.showPopover(mark);
   assert.match(plugin._popover.textContent, /οἶκον → οἶκος/);
@@ -633,7 +649,9 @@ lemma: ἀγρός
     register: (fn) => dispose.push(fn),
     registerEvent: noop,
     addRibbonIcon: noop,
-    addCommand: noop,
+    addCommand: (cmd) => {
+      if (cmd.id === "preview-markers") plugin.preview = cmd.callback;
+    },
     registerEditorExtension: (ext) => (plugin.cmExt = ext),
     registerMarkdownPostProcessor: (fn) => (plugin.processSection = fn),
     registerDomEvent: (el, name, fn, options) => {
@@ -645,8 +663,72 @@ lemma: ἀγρός
   plugin.app.workspace.on = (e) => events.push(e);
   plugin.app.workspace.onLayoutReady = noop;
   await plugin.onload();
+  // 从发布的 CSS 反读设置，确保每个选项都确实有对应规则，而非只在面板展示。
+  plugin.preview();
+  const samples = box.querySelectorAll(".mousa-new");
+  assert.equal(samples.length, 12);
+  const sheet = fs.readFileSync("styles.css", "utf8");
+  const config = yaml.parse(
+    sheet.split("/* @settings")[1].split("*/")[0],
+  ).settings;
+  const byId = new Map(config.map((v) => [v.id, v]));
+  assert.equal(byId.size, config.length);
+  for (const word of samples) {
+    const id = word.dataset.mousaPos;
+    assert.equal(byId.get(`mousa-aid-${id}`).default, false);
+    assert.equal(byId.get(`mousa-ink-${id}`).format, "rgb-values");
+    const select = byId.get(`mousa-texture-${id}`);
+    assert.equal(select.options.length, 8);
+    assert(select.options.some((o) => o.value === select.default));
+    for (const { value } of select.options)
+      assert(
+        sheet.includes(
+          `body.mousa-aid-${id}.${value} .mousa-form-highlight[data-mousa-pos="${id}"]`,
+        ),
+      );
+  }
+  console.log("PASS: Style Settings 12 组独立开关、颜色、8 种纹理及预览命令");
   assert(!events.includes("editor-menu"));
   await plugin.loadReading();
+  // 一个段落中混合有义项别名、未收录词与普通已知词。显式目标必须比自动匹配优先。
+  const mixed = document.createElement("p");
+  document.body.append(mixed);
+  const mixedLine = "[[πονέω#^sense-01|πονεῖ]] ἀβγ οἶκον";
+  mixed.innerHTML =
+    '<a class="internal-link" data-href="πονέω#^sense-01">πονεῖ</a> ἀβγ οἶκον';
+  const savedLink = mixed.firstChild;
+  let child;
+  plugin.processSection(mixed, {
+    sourcePath: sample.path,
+    addChild: (c) => (child = c),
+    getSectionInfo: () => ({
+      text: mixedLine + " ^lx-abcd",
+      lineStart: 0,
+      lineEnd: 0,
+    }),
+  });
+  const mixedWords = mixed.querySelectorAll(".mousa-form-highlight");
+  assert.equal(mixedWords.length, 3);
+  assert.equal(mixedWords[0].dataset.mousaPos, "verb");
+  assert(mixedWords[0].classList.contains("mousa-new"));
+  assert.equal(mixedWords[1].dataset.mousaPos, "unknown");
+  assert.equal(+mixedWords[1].dataset.mousaFrom, mixedLine.indexOf("ἀβγ"));
+  mixedWords[0].click();
+  assert.equal(opened.at(-1)[0], spring.path + "#^sense-01");
+  child.onunload();
+  assert.equal(mixed.firstChild, savedLink);
+  mixed.remove();
+  const corpus = document.createElement("p");
+  corpus.textContent = "πονεῖ ἀβγ";
+  plugin.processSection(corpus, {
+    sourcePath: "07 Corpus/Sentences/测试.md",
+    addChild: (c) => (child = c),
+    getSectionInfo: () => null,
+  });
+  assert.equal(corpus.querySelectorAll(".mousa-form-highlight").length, 1);
+  assert.equal(corpus.firstChild.dataset.mousaPos, "verb");
+  child.onunload();
+  console.log("PASS: 混合双链与文本、源码偏移、义项跳转、例句渲染与还原");
   const page = document.createElement("main");
   page.className = "markdown-preview-view";
   document.body.append(page);

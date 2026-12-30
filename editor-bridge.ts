@@ -6,16 +6,53 @@ import {
 } from "@codemirror/view";
 import { StateEffect, type Range, type Text } from "@codemirror/state";
 import { editorInfoField, type MarkdownFileInfo } from "obsidian";
-import { sentences, tokens } from "./core";
-import { pickWord, waves, wordData, type PickRange } from "./interaction";
+import { sentences } from "./core";
+import { plan } from "./reading-renderer";
+import { pickWord, type PickRange } from "./interaction";
 import type { Relations } from "./lesson";
 
-// 只装饰带 lx 句块 ID 的普通课文行。编辑器的 DOM 由 CodeMirror 管理，不能用阅读模式的替换节点操作。
-function readLine(doc: Text, at: number) {
+// 课文和例句共享装饰计划，源码只标记链接的显示部分。编辑器的 DOM 由 CodeMirror 管理，不能用阅读模式的替换节点操作。
+function readLine(doc: Text, at: number, corpus = false) {
   const line = doc.lineAt(at);
+  if (corpus) {
+    if (/^(#|---|<!--|```|~~~|\s*[-*] \[\[.*#\^lx-)/.test(line.text)) return;
+    return { id: "", line: line.text, offset: line.from };
+  }
   const row = sentences(line.text)[0];
-  if (!row || row.line.includes("[[")) return;
+  if (!row) return;
   return { ...row, offset: line.from };
+}
+const skipped = new WeakMap<Text, Set<number>>();
+function excludedLines(doc: Text) {
+  const cached = skipped.get(doc);
+  if (cached) return cached;
+  const lines = new Set<number>();
+  let fence = "",
+    yaml = false,
+    comment = false;
+  for (let i = 1; i <= doc.lines; i++) {
+    const s = doc.line(i).text.trim();
+    if (i === 1 && s === "---") yaml = true;
+    if (yaml) {
+      lines.add(i);
+      if (i > 1 && s === "---") yaml = false;
+      continue;
+    }
+    if (fence) {
+      lines.add(i);
+      if (s.startsWith(fence)) fence = "";
+      continue;
+    }
+    if (comment || s.includes("<!--")) {
+      lines.add(i);
+      comment = !s.includes("-->");
+      continue;
+    }
+    fence = s.match(/^(?:`{3,}|~{3,})/)?.[0] || "";
+    if (fence) lines.add(i);
+  }
+  skipped.set(doc, lines);
+  return lines;
 }
 export function editorBridge(host: {
   db: () => Relations | undefined;
@@ -37,7 +74,11 @@ export function editorBridge(host: {
   function decorate(view: EditorView) {
     const source = infoFor(view)?.file?.path,
       db = host.db();
-    if (!source?.startsWith("01 Reading/") || !db) return Decoration.none;
+    const corpus = source?.startsWith("07 Corpus/Sentences/");
+    if (!source || (!source.startsWith("01 Reading/") && !corpus) || !db)
+      return Decoration.none;
+    // 语料只装饰可读文本，排除 YAML、围栏代码和注释。按不可变文档缓存，滚动时复用。
+    const excluded = corpus ? excludedLines(view.state.doc) : undefined;
     const marks: Range<Decoration>[] = [];
     let last = -1;
     for (const visible of view.visibleRanges) {
@@ -46,29 +87,31 @@ export function editorBridge(host: {
         p = line.to + 1;
         if (line.number <= last) continue;
         last = line.number;
-        const row = readLine(view.state.doc, line.from);
+        if (excluded?.has(last)) continue;
+        const row = readLine(view.state.doc, line.from, corpus);
         if (!row) continue;
-        for (const word of tokens(row.line)) {
-          const { class: cls, ...attributes } = wordData(
-            db.index,
-            source,
-            row.id,
-            word,
-          );
+        const model = plan(db.index, source, row, db);
+        for (const { word, raw, attrs } of model.words) {
+          if ((corpus || word.target) && !attrs["data-mousa-file"]) continue;
+          const { class: cls, ...attributes } = attrs;
           marks.push(
             Decoration.mark({ class: cls, attributes }).range(
-              line.from + word.start,
-              line.from + word.end,
+              line.from + raw,
+              line.from + raw + word.form.length,
             ),
           );
         }
-        for (const r of waves(db, source, row))
-          marks.push(
-            Decoration.mark({ class: "mousa-example" }).range(
-              line.from + r.from,
-              line.from + r.to,
-            ),
-          );
+        for (const span of model.spans) {
+          const from = model.positions[span.from],
+            to = model.positions[Math.min(span.to, model.positions.length) - 1];
+          if (from !== undefined && to !== undefined && from <= to)
+            marks.push(
+              Decoration.mark({ class: "mousa-example" }).range(
+                line.from + from,
+                line.from + to + 1,
+              ),
+            );
+        }
       }
     }
     return Decoration.set(marks, true);
@@ -172,7 +215,11 @@ export function editorBridge(host: {
             !v.state.selection.main.empty
           )
             return;
-          const row = readLine(v.state.doc, v.posAtDOM(el));
+          const row = readLine(
+            v.state.doc,
+            v.posAtDOM(el),
+            source.startsWith("07 Corpus/Sentences/"),
+          );
           if (row && row.id === el.dataset.mousaId)
             host.hover(el, pickWord(source, row, el), info);
         },
@@ -192,7 +239,7 @@ export function editorBridge(host: {
           )
             return false;
           e.preventDefault();
-          host.jump(file, source);
+          host.jump(file + (hit(e)?.dataset.mousaAnchor || ""), source);
           return true;
         },
       },

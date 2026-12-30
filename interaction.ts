@@ -1,3 +1,4 @@
+import catalog from "./markers.json";
 import { Index, sentences, tokens } from "./core";
 import { key, target, Relations } from "./lesson";
 
@@ -7,20 +8,26 @@ export type Point = { id: string; line: string; at: number };
 export type PickRange = { source: string; first: Point; last: Point };
 export type Row = ReturnType<typeof sentences>[number];
 // 声明顺序即录入菜单的顺序。菜单与阅读、编辑模式共用同一份词性表。
-export const colors: Record<string, string> = {
-  名词: "noun",
-  动词: "verb",
-  形容词: "adj",
-  副词: "adv",
-  冠词: "article",
-  代词: "pron",
-  介词: "prep",
-  连词: "conj",
-  小品词: "particle",
-  数词: "number",
-  感叹词: "interj",
-  未分类: "other",
-};
+export const markers: Record<
+  string,
+  { id: string; color: string; sample: string }
+> = catalog;
+export const colors: Record<string, string> = Object.fromEntries(
+  Object.entries(markers).map(([label, item]) => [label, item.id]),
+);
+// 统一阅读、编辑及旧双链的着色规则。没有匹配的词与已建档但未分类的词使用不同色号。
+export function highlightData(
+  entry: Index["entries"][number] | undefined,
+  source: string,
+) {
+  const fresh = !!entry && !!source && target(entry.firstUnit) === key(source);
+  return {
+    class: `mousa-form-highlight${fresh ? " mousa-new" : ""}`,
+    "data-mousa-pos": entry
+      ? colors[String(entry.pos || "").trim()] || "other"
+      : "unknown",
+  };
+}
 export function wordData(
   index: Index,
   source: string,
@@ -28,16 +35,21 @@ export function wordData(
   word: ReturnType<typeof tokens>[number],
 ) {
   const hit = index.resolveWord(word, id);
-  const entry = hit?.entry;
+  // 显式词条链接优先于拼写推断；义项锚点只负责导航，不混进词条文件名。
+  const entry = word.target
+    ? index.entries.find((e) => key(e.name) === target(word.target))
+    : hit?.entry;
+  const anchor = word.target.includes("#")
+    ? word.target.slice(word.target.indexOf("#"))
+    : "";
   const file = entry ? `02 Lexicon/${entry.name}.md` : "";
-  const fresh = !!entry && !!source && target(entry.firstUnit) === key(source);
   return {
-    class: `mousa-form-highlight${fresh ? " mousa-new" : ""}`,
-    "data-mousa-pos": colors[entry?.pos || ""] || "other",
+    ...highlightData(entry, source),
     "data-mousa-key": `${id}:${word.ordinal}:${word.form}`,
     "data-mousa-file": file,
     "data-mousa-form": word.form,
-    "data-mousa-analysis": hit?.label || "",
+    "data-mousa-analysis": hit?.entry === entry ? hit?.label || "" : "",
+    "data-mousa-anchor": anchor,
     "data-mousa-from": String(word.start),
     "data-mousa-to": String(word.end),
     "data-mousa-id": id,
@@ -94,9 +106,9 @@ export function pickWord(source: string, row: Row, el: HTMLElement): PickRange {
 }
 export function selectionFromDOM(
   range: Range,
-  blocks: WeakMap<Element, { source: string; row: Row }>,
+  blocks: WeakMap<Element, { source: string; row: Row; positions?: number[] }>,
 ) {
-  const endPoint = (node: Node, n: number) => {
+  const endPoint = (node: Node, n: number, end = false) => {
     const el = (
       node.nodeType === 1 ? (node as Element) : node.parentElement
     )?.closest("[data-mousa-block]");
@@ -105,71 +117,25 @@ export function selectionFromDOM(
     const before = el.ownerDocument.createRange();
     before.selectNodeContents(el);
     before.setEnd(node, n);
+    const length = before.toString().length;
+    const positions = info.positions;
+    const at = positions
+      ? end && length
+        ? (positions[length - 1] ?? length - 1) + 1
+        : (positions[length] ?? info.row.line.length)
+      : length;
     return {
       root: el.closest(".markdown-preview-view") || el.getRootNode(),
       source: info.source,
       point: {
         line: info.row.line,
         id: info.row.id,
-        at: before.toString().length,
+        at,
       },
     };
   };
   const a = endPoint(range.startContainer, range.startOffset),
-    z = endPoint(range.endContainer, range.endOffset);
+    z = endPoint(range.endContainer, range.endOffset, true);
   if (!a || !z || a.source !== z.source || a.root !== z.root) return;
   return { source: a.source, first: a.point, last: z.point };
-}
-
-// 只处理由 Moûsa 导入的纯文本段落。保留宿主原有的隐藏块锚点及节点，卸载时原样归还。
-export function renderRow(
-  el: HTMLElement,
-  row: Row,
-  source: string,
-  db: Relations,
-  bind: (node: HTMLElement, pick: PickRange) => void,
-) {
-  const doc = el.ownerDocument,
-    frag = doc.createDocumentFragment(),
-    ranges = waves(db, source, row);
-  const text = (parent: Node, from: number, to: number) => {
-    let at = from;
-    for (const span of ranges) {
-      const left = Math.max(from, span.from),
-        right = Math.min(to, span.to);
-      if (left >= right) continue;
-      if (left > at)
-        parent.appendChild(doc.createTextNode(row.line.slice(at, left)));
-      const wave = doc.createElement("span");
-      wave.className = "mousa-example";
-      wave.textContent = row.line.slice(left, right);
-      parent.appendChild(wave);
-      at = right;
-    }
-    if (at < to) parent.appendChild(doc.createTextNode(row.line.slice(at, to)));
-  };
-  let at = 0;
-  for (const w of tokens(row.line)) {
-    text(frag, at, w.start);
-    const node = doc.createElement("span");
-    for (const [name, value] of Object.entries(
-      wordData(db.index, source, row.id, w),
-    ))
-      node.setAttribute(name, value);
-    text(node, w.start, w.end);
-    bind(node, pickWord(source, row, node));
-    frag.append(node);
-    at = w.end;
-  }
-  text(frag, at, row.line.length);
-  const originals = Array.from(el.childNodes);
-  el.dataset.mousaBlock = row.id;
-  el.replaceChildren(
-    frag,
-    ...originals.filter((n) => n.nodeType === 1 && !n.textContent),
-  );
-  return () => {
-    delete el.dataset.mousaBlock;
-    el.replaceChildren(...originals);
-  };
 }

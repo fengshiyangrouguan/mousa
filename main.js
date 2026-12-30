@@ -330,6 +330,70 @@ function excerpt(raw, start2, end2) {
   return picked;
 }
 
+// markers.json
+var markers_default = {
+  \u540D\u8BCD: {
+    id: "noun",
+    color: "#4bb1fb",
+    sample: "\u1F00\u03B3\u03C1\u03CC\u03C2"
+  },
+  \u52A8\u8BCD: {
+    id: "verb",
+    color: "#fca641",
+    sample: "\u03BF\u1F30\u03BA\u03B5\u1FD6"
+  },
+  \u5F62\u5BB9\u8BCD: {
+    id: "adj",
+    color: "#3fc58c",
+    sample: "\u03BA\u03B1\u03BB\u03CC\u03C2"
+  },
+  \u526F\u8BCD: {
+    id: "adv",
+    color: "#c87df5",
+    sample: "\u1F00\u03B5\u03AF"
+  },
+  \u51A0\u8BCD: {
+    id: "article",
+    color: "#e0ca2f",
+    sample: "\u1F41"
+  },
+  \u4EE3\u8BCD: {
+    id: "pron",
+    color: "#38c4c6",
+    sample: "\u1F10\u03B3\u03CE"
+  },
+  \u4ECB\u8BCD: {
+    id: "prep",
+    color: "#f06997",
+    sample: "\u1F10\u03BD"
+  },
+  \u8FDE\u8BCD: {
+    id: "conj",
+    color: "#94c236",
+    sample: "\u03BA\u03B1\u03AF"
+  },
+  \u5C0F\u54C1\u8BCD: {
+    id: "particle",
+    color: "#7e85f7",
+    sample: "\u03B4\u03AD"
+  },
+  \u6570\u8BCD: {
+    id: "number",
+    color: "#c19955",
+    sample: "\u03B4\u03CD\u03BF"
+  },
+  \u611F\u53F9\u8BCD: {
+    id: "interj",
+    color: "#f66757",
+    sample: "\u1F66"
+  },
+  \u672A\u5206\u7C7B: {
+    id: "other",
+    color: "#9ca9b7",
+    sample: "\u03BB\u03CC\u03B3\u03BF\u03C2"
+  }
+};
+
 // lesson.ts
 function key(path) {
   return path.trim().split("/").pop().replace(/\.md$/, "").normalize("NFC");
@@ -482,6 +546,213 @@ function summarize(name, raw, db) {
   return before + start + "\n\n" + body + "\n\n" + after;
 }
 
+// interaction.ts
+var markers = markers_default;
+var colors = Object.fromEntries(
+  Object.entries(markers).map(([label, item]) => [label, item.id])
+);
+function highlightData(entry, source) {
+  const fresh = !!entry && !!source && target(entry.firstUnit) === key(source);
+  return {
+    class: `mousa-form-highlight${fresh ? " mousa-new" : ""}`,
+    "data-mousa-pos": entry ? colors[String(entry.pos || "").trim()] || "other" : "unknown"
+  };
+}
+function wordData(index, source, id, word) {
+  const hit = index.resolveWord(word, id);
+  const entry = word.target ? index.entries.find((e) => key(e.name) === target(word.target)) : hit?.entry;
+  const anchor = word.target.includes("#") ? word.target.slice(word.target.indexOf("#")) : "";
+  const file = entry ? `02 Lexicon/${entry.name}.md` : "";
+  return {
+    ...highlightData(entry, source),
+    "data-mousa-key": `${id}:${word.ordinal}:${word.form}`,
+    "data-mousa-file": file,
+    "data-mousa-form": word.form,
+    "data-mousa-analysis": hit?.entry === entry ? hit?.label || "" : "",
+    "data-mousa-anchor": anchor,
+    "data-mousa-from": String(word.start),
+    "data-mousa-to": String(word.end),
+    "data-mousa-id": id
+  };
+}
+function waves(db, source, row) {
+  const spans = (db.origins.get(key(source)) || []).map((x) => x.span).filter((s) => s.id === row.id && s.from < row.line.length && s.to > s.from).sort((a, b) => a.from - b.from);
+  const out = [];
+  for (const span of spans) {
+    const to = Math.min(row.line.length, span.to), prev = out.at(-1);
+    if (prev && span.from <= prev.to) prev.to = Math.max(prev.to, to);
+    else out.push({ from: Math.max(0, span.from), to });
+  }
+  return out;
+}
+function locate(raw, pick) {
+  const rows2 = sentences(raw);
+  const offset = (p) => {
+    const found = rows2.filter((r) => r.id === p.id);
+    if (found.length !== 1 || found[0].line !== p.line || p.at < 0 || p.at > p.line.length)
+      throw Error("\u539F\u53E5\u53D1\u751F\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+    return found[0].offset + p.at;
+  };
+  const a = offset(pick.first), z = offset(pick.last);
+  if (z <= a) throw Error("\u9009\u533A\u4F4D\u7F6E\u65E0\u6548\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+  return { a, z, rows: rows2, row: rows2.find((r) => r.id === pick.first.id) };
+}
+function selectedWord(pick) {
+  if (pick.first.id !== pick.last.id) return;
+  const matches = tokens(pick.first.line).filter(
+    (w) => w.start < pick.last.at && w.end > pick.first.at
+  );
+  return matches.length === 1 ? matches[0] : void 0;
+}
+function pickWord(source, row, el) {
+  const { line, id } = row;
+  return {
+    source,
+    first: { line, id, at: Number(el.dataset.mousaFrom) },
+    last: { line, id, at: Number(el.dataset.mousaTo) }
+  };
+}
+function selectionFromDOM(range, blocks) {
+  const endPoint = (node, n, end2 = false) => {
+    const el = (node.nodeType === 1 ? node : node.parentElement)?.closest("[data-mousa-block]");
+    const info = el && blocks.get(el);
+    if (!el || !info) return;
+    const before = el.ownerDocument.createRange();
+    before.selectNodeContents(el);
+    before.setEnd(node, n);
+    const length = before.toString().length;
+    const positions = info.positions;
+    const at = positions ? end2 && length ? (positions[length - 1] ?? length - 1) + 1 : positions[length] ?? info.row.line.length : length;
+    return {
+      root: el.closest(".markdown-preview-view") || el.getRootNode(),
+      source: info.source,
+      point: {
+        line: info.row.line,
+        id: info.row.id,
+        at
+      }
+    };
+  };
+  const a = endPoint(range.startContainer, range.startOffset), z = endPoint(range.endContainer, range.endOffset, true);
+  if (!a || !z || a.source !== z.source || a.root !== z.root) return;
+  return { source: a.source, first: a.point, last: z.point };
+}
+
+// reading-renderer.ts
+function projection(line) {
+  const text = strip(line), positions = [];
+  let cursor = 0;
+  for (const m of line.matchAll(
+    /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g
+  )) {
+    for (; cursor < m.index; cursor++) positions.push(cursor);
+    const shown = m[2] ?? m[1], start2 = m.index + (m[2] === void 0 ? 2 : m[0].lastIndexOf("|") + 1);
+    for (let i = 0; i < shown.length; i++) positions.push(start2 + i);
+    cursor = m.index + m[0].length;
+  }
+  for (; cursor < line.length; cursor++) positions.push(cursor);
+  return { text, positions };
+}
+function plan(index, source, row, db) {
+  const map = projection(row.line);
+  const code = [...row.line.matchAll(/`+[^`]*`+/g)];
+  const words = tokens(row.line).filter(
+    (w) => simple.test(w.form) && !code.some(
+      (m) => w.start >= m.index && w.start < m.index + m[0].length
+    )
+  ).map((word) => {
+    const prefix = word.target ? row.line.slice(word.start, word.end).lastIndexOf("|") + 1 || 2 : 0;
+    const raw = word.start + prefix;
+    const start2 = map.positions.indexOf(raw);
+    return {
+      word,
+      start: start2,
+      end: start2 + word.form.length,
+      raw,
+      attrs: wordData(index, source, row.id, word)
+    };
+  }).filter((w) => w.start >= 0);
+  return { ...map, words, spans: db ? waves(db, source, row) : [] };
+}
+function renderBlock(el, index, source, hooks, row, db) {
+  const noop = () => {
+  };
+  if (el.closest("a,pre,code,.metadata-container,.mousa-form-highlight") || el.querySelector(".mousa-form-highlight") || el.hasAttribute("data-mousa-block"))
+    return noop;
+  const doc = el.ownerDocument, content = el.textContent || "";
+  let visible = "";
+  const walker = doc.createTreeWalker(el, 4), leaves = [];
+  let offset = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const skip = node.parentElement?.closest(
+      "code,pre,textarea,button,script,style,.metadata-container,.mousa-hover-card,.internal-embed,a:not(.internal-link)"
+    );
+    if (!skip) leaves.push({ node, offset });
+    visible += skip ? "\xB7".repeat(node.length) : node.data;
+    offset += node.length;
+  }
+  const current = row ?? { id: "", line: visible, offset: 0 };
+  const model = plan(index, source, current, db);
+  if (row && content.trimEnd() !== model.text.trimEnd()) return noop;
+  const undo = [];
+  if (row) el.dataset.mousaBlock = row.id;
+  function append2(parent, from, to) {
+    let at = from;
+    for (const s of model.spans) {
+      const left = Math.max(s.from, from), right = Math.min(to, s.to);
+      if (left >= right) continue;
+      if (left > at)
+        parent.appendChild(doc.createTextNode(content.slice(at, left)));
+      const wave = doc.createElement("span");
+      wave.className = "mousa-example";
+      wave.textContent = content.slice(left, right);
+      parent.appendChild(wave);
+      at = right;
+    }
+    if (at < to) parent.appendChild(doc.createTextNode(content.slice(at, to)));
+  }
+  for (const { node, offset: offset2 } of leaves) {
+    const anchor = node.parentElement?.closest("a");
+    const dest = anchor?.dataset.href;
+    const file = dest && hooks.link(dest.split("#")[0]);
+    if (anchor && (!file || anchor.textContent !== node.data || !simple.test(node.data)))
+      continue;
+    const end2 = offset2 + node.length;
+    const original = anchor || node, frag = doc.createDocumentFragment();
+    let at = offset2;
+    for (const item of model.words) {
+      if (item.start < offset2 || item.end > end2) continue;
+      const attrs = file ? wordData(index, source, current.id, {
+        ...item.word,
+        target: file.slice("02 Lexicon/".length, -3) + (dest?.includes("#") ? dest.slice(dest.indexOf("#")) : "")
+      }) : item.attrs;
+      if (!attrs["data-mousa-file"] && (!row || item.word.target)) continue;
+      append2(frag, at, item.start);
+      const mark = doc.createElement("span");
+      for (const [k, v] of Object.entries(attrs)) mark.setAttribute(k, v);
+      append2(mark, item.start, item.end);
+      hooks.bind(mark, pickWord(source, current, mark));
+      frag.append(mark);
+      at = item.end;
+    }
+    if (at === offset2 && !model.spans.some((s) => s.from < end2 && s.to > offset2))
+      continue;
+    append2(frag, at, end2);
+    const nodes = Array.from(frag.childNodes);
+    original.replaceWith(frag);
+    undo.push(() => {
+      if (!nodes[0]?.parentNode) return;
+      nodes[0].replaceWith(original);
+      for (const n of nodes.slice(1)) n.remove();
+    });
+  }
+  return () => {
+    if (row) delete el.dataset.mousaBlock;
+    for (const restore of undo) restore();
+  };
+}
+
 // source-index.ts
 var SourceIndex = class {
   blocks = /* @__PURE__ */ new Map();
@@ -541,147 +812,45 @@ var SourceIndex = class {
 var import_view = require("@codemirror/view");
 var import_state = require("@codemirror/state");
 var import_obsidian = require("obsidian");
-
-// interaction.ts
-var colors = {
-  \u540D\u8BCD: "noun",
-  \u52A8\u8BCD: "verb",
-  \u5F62\u5BB9\u8BCD: "adj",
-  \u526F\u8BCD: "adv",
-  \u51A0\u8BCD: "article",
-  \u4EE3\u8BCD: "pron",
-  \u4ECB\u8BCD: "prep",
-  \u8FDE\u8BCD: "conj",
-  \u5C0F\u54C1\u8BCD: "particle",
-  \u6570\u8BCD: "number",
-  \u611F\u53F9\u8BCD: "interj",
-  \u672A\u5206\u7C7B: "other"
-};
-function wordData(index, source, id, word) {
-  const hit = index.resolveWord(word, id);
-  const entry = hit?.entry;
-  const file = entry ? `02 Lexicon/${entry.name}.md` : "";
-  const fresh = !!entry && !!source && target(entry.firstUnit) === key(source);
-  return {
-    class: `mousa-form-highlight${fresh ? " mousa-new" : ""}`,
-    "data-mousa-pos": colors[entry?.pos || ""] || "other",
-    "data-mousa-key": `${id}:${word.ordinal}:${word.form}`,
-    "data-mousa-file": file,
-    "data-mousa-form": word.form,
-    "data-mousa-analysis": hit?.label || "",
-    "data-mousa-from": String(word.start),
-    "data-mousa-to": String(word.end),
-    "data-mousa-id": id
-  };
-}
-function waves(db, source, row) {
-  const spans = (db.origins.get(key(source)) || []).map((x) => x.span).filter((s) => s.id === row.id && s.from < row.line.length && s.to > s.from).sort((a, b) => a.from - b.from);
-  const out = [];
-  for (const span of spans) {
-    const to = Math.min(row.line.length, span.to), prev = out.at(-1);
-    if (prev && span.from <= prev.to) prev.to = Math.max(prev.to, to);
-    else out.push({ from: Math.max(0, span.from), to });
-  }
-  return out;
-}
-function locate(raw, pick) {
-  const rows2 = sentences(raw);
-  const offset = (p) => {
-    const found = rows2.filter((r) => r.id === p.id);
-    if (found.length !== 1 || found[0].line !== p.line || p.at < 0 || p.at > p.line.length)
-      throw Error("\u539F\u53E5\u53D1\u751F\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
-    return found[0].offset + p.at;
-  };
-  const a = offset(pick.first), z = offset(pick.last);
-  if (z <= a) throw Error("\u9009\u533A\u4F4D\u7F6E\u65E0\u6548\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
-  return { a, z, rows: rows2, row: rows2.find((r) => r.id === pick.first.id) };
-}
-function selectedWord(pick) {
-  if (pick.first.id !== pick.last.id) return;
-  const matches = tokens(pick.first.line).filter(
-    (w) => w.start < pick.last.at && w.end > pick.first.at
-  );
-  return matches.length === 1 ? matches[0] : void 0;
-}
-function pickWord(source, row, el) {
-  const { line, id } = row;
-  return {
-    source,
-    first: { line, id, at: Number(el.dataset.mousaFrom) },
-    last: { line, id, at: Number(el.dataset.mousaTo) }
-  };
-}
-function selectionFromDOM(range, blocks) {
-  const endPoint = (node, n) => {
-    const el = (node.nodeType === 1 ? node : node.parentElement)?.closest("[data-mousa-block]");
-    const info = el && blocks.get(el);
-    if (!el || !info) return;
-    const before = el.ownerDocument.createRange();
-    before.selectNodeContents(el);
-    before.setEnd(node, n);
-    return {
-      root: el.closest(".markdown-preview-view") || el.getRootNode(),
-      source: info.source,
-      point: {
-        line: info.row.line,
-        id: info.row.id,
-        at: before.toString().length
-      }
-    };
-  };
-  const a = endPoint(range.startContainer, range.startOffset), z = endPoint(range.endContainer, range.endOffset);
-  if (!a || !z || a.source !== z.source || a.root !== z.root) return;
-  return { source: a.source, first: a.point, last: z.point };
-}
-function renderRow(el, row, source, db, bind) {
-  const doc = el.ownerDocument, frag = doc.createDocumentFragment(), ranges = waves(db, source, row);
-  const text = (parent, from, to) => {
-    let at2 = from;
-    for (const span of ranges) {
-      const left = Math.max(from, span.from), right = Math.min(to, span.to);
-      if (left >= right) continue;
-      if (left > at2)
-        parent.appendChild(doc.createTextNode(row.line.slice(at2, left)));
-      const wave = doc.createElement("span");
-      wave.className = "mousa-example";
-      wave.textContent = row.line.slice(left, right);
-      parent.appendChild(wave);
-      at2 = right;
-    }
-    if (at2 < to) parent.appendChild(doc.createTextNode(row.line.slice(at2, to)));
-  };
-  let at = 0;
-  for (const w of tokens(row.line)) {
-    text(frag, at, w.start);
-    const node = doc.createElement("span");
-    for (const [name, value] of Object.entries(
-      wordData(db.index, source, row.id, w)
-    ))
-      node.setAttribute(name, value);
-    text(node, w.start, w.end);
-    bind(node, pickWord(source, row, node));
-    frag.append(node);
-    at = w.end;
-  }
-  text(frag, at, row.line.length);
-  const originals = Array.from(el.childNodes);
-  el.dataset.mousaBlock = row.id;
-  el.replaceChildren(
-    frag,
-    ...originals.filter((n) => n.nodeType === 1 && !n.textContent)
-  );
-  return () => {
-    delete el.dataset.mousaBlock;
-    el.replaceChildren(...originals);
-  };
-}
-
-// editor-bridge.ts
-function readLine(doc, at) {
+function readLine(doc, at, corpus = false) {
   const line = doc.lineAt(at);
+  if (corpus) {
+    if (/^(#|---|<!--|```|~~~|\s*[-*] \[\[.*#\^lx-)/.test(line.text)) return;
+    return { id: "", line: line.text, offset: line.from };
+  }
   const row = sentences(line.text)[0];
-  if (!row || row.line.includes("[[")) return;
+  if (!row) return;
   return { ...row, offset: line.from };
+}
+var skipped = /* @__PURE__ */ new WeakMap();
+function excludedLines(doc) {
+  const cached = skipped.get(doc);
+  if (cached) return cached;
+  const lines = /* @__PURE__ */ new Set();
+  let fence = "", yaml = false, comment = false;
+  for (let i = 1; i <= doc.lines; i++) {
+    const s = doc.line(i).text.trim();
+    if (i === 1 && s === "---") yaml = true;
+    if (yaml) {
+      lines.add(i);
+      if (i > 1 && s === "---") yaml = false;
+      continue;
+    }
+    if (fence) {
+      lines.add(i);
+      if (s.startsWith(fence)) fence = "";
+      continue;
+    }
+    if (comment || s.includes("<!--")) {
+      lines.add(i);
+      comment = !s.includes("-->");
+      continue;
+    }
+    fence = s.match(/^(?:`{3,}|~{3,})/)?.[0] || "";
+    if (fence) lines.add(i);
+  }
+  skipped.set(doc, lines);
+  return lines;
 }
 function editorBridge(host) {
   const refresh = import_state.StateEffect.define();
@@ -689,7 +858,10 @@ function editorBridge(host) {
   const infoFor = (view) => view.state.field(import_obsidian.editorInfoField, false);
   function decorate(view) {
     const source = infoFor(view)?.file?.path, db = host.db();
-    if (!source?.startsWith("01 Reading/") || !db) return import_view.Decoration.none;
+    const corpus = source?.startsWith("07 Corpus/Sentences/");
+    if (!source || !source.startsWith("01 Reading/") && !corpus || !db)
+      return import_view.Decoration.none;
+    const excluded = corpus ? excludedLines(view.state.doc) : void 0;
     const marks = [];
     let last = -1;
     for (const visible of view.visibleRanges) {
@@ -698,29 +870,30 @@ function editorBridge(host) {
         p = line.to + 1;
         if (line.number <= last) continue;
         last = line.number;
-        const row = readLine(view.state.doc, line.from);
+        if (excluded?.has(last)) continue;
+        const row = readLine(view.state.doc, line.from, corpus);
         if (!row) continue;
-        for (const word of tokens(row.line)) {
-          const { class: cls, ...attributes } = wordData(
-            db.index,
-            source,
-            row.id,
-            word
-          );
+        const model = plan(db.index, source, row, db);
+        for (const { word, raw, attrs } of model.words) {
+          if ((corpus || word.target) && !attrs["data-mousa-file"]) continue;
+          const { class: cls, ...attributes } = attrs;
           marks.push(
             import_view.Decoration.mark({ class: cls, attributes }).range(
-              line.from + word.start,
-              line.from + word.end
+              line.from + raw,
+              line.from + raw + word.form.length
             )
           );
         }
-        for (const r of waves(db, source, row))
-          marks.push(
-            import_view.Decoration.mark({ class: "mousa-example" }).range(
-              line.from + r.from,
-              line.from + r.to
-            )
-          );
+        for (const span of model.spans) {
+          const from = model.positions[span.from], to = model.positions[Math.min(span.to, model.positions.length) - 1];
+          if (from !== void 0 && to !== void 0 && from <= to)
+            marks.push(
+              import_view.Decoration.mark({ class: "mousa-example" }).range(
+                line.from + from,
+                line.from + to + 1
+              )
+            );
+        }
       }
     }
     return import_view.Decoration.set(marks, true);
@@ -799,7 +972,11 @@ function editorBridge(host) {
           const el = hit(e), info = infoFor(v), source = info?.file?.path;
           if (!el || !info?.editor || !source || e.buttons || !v.state.selection.main.empty)
             return;
-          const row = readLine(v.state.doc, v.posAtDOM(el));
+          const row = readLine(
+            v.state.doc,
+            v.posAtDOM(el),
+            source.startsWith("07 Corpus/Sentences/")
+          );
           if (row && row.id === el.dataset.mousaId)
             host.hover(el, pickWord(source, row, el), info);
         },
@@ -813,7 +990,7 @@ function editorBridge(host) {
           if (!file || !source || !(e.ctrlKey || e.metaKey) || !v.state.selection.main.empty)
             return false;
           e.preventDefault();
-          host.jump(file, source);
+          host.jump(file + (hit(e)?.dataset.mousaAnchor || ""), source);
           return true;
         }
       }
@@ -1213,7 +1390,7 @@ var Mousa = class extends import_obsidian2.Plugin {
   }
   enterWord(node, pick, editor) {
     if (node.ownerDocument.getSelection()?.isCollapsed === false) return;
-    this.intents.set(node, { pick, editor });
+    if (pick.first.id) this.intents.set(node, { pick, editor });
     this.hover.enter(node, 360);
   }
   selectTools(node, pick, rect, editor) {
@@ -1223,6 +1400,10 @@ var Mousa = class extends import_obsidian2.Plugin {
     if (!word && pick.first.id === pick.last.id && tokens(pick.first.line.slice(pick.first.at, pick.last.at)).length < 2)
       return;
     const hit = word && this.readingDB?.index.resolveWord(word, pick.first.id);
+    if (word?.target && !this.readingDB?.index.entries.some(
+      (e) => key(e.name) === target(word.target)
+    ))
+      return;
     const intent = { pick, editor };
     void this.showPopover(node, intent, rect, word, hit).catch(problem);
   }
@@ -1272,7 +1453,7 @@ var Mousa = class extends import_obsidian2.Plugin {
     this.removePopover();
     const version = this.cardVersion, intent = selection || this.intents.get(target2);
     const sentence = !!selection && !selected;
-    const path = selection ? hit ? `${lex}${hit.entry.name}.md` : "" : target2.dataset.mousaFile;
+    const path = selection ? selected?.target ? `${lex}${target(selected.target)}.md` : hit ? `${lex}${hit.entry.name}.md` : "" : target2.dataset.mousaFile;
     const form = selected?.form || target2.dataset.mousaForm;
     const activeWord = selected || intent && selectedWord(intent.pick);
     const matches = (activeWord && intent ? this.readingDB?.index.matches(activeWord, intent.pick.first.id) : this.readingDB?.index.get(form || "")) || [];
@@ -1298,12 +1479,18 @@ var Mousa = class extends import_obsidian2.Plugin {
       });
       actions.append(button2);
     };
+    const anchorLink = selected?.target?.includes("#") ? selected.target.slice(selected.target.indexOf("#")) : target2.dataset.mousaAnchor || "";
+    const openEntry = (file2) => anchorLink ? this.app.workspace.openLinkText(
+      file2.path + anchorLink,
+      intent?.pick.source || "",
+      "tab"
+    ) : this.openFile(file2);
     if (intent) {
       if (sentence) {
         button("\u6458\u5F55\u4F8B\u53E5", () => this.runTool(intent, "extract"));
         button("\u67E5\u770B\u5173\u8054\u4F8B\u53E5", () => this.runTool(intent, "related"));
       } else if (file instanceof import_obsidian2.TFile) {
-        button("\u6253\u5F00\u8BCD\u6761", () => this.openFile(file));
+        button("\u6253\u5F00\u8BCD\u6761", () => openEntry(file));
         const labels = analyses(
           matches.filter((h) => h.entry.name === file.basename).map((h) => h.label)
         );
@@ -1369,7 +1556,7 @@ var Mousa = class extends import_obsidian2.Plugin {
       if (relevant.length && relevant.every((h) => h.host))
         line("\u9644\u52A0\u9510\u97F3 \xB7 \u540E\u63A5 " + relevant[0].host, "mousa-hover-meta");
       card.classList.add("has-entry");
-      if (!intent) card.addEventListener("click", () => this.openFile(file));
+      if (!intent) card.addEventListener("click", () => void openEntry(file));
     }
     if (!target2.isConnected || version !== this.cardVersion || this.readingStopped)
       return;
@@ -1416,7 +1603,7 @@ var Mousa = class extends import_obsidian2.Plugin {
       e.preventDefault();
       this.closeTools();
       void this.app.workspace.openLinkText(
-        file,
+        file + (node.dataset.mousaAnchor || ""),
         pick.source,
         e.ctrlKey || e.metaKey || e.type === "auxclick" ? "tab" : false
       ).catch(problem);
@@ -1432,87 +1619,34 @@ var Mousa = class extends import_obsidian2.Plugin {
   // 每个渲染片段独立回收；插件热关闭时也要归还 Obsidian 原来的链接节点。
   readingStopped = false;
   readingCleanups = /* @__PURE__ */ new Set();
-  decorateReading(el, index, source = "", block = "") {
-    const originals = /* @__PURE__ */ new Map();
-    const mark = (original, path, form, analysis = "") => {
-      const node = el.ownerDocument.createElement("span");
-      node.textContent = original.textContent;
-      node.className = "mousa-form-highlight";
-      node.tabIndex = 0;
-      node.setAttribute("role", "link");
-      node.dataset.mousaKey = `${path}:${form}`;
-      node.dataset.mousaFile = path;
-      node.dataset.mousaForm = form;
-      node.dataset.mousaAnalysis = analysis;
-      node.addEventListener("mouseenter", () => this.hover.enter(node, 180));
-      node.addEventListener("mouseleave", () => this.hover.leave(node));
-      const open = (event) => {
-        if (event.type === "click" && el.ownerDocument.getSelection()?.isCollapsed === false)
-          return;
-        event.preventDefault();
-        this.hover.dispose();
-        this.removePopover();
-        const tab = event.ctrlKey || event.metaKey || event.type === "auxclick";
-        void this.app.workspace.openLinkText(path, source, tab ? "tab" : false).catch(problem);
-      };
-      node.addEventListener("click", open);
-      node.addEventListener("auxclick", (e) => {
-        if (e.button === 1) open(e);
+  // 课文、例句和双链共用渲染器。只有有稳定句块的课文才注册可写选区。
+  renderReading(el, index, source = "", row, db) {
+    const clean = renderBlock(
+      el,
+      index,
+      source,
+      {
+        bind: (node, pick) => this.bindWord(node, pick),
+        link: (target2) => {
+          const f = this.app.metadataCache?.getFirstLinkpathDest(
+            target2,
+            source
+          );
+          return f?.path.startsWith(lex) ? f.path : void 0;
+        }
+      },
+      row,
+      db
+    );
+    if (row && el.dataset.mousaBlock === row.id)
+      this.blocks.set(el, {
+        source,
+        row,
+        positions: projection(row.line).positions
       });
-      node.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") open(e);
-      });
-      originals.set(node, original);
-      return node;
-    };
-    for (const link of el.querySelectorAll(
-      "a.internal-link[data-href]"
-    )) {
-      const form = link.textContent?.trim() || "";
-      const dest = link.dataset.href;
-      if (!simple.test(form) || dest.includes("#") || link.closest("pre,code,.metadata-container"))
-        continue;
-      const file = this.app.metadataCache.getFirstLinkpathDest(dest, source);
-      if (file?.path.startsWith(lex))
-        link.replaceWith(mark(link, file.path, form));
-    }
-    const owner = el.ownerDocument;
-    const walker = owner.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    const nodes = [];
-    while (walker.nextNode()) {
-      const node = walker.currentNode;
-      const parent = node.parentElement;
-      if (!parent || parent.closest(
-        "a, code, pre, textarea, script, style, .mousa-form-highlight, .mousa-hover-card"
-      ))
-        continue;
-      nodes.push(node);
-    }
-    let ordinal = 0;
-    for (const node of nodes) {
-      const text = node.nodeValue || "";
-      const words = tokens(text).flatMap((word) => {
-        const hit = index.resolveWord({ ...word, ordinal: ++ordinal }, block);
-        return hit ? [{ ...word, hit }] : [];
-      });
-      if (!words.length || !node.parentNode) continue;
-      const fragment = owner.createDocumentFragment();
-      let at = 0;
-      for (const word of words) {
-        fragment.append(owner.createTextNode(text.slice(at, word.start)));
-        const hit = word.hit.entry;
-        const original = owner.createTextNode(text.slice(word.start, word.end));
-        fragment.append(
-          mark(original, `${lex}${hit.name}.md`, word.form, word.hit.label)
-        );
-        at = word.end;
-      }
-      fragment.append(owner.createTextNode(text.slice(at)));
-      node.parentNode.replaceChild(fragment, node);
-    }
     return () => {
-      for (const [marker, original] of originals) marker.replaceWith(original);
-      originals.clear();
+      this.blocks.delete(el);
+      clean();
     };
   }
   v() {
@@ -1650,7 +1784,7 @@ var Mousa = class extends import_obsidian2.Plugin {
     for (const { file, path } of readings)
       index.add(path, await vault.cachedRead(file));
     let changed = 0;
-    const skipped = [];
+    const skipped2 = [];
     for (const file of [...this.files(lex), ...this.files(examples)]) {
       const raw = await vault.cachedRead(file);
       const updated = index.repair(raw, file.path.startsWith(examples));
@@ -1658,14 +1792,14 @@ var Mousa = class extends import_obsidian2.Plugin {
       if (updated === null || this.app.workspace.getLeavesOfType?.("markdown").some(
         ({ view }) => view instanceof import_obsidian2.MarkdownView && view.file === file && view.editor.getValue() !== raw
       )) {
-        skipped.push(file.basename);
+        skipped2.push(file.basename);
         continue;
       }
       if (this.readingStopped || readings.some((r) => r.path !== r.file.path))
         return;
       await vault.process(file, (current) => {
         if (current !== raw) {
-          skipped.push(file.basename);
+          skipped2.push(file.basename);
           return current;
         }
         changed++;
@@ -1673,9 +1807,9 @@ var Mousa = class extends import_obsidian2.Plugin {
       });
     }
     if (this.hover && !this.readingStopped) await this.loadReading();
-    if (report || changed || skipped.length)
+    if (report || changed || skipped2.length)
       new import_obsidian2.Notice(
-        `Mo\xFBsa \xB7 \u5DF2\u4FEE\u590D ${changed} \u7BC7\u6765\u6E90` + (skipped.length ? `\uFF0C\u8DF3\u8FC7 ${skipped.length} \u7BC7\uFF08\u6765\u6E90\u4E0D\u552F\u4E00\u3001\u7F3A\u5931\u6216\u6B63\u5728\u7F16\u8F91\uFF09\uFF1A${skipped.slice(0, 4).join("\u3001")}` : "")
+        `Mo\xFBsa \xB7 \u5DF2\u4FEE\u590D ${changed} \u7BC7\u6765\u6E90` + (skipped2.length ? `\uFF0C\u8DF3\u8FC7 ${skipped2.length} \u7BC7\uFF08\u6765\u6E90\u4E0D\u552F\u4E00\u3001\u7F3A\u5931\u6216\u6B63\u5728\u7F16\u8F91\uFF09\uFF1A${skipped2.slice(0, 4).join("\u3001")}` : "")
       );
   }
   async refresh() {
@@ -1737,6 +1871,25 @@ var Mousa = class extends import_obsidian2.Plugin {
   }
   async onload() {
     this.readingStopped = false;
+    this.addCommand({
+      id: "preview-markers",
+      name: "\u9884\u89C8\u8BCD\u6027\u8367\u5149\u7B14",
+      callback: () => {
+        const box = new Box(this.app, "\u8BCD\u6027\u8367\u5149\u7B14");
+        box.note(
+          "\u5728 Style Settings \u2192 Mo\xFBsa \xB7 \u8BCD\u6027\u8367\u5149\u7B14 \u4E2D\u8C03\u6574\u3002\u4E0B\u65B9\u6A21\u62DF\u672C\u8BFE\u751F\u8BCD\uFF0C\u60AC\u505C\u53EF\u67E5\u770B\u52A0\u6DF1\u6548\u679C\u3002"
+        );
+        const grid = box.contentEl.createEl("div");
+        grid.addClass("mousa-marker-grid");
+        for (const [label, { id, sample }] of Object.entries(markers)) {
+          const row = grid.createEl("div", { text: label + "\u3000" });
+          const word = row.createEl("span", { text: sample });
+          word.classList.add("mousa-form-highlight", "mousa-new");
+          word.dataset.mousaPos = id;
+        }
+        box.open();
+      }
+    });
     this.hover = new ReaderHover(this);
     this.register(() => window.clearTimeout(this.timer));
     this.register(() => {
@@ -1845,28 +1998,17 @@ var Mousa = class extends import_obsidian2.Plugin {
       const draw = (db) => {
         restore?.();
         restore = void 0;
-        if (source.startsWith(examples) || rows2.some((r) => r.line.includes("[["))) {
-          restore = this.decorateReading(el, db.index, source);
-          return;
-        }
         const paragraphs = el.matches("p") ? [el] : Array.from(el.querySelectorAll("p"));
         const undo = [];
-        for (const [i, p] of paragraphs.entries()) {
-          const row = rows2[i];
-          if (!row || p.textContent?.trimEnd() !== row.line || p.querySelector("a,code,pre,button,em,strong") || p.hasAttribute("data-mousa-block"))
-            continue;
-          this.blocks.set(p, { source, row });
-          const clean = renderRow(
-            p,
-            row,
-            source,
-            db,
-            (node, pick) => this.bindWord(node, pick)
+        const pending = [...rows2];
+        for (const p of paragraphs.length ? paragraphs : [el]) {
+          if (p.hasAttribute("data-mousa-block")) continue;
+          const i = pending.findIndex(
+            (r) => strip(r.line).trimEnd() === p.textContent?.trimEnd()
           );
-          undo.push(() => {
-            this.blocks.delete(p);
-            clean();
-          });
+          const row = i < 0 || source.startsWith(examples) ? void 0 : pending.splice(i, 1)[0];
+          if (source.startsWith(texts) && !row) continue;
+          undo.push(this.renderReading(p, db.index, source, row, db));
         }
         restore = () => undo.forEach((fn) => fn());
       };
@@ -1883,6 +2025,7 @@ var Mousa = class extends import_obsidian2.Plugin {
       if (this.readingDB) draw(this.readingDB);
     });
     this.app.workspace.onLayoutReady(() => {
+      this.app.workspace.trigger?.("parse-style-settings");
       if (!this.readingStopped) {
         this.rebuildPending = true;
         void this.loadReading().catch(problem);

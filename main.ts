@@ -1,9 +1,10 @@
+import { projection, renderBlock } from "./reading-renderer";
 import { SourceIndex } from "./source-index";
 import { editorBridge } from "./editor-bridge";
 import {
   colors,
+  markers,
   locate,
-  renderRow,
   selectedWord,
   selectionFromDOM,
   type Row,
@@ -258,7 +259,10 @@ export default class Mousa extends Plugin {
 
   private cardVersion = 0;
   // 两种视图只负责采集位置；以下操作不依赖活动标签页、全局光标或当前 DOM 选区。
-  private blocks = new WeakMap<Element, { source: string; row: Row }>();
+  private blocks = new WeakMap<
+    Element,
+    { source: string; row: Row; positions?: number[] }
+  >();
   private intents = new WeakMap<HTMLElement, Intent>();
   private readingDB?: Relations;
   private refreshEditor?: () => void;
@@ -284,7 +288,7 @@ export default class Mousa extends Plugin {
     editor?: MarkdownFileInfo,
   ) {
     if (node.ownerDocument.getSelection()?.isCollapsed === false) return;
-    this.intents.set(node, { pick, editor });
+    if (pick.first.id) this.intents.set(node, { pick, editor });
     this.hover.enter(node, 360);
   }
   private selectTools(
@@ -303,6 +307,13 @@ export default class Mousa extends Plugin {
     )
       return;
     const hit = word && this.readingDB?.index.resolveWord(word, pick.first.id);
+    if (
+      word?.target &&
+      !this.readingDB?.index.entries.some(
+        (e) => key(e.name) === sourceTarget(word.target),
+      )
+    )
+      return;
     const intent = { pick, editor };
     void this.showPopover(node, intent, rect, word, hit).catch(problem);
   }
@@ -378,9 +389,11 @@ export default class Mousa extends Plugin {
       intent = selection || this.intents.get(target);
     const sentence = !!selection && !selected;
     const path = selection
-      ? hit
-        ? `${lex}${hit.entry.name}.md`
-        : ""
+      ? selected?.target
+        ? `${lex}${sourceTarget(selected.target)}.md`
+        : hit
+          ? `${lex}${hit.entry.name}.md`
+          : ""
       : target.dataset.mousaFile;
     const form = selected?.form || target.dataset.mousaForm;
     const activeWord = selected || (intent && selectedWord(intent.pick));
@@ -411,12 +424,23 @@ export default class Mousa extends Plugin {
       });
       actions.append(button);
     };
+    const anchorLink = selected?.target?.includes("#")
+      ? selected.target.slice(selected.target.indexOf("#"))
+      : target.dataset.mousaAnchor || "";
+    const openEntry = (file: TFile) =>
+      anchorLink
+        ? this.app.workspace.openLinkText(
+            file.path + anchorLink,
+            intent?.pick.source || "",
+            "tab",
+          )
+        : this.openFile(file);
     if (intent) {
       if (sentence) {
         button("摘录例句", () => this.runTool(intent, "extract"));
         button("查看关联例句", () => this.runTool(intent, "related"));
       } else if (file instanceof TFile) {
-        button("打开词条", () => this.openFile(file));
+        button("打开词条", () => openEntry(file));
         const labels = analyses(
           matches
             .filter((h) => h.entry.name === file.basename)
@@ -494,7 +518,7 @@ export default class Mousa extends Plugin {
       if (relevant.length && relevant.every((h) => h.host))
         line("附加锐音 · 后接 " + relevant[0].host, "mousa-hover-meta");
       card.classList.add("has-entry");
-      if (!intent) card.addEventListener("click", () => this.openFile(file));
+      if (!intent) card.addEventListener("click", () => void openEntry(file));
     }
     if (
       !target.isConnected ||
@@ -546,7 +570,7 @@ export default class Mousa extends Plugin {
       this.closeTools();
       void this.app.workspace
         .openLinkText(
-          file,
+          file + (node.dataset.mousaAnchor || ""),
           pick.source,
           e.ctrlKey || e.metaKey || e.type === "auxclick" ? "tab" : false,
         )
@@ -563,112 +587,40 @@ export default class Mousa extends Plugin {
   // 每个渲染片段独立回收；插件热关闭时也要归还 Obsidian 原来的链接节点。
   private readingStopped = false;
   private readingCleanups = new Set<() => void>();
-  private decorateReading(
+  // 课文、例句和双链共用渲染器。只有有稳定句块的课文才注册可写选区。
+  private renderReading(
     el: HTMLElement,
     index: Index,
     source = "",
-    block = "",
+    row?: Row,
+    db?: Relations,
   ) {
-    const originals = new Map<HTMLElement, globalThis.Node>();
-    // 两类词次都用同一种临时显示节点。原双链留在 Markdown 中作为明确的消歧证据，
-    // 但不让阅读视图里的 a.internal-link 同时激活 Obsidian 整页预览。
-    const mark = (
-      original: globalThis.Node,
-      path: string,
-      form: string,
-      analysis = "",
-    ) => {
-      const node = el.ownerDocument.createElement("span");
-      node.textContent = original.textContent;
-      node.className = "mousa-form-highlight";
-      node.tabIndex = 0;
-      node.setAttribute("role", "link");
-      node.dataset.mousaKey = `${path}:${form}`;
-      node.dataset.mousaFile = path;
-      node.dataset.mousaForm = form;
-      node.dataset.mousaAnalysis = analysis;
-      node.addEventListener("mouseenter", () => this.hover.enter(node, 180));
-      node.addEventListener("mouseleave", () => this.hover.leave(node));
-      const open = (event: MouseEvent | KeyboardEvent) => {
-        if (
-          event.type === "click" &&
-          el.ownerDocument.getSelection()?.isCollapsed === false
-        )
-          return;
-        event.preventDefault();
-        this.hover.dispose();
-        this.removePopover();
-        const tab = event.ctrlKey || event.metaKey || event.type === "auxclick";
-        void this.app.workspace
-          .openLinkText(path, source, tab ? "tab" : false)
-          .catch(problem);
-      };
-      node.addEventListener("click", open);
-      node.addEventListener("auxclick", (e) => {
-        if (e.button === 1) open(e);
+    const clean = renderBlock(
+      el,
+      index,
+      source,
+      {
+        bind: (node, pick) => this.bindWord(node, pick),
+        link: (target) => {
+          const f = this.app.metadataCache?.getFirstLinkpathDest(
+            target,
+            source,
+          );
+          return f?.path.startsWith(lex) ? f.path : undefined;
+        },
+      },
+      row,
+      db,
+    );
+    if (row && el.dataset.mousaBlock === row.id)
+      this.blocks.set(el, {
+        source,
+        row,
+        positions: projection(row.line).positions,
       });
-      node.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") open(e);
-      });
-      originals.set(node, original);
-      return node;
-    };
-    for (const link of el.querySelectorAll<HTMLElement>(
-      "a.internal-link[data-href]",
-    )) {
-      const form = link.textContent?.trim() || "";
-      const dest = link.dataset.href!;
-      if (
-        !simple.test(form) ||
-        dest.includes("#") ||
-        link.closest("pre,code,.metadata-container")
-      )
-        continue;
-      const file = this.app.metadataCache.getFirstLinkpathDest(dest, source);
-      if (file?.path.startsWith(lex))
-        link.replaceWith(mark(link, file.path, form));
-    }
-    // 跳过链接、代码、控件等交互或语法敏感区域，防止重复包裹和误触。
-    const owner = el.ownerDocument;
-    const walker = owner.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    const nodes: Text[] = [];
-    while (walker.nextNode()) {
-      const node = walker.currentNode as Text;
-      const parent = node.parentElement;
-      if (
-        !parent ||
-        parent.closest(
-          "a, code, pre, textarea, script, style, .mousa-form-highlight, .mousa-hover-card",
-        )
-      )
-        continue;
-      nodes.push(node);
-    }
-    let ordinal = 0;
-    for (const node of nodes) {
-      const text = node.nodeValue || "";
-      const words = tokens(text).flatMap((word) => {
-        const hit = index.resolveWord({ ...word, ordinal: ++ordinal }, block);
-        return hit ? [{ ...word, hit }] : [];
-      });
-      if (!words.length || !node.parentNode) continue;
-      const fragment = owner.createDocumentFragment();
-      let at = 0;
-      for (const word of words) {
-        fragment.append(owner.createTextNode(text.slice(at, word.start)));
-        const hit = word.hit.entry;
-        const original = owner.createTextNode(text.slice(word.start, word.end));
-        fragment.append(
-          mark(original, `${lex}${hit.name}.md`, word.form, word.hit.label),
-        );
-        at = word.end;
-      }
-      fragment.append(owner.createTextNode(text.slice(at)));
-      node.parentNode.replaceChild(fragment, node);
-    }
     return () => {
-      for (const [marker, original] of originals) marker.replaceWith(original);
-      originals.clear();
+      this.blocks.delete(el);
+      clean();
     };
   }
   v() {
@@ -932,6 +884,26 @@ export default class Mousa extends Plugin {
   }
   async onload() {
     this.readingStopped = false;
+    // 设置完全由 Style Settings 保存。预览复用课文的样式，不写入词条或插件数据。
+    this.addCommand({
+      id: "preview-markers",
+      name: "预览词性荧光笔",
+      callback: () => {
+        const box = new Box(this.app, "词性荧光笔");
+        box.note(
+          "在 Style Settings → Moûsa · 词性荧光笔 中调整。下方模拟本课生词，悬停可查看加深效果。",
+        );
+        const grid = box.contentEl.createEl("div");
+        grid.addClass("mousa-marker-grid");
+        for (const [label, { id, sample }] of Object.entries(markers)) {
+          const row = grid.createEl("div", { text: label + "　" });
+          const word = row.createEl("span", { text: sample });
+          word.classList.add("mousa-form-highlight", "mousa-new");
+          word.dataset.mousaPos = id;
+        }
+        box.open();
+      },
+    });
     this.hover = new ReaderHover(this);
     this.register(() => window.clearTimeout(this.timer));
     this.register(() => {
@@ -1062,35 +1034,22 @@ export default class Mousa extends Plugin {
       const draw = (db: Relations) => {
         restore?.();
         restore = undefined;
-        // 语料页和兼容旧版的链接仍然可以查询词义；课文汇总、标题和个人笔记不弹学习工具栏。
-        if (
-          source.startsWith(examples) ||
-          rows.some((r) => r.line.includes("[["))
-        ) {
-          restore = this.decorateReading(el, db.index, source);
-          return;
-        }
         const paragraphs = el.matches("p")
           ? [el]
           : Array.from(el.querySelectorAll("p"));
         const undo: (() => void)[] = [];
-        for (const [i, p] of paragraphs.entries()) {
-          const row = rows[i];
-          if (
-            !row ||
-            p.textContent?.trimEnd() !== row.line ||
-            p.querySelector("a,code,pre,button,em,strong") ||
-            p.hasAttribute("data-mousa-block")
-          )
-            continue;
-          this.blocks.set(p, { source, row });
-          const clean = renderRow(p, row, source, db, (node, pick) =>
-            this.bindWord(node, pick),
+        const pending = [...rows];
+        for (const p of paragraphs.length ? paragraphs : [el]) {
+          if (p.hasAttribute("data-mousa-block")) continue;
+          const i = pending.findIndex(
+            (r) => strip(r.line).trimEnd() === p.textContent?.trimEnd(),
           );
-          undo.push(() => {
-            this.blocks.delete(p);
-            clean();
-          });
+          const row =
+            i < 0 || source.startsWith(examples)
+              ? undefined
+              : pending.splice(i, 1)[0];
+          if (source.startsWith(texts) && !row) continue;
+          undo.push(this.renderReading(p, db.index, source, row, db));
         }
         restore = () => undo.forEach((fn) => fn());
       };
@@ -1107,6 +1066,7 @@ export default class Mousa extends Plugin {
       if (this.readingDB) draw(this.readingDB);
     });
     this.app.workspace.onLayoutReady(() => {
+      this.app.workspace.trigger?.("parse-style-settings");
       if (!this.readingStopped) {
         this.rebuildPending = true;
         void this.loadReading().catch(problem);

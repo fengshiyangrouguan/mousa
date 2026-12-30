@@ -28,47 +28,71 @@
   --ink: 162, 158, 222;
   --paint: 0;
   border-radius: 0.14em 0.22em 0.1em 0.18em;
-  background-image: linear-gradient(
-    178deg,
-    transparent 13%,
-    rgba(var(--ink), var(--paint)) 18% 87%,
-    transparent 94%
+  /* 辅助层和底色共享显隐时机；深浅主题使用当前文字色，避免仅靠色相辨认。
+     不使用下划线、伪元素或边框，保留例句波浪线、字符宽度和编辑器光标位置。 */
+  --mousa-line: color-mix(
+    in srgb,
+    currentColor calc(var(--paint) * 95%),
+    transparent
   );
+  /* 密集纹理仅覆盖字身与基线附近，避开上方的气息符、重音和长音符。 */
+  --mousa-slash: repeating-linear-gradient(
+    125deg,
+    transparent 0 5px,
+    var(--mousa-line) 5px 6.5px
+  ) left bottom / 100% 65% no-repeat;
+  --mousa-back: repeating-linear-gradient(
+    55deg,
+    transparent 0 5px,
+    var(--mousa-line) 5px 6.5px
+  ) left bottom / 100% 65% no-repeat;
+  --mousa-cross: var(--mousa-slash), var(--mousa-back);
+  --mousa-dot: radial-gradient(
+      circle,
+      var(--mousa-line) 1.25px,
+      transparent 1.5px
+    );
+  --mousa-dots:
+    var(--mousa-dot) left 55% / 6px 6px repeat-x,
+    var(--mousa-dot) left 85% / 6px 6px repeat-x;
+  --mousa-horizontal: repeating-linear-gradient(
+    0deg,
+    transparent 0 4px,
+    var(--mousa-line) 4px 5px
+  ) left bottom / 100% 65% no-repeat;
+  --mousa-vertical: repeating-linear-gradient(
+    90deg,
+    transparent 0 5px,
+    var(--mousa-line) 5px 6px
+  ) left bottom / 100% 65% no-repeat;
+  --mousa-edge: linear-gradient(
+    to right,
+    var(--mousa-line) 3px,
+    transparent 3px
+  );
+  --mousa-frame:
+    linear-gradient(
+      to right,
+      var(--mousa-line) 1.5px,
+      transparent 1.5px calc(100% - 1.5px),
+      var(--mousa-line) 0
+    ),
+    linear-gradient(
+      to bottom,
+      var(--mousa-line) 1.5px,
+      transparent 1.5px calc(100% - 1.5px),
+      var(--mousa-line) 0
+    );
+  background:
+    var(--mousa-pattern, none),
+    linear-gradient(
+      178deg,
+      transparent 13%,
+      rgba(var(--ink), var(--paint)) 18% 87%,
+      transparent 94%
+    );
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-}
-.mousa-form-highlight[data-mousa-pos="noun"] {
-  --ink: 75, 177, 251;
-}
-.mousa-form-highlight[data-mousa-pos="verb"] {
-  --ink: 252, 166, 65;
-}
-.mousa-form-highlight[data-mousa-pos="adj"] {
-  --ink: 63, 197, 140;
-}
-.mousa-form-highlight[data-mousa-pos="adv"] {
-  --ink: 200, 125, 245;
-}
-.mousa-form-highlight[data-mousa-pos="prep"] {
-  --ink: 240, 105, 151;
-}
-.mousa-form-highlight[data-mousa-pos="pron"] {
-  --ink: 56, 196, 198;
-}
-.mousa-form-highlight[data-mousa-pos="article"] {
-  --ink: 224, 202, 47;
-}
-.mousa-form-highlight[data-mousa-pos="conj"] {
-  --ink: 148, 194, 54;
-}
-.mousa-form-highlight[data-mousa-pos="particle"] {
-  --ink: 126, 133, 247;
-}
-.mousa-form-highlight[data-mousa-pos="number"] {
-  --ink: 193, 153, 85;
-}
-.mousa-form-highlight[data-mousa-pos="interj"] {
-  --ink: 246, 103, 87;
 }
 .mousa-form-highlight.mousa-new {
   --paint: 0.3;
@@ -164,3 +188,573 @@
 .lexis-box [hidden] {
   display: none !important;
 }
+
+.mousa-marker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9em, 1fr));
+  gap: 0.8em;
+  font-size: 1.15em;
+}
+
+/* 以下由 build-styles.cjs 自动生成，请修改 markers.json 或生成脚本。 */
+/* @settings
+name: Moûsa · 词性荧光笔
+id: mousa-markers
+settings:
+  - id: mousa-guide
+    type: info-text
+    title: 本课生词常亮，旧词悬停时显示
+    description: "辅助纹理默认关闭，关闭不会清除已选颜色或纹理。可在命令面板运行「Moûsa: 预览词性荧光笔」。"
+  - id: mousa-pos-noun
+    title: 名词
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-noun
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#4bb1fb"
+  - id: mousa-aid-noun
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-noun
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-noun-slash
+    options:
+      - label: 右斜线
+        value: mousa-noun-slash
+      - label: 左斜线
+        value: mousa-noun-back
+      - label: 点阵
+        value: mousa-noun-dots
+      - label: 交叉网格
+        value: mousa-noun-cross
+      - label: 横纹
+        value: mousa-noun-horizontal
+      - label: 竖纹
+        value: mousa-noun-vertical
+      - label: 左侧短条
+        value: mousa-noun-edge
+      - label: 细框
+        value: mousa-noun-frame
+  - id: mousa-pos-verb
+    title: 动词
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-verb
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#fca641"
+  - id: mousa-aid-verb
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-verb
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-verb-back
+    options:
+      - label: 右斜线
+        value: mousa-verb-slash
+      - label: 左斜线
+        value: mousa-verb-back
+      - label: 点阵
+        value: mousa-verb-dots
+      - label: 交叉网格
+        value: mousa-verb-cross
+      - label: 横纹
+        value: mousa-verb-horizontal
+      - label: 竖纹
+        value: mousa-verb-vertical
+      - label: 左侧短条
+        value: mousa-verb-edge
+      - label: 细框
+        value: mousa-verb-frame
+  - id: mousa-pos-adj
+    title: 形容词
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-adj
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#3fc58c"
+  - id: mousa-aid-adj
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-adj
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-adj-dots
+    options:
+      - label: 右斜线
+        value: mousa-adj-slash
+      - label: 左斜线
+        value: mousa-adj-back
+      - label: 点阵
+        value: mousa-adj-dots
+      - label: 交叉网格
+        value: mousa-adj-cross
+      - label: 横纹
+        value: mousa-adj-horizontal
+      - label: 竖纹
+        value: mousa-adj-vertical
+      - label: 左侧短条
+        value: mousa-adj-edge
+      - label: 细框
+        value: mousa-adj-frame
+  - id: mousa-pos-adv
+    title: 副词
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-adv
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#c87df5"
+  - id: mousa-aid-adv
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-adv
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-adv-cross
+    options:
+      - label: 右斜线
+        value: mousa-adv-slash
+      - label: 左斜线
+        value: mousa-adv-back
+      - label: 点阵
+        value: mousa-adv-dots
+      - label: 交叉网格
+        value: mousa-adv-cross
+      - label: 横纹
+        value: mousa-adv-horizontal
+      - label: 竖纹
+        value: mousa-adv-vertical
+      - label: 左侧短条
+        value: mousa-adv-edge
+      - label: 细框
+        value: mousa-adv-frame
+  - id: mousa-pos-article
+    title: 冠词
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-article
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#e0ca2f"
+  - id: mousa-aid-article
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-article
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-article-horizontal
+    options:
+      - label: 右斜线
+        value: mousa-article-slash
+      - label: 左斜线
+        value: mousa-article-back
+      - label: 点阵
+        value: mousa-article-dots
+      - label: 交叉网格
+        value: mousa-article-cross
+      - label: 横纹
+        value: mousa-article-horizontal
+      - label: 竖纹
+        value: mousa-article-vertical
+      - label: 左侧短条
+        value: mousa-article-edge
+      - label: 细框
+        value: mousa-article-frame
+  - id: mousa-pos-pron
+    title: 代词
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-pron
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#38c4c6"
+  - id: mousa-aid-pron
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-pron
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-pron-vertical
+    options:
+      - label: 右斜线
+        value: mousa-pron-slash
+      - label: 左斜线
+        value: mousa-pron-back
+      - label: 点阵
+        value: mousa-pron-dots
+      - label: 交叉网格
+        value: mousa-pron-cross
+      - label: 横纹
+        value: mousa-pron-horizontal
+      - label: 竖纹
+        value: mousa-pron-vertical
+      - label: 左侧短条
+        value: mousa-pron-edge
+      - label: 细框
+        value: mousa-pron-frame
+  - id: mousa-pos-prep
+    title: 介词
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-prep
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#f06997"
+  - id: mousa-aid-prep
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-prep
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-prep-edge
+    options:
+      - label: 右斜线
+        value: mousa-prep-slash
+      - label: 左斜线
+        value: mousa-prep-back
+      - label: 点阵
+        value: mousa-prep-dots
+      - label: 交叉网格
+        value: mousa-prep-cross
+      - label: 横纹
+        value: mousa-prep-horizontal
+      - label: 竖纹
+        value: mousa-prep-vertical
+      - label: 左侧短条
+        value: mousa-prep-edge
+      - label: 细框
+        value: mousa-prep-frame
+  - id: mousa-pos-conj
+    title: 连词
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-conj
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#94c236"
+  - id: mousa-aid-conj
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-conj
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-conj-frame
+    options:
+      - label: 右斜线
+        value: mousa-conj-slash
+      - label: 左斜线
+        value: mousa-conj-back
+      - label: 点阵
+        value: mousa-conj-dots
+      - label: 交叉网格
+        value: mousa-conj-cross
+      - label: 横纹
+        value: mousa-conj-horizontal
+      - label: 竖纹
+        value: mousa-conj-vertical
+      - label: 左侧短条
+        value: mousa-conj-edge
+      - label: 细框
+        value: mousa-conj-frame
+  - id: mousa-pos-particle
+    title: 小品词
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-particle
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#7e85f7"
+  - id: mousa-aid-particle
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-particle
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-particle-slash
+    options:
+      - label: 右斜线
+        value: mousa-particle-slash
+      - label: 左斜线
+        value: mousa-particle-back
+      - label: 点阵
+        value: mousa-particle-dots
+      - label: 交叉网格
+        value: mousa-particle-cross
+      - label: 横纹
+        value: mousa-particle-horizontal
+      - label: 竖纹
+        value: mousa-particle-vertical
+      - label: 左侧短条
+        value: mousa-particle-edge
+      - label: 细框
+        value: mousa-particle-frame
+  - id: mousa-pos-number
+    title: 数词
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-number
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#c19955"
+  - id: mousa-aid-number
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-number
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-number-back
+    options:
+      - label: 右斜线
+        value: mousa-number-slash
+      - label: 左斜线
+        value: mousa-number-back
+      - label: 点阵
+        value: mousa-number-dots
+      - label: 交叉网格
+        value: mousa-number-cross
+      - label: 横纹
+        value: mousa-number-horizontal
+      - label: 竖纹
+        value: mousa-number-vertical
+      - label: 左侧短条
+        value: mousa-number-edge
+      - label: 细框
+        value: mousa-number-frame
+  - id: mousa-pos-interj
+    title: 感叹词
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-interj
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#f66757"
+  - id: mousa-aid-interj
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-interj
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-interj-dots
+    options:
+      - label: 右斜线
+        value: mousa-interj-slash
+      - label: 左斜线
+        value: mousa-interj-back
+      - label: 点阵
+        value: mousa-interj-dots
+      - label: 交叉网格
+        value: mousa-interj-cross
+      - label: 横纹
+        value: mousa-interj-horizontal
+      - label: 竖纹
+        value: mousa-interj-vertical
+      - label: 左侧短条
+        value: mousa-interj-edge
+      - label: 细框
+        value: mousa-interj-frame
+  - id: mousa-pos-other
+    title: 未分类
+    type: heading
+    level: 2
+    collapsed: true
+  - id: mousa-ink-other
+    title: 荧光笔颜色
+    type: variable-color
+    format: rgb-values
+    default: "#9ca9b7"
+  - id: mousa-aid-other
+    title: 启用辅助纹理
+    type: class-toggle
+    default: false
+  - id: mousa-texture-other
+    title: 纹理样式
+    type: class-select
+    allowEmpty: false
+    default: mousa-other-cross
+    options:
+      - label: 右斜线
+        value: mousa-other-slash
+      - label: 左斜线
+        value: mousa-other-back
+      - label: 点阵
+        value: mousa-other-dots
+      - label: 交叉网格
+        value: mousa-other-cross
+      - label: 横纹
+        value: mousa-other-horizontal
+      - label: 竖纹
+        value: mousa-other-vertical
+      - label: 左侧短条
+        value: mousa-other-edge
+      - label: 细框
+        value: mousa-other-frame
+*/
+.mousa-form-highlight[data-mousa-pos="noun"] { --ink: var(--mousa-ink-noun, 75, 177, 251); }
+body.mousa-aid-noun .mousa-form-highlight[data-mousa-pos="noun"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-noun.mousa-noun-slash .mousa-form-highlight[data-mousa-pos="noun"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-noun.mousa-noun-back .mousa-form-highlight[data-mousa-pos="noun"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-noun.mousa-noun-dots .mousa-form-highlight[data-mousa-pos="noun"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-noun.mousa-noun-cross .mousa-form-highlight[data-mousa-pos="noun"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-noun.mousa-noun-horizontal .mousa-form-highlight[data-mousa-pos="noun"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-noun.mousa-noun-vertical .mousa-form-highlight[data-mousa-pos="noun"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-noun.mousa-noun-edge .mousa-form-highlight[data-mousa-pos="noun"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-noun.mousa-noun-frame .mousa-form-highlight[data-mousa-pos="noun"] { --mousa-pattern: var(--mousa-frame); }
+.mousa-form-highlight[data-mousa-pos="verb"] { --ink: var(--mousa-ink-verb, 252, 166, 65); }
+body.mousa-aid-verb .mousa-form-highlight[data-mousa-pos="verb"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-verb.mousa-verb-slash .mousa-form-highlight[data-mousa-pos="verb"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-verb.mousa-verb-back .mousa-form-highlight[data-mousa-pos="verb"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-verb.mousa-verb-dots .mousa-form-highlight[data-mousa-pos="verb"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-verb.mousa-verb-cross .mousa-form-highlight[data-mousa-pos="verb"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-verb.mousa-verb-horizontal .mousa-form-highlight[data-mousa-pos="verb"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-verb.mousa-verb-vertical .mousa-form-highlight[data-mousa-pos="verb"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-verb.mousa-verb-edge .mousa-form-highlight[data-mousa-pos="verb"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-verb.mousa-verb-frame .mousa-form-highlight[data-mousa-pos="verb"] { --mousa-pattern: var(--mousa-frame); }
+.mousa-form-highlight[data-mousa-pos="adj"] { --ink: var(--mousa-ink-adj, 63, 197, 140); }
+body.mousa-aid-adj .mousa-form-highlight[data-mousa-pos="adj"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-adj.mousa-adj-slash .mousa-form-highlight[data-mousa-pos="adj"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-adj.mousa-adj-back .mousa-form-highlight[data-mousa-pos="adj"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-adj.mousa-adj-dots .mousa-form-highlight[data-mousa-pos="adj"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-adj.mousa-adj-cross .mousa-form-highlight[data-mousa-pos="adj"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-adj.mousa-adj-horizontal .mousa-form-highlight[data-mousa-pos="adj"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-adj.mousa-adj-vertical .mousa-form-highlight[data-mousa-pos="adj"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-adj.mousa-adj-edge .mousa-form-highlight[data-mousa-pos="adj"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-adj.mousa-adj-frame .mousa-form-highlight[data-mousa-pos="adj"] { --mousa-pattern: var(--mousa-frame); }
+.mousa-form-highlight[data-mousa-pos="adv"] { --ink: var(--mousa-ink-adv, 200, 125, 245); }
+body.mousa-aid-adv .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-adv.mousa-adv-slash .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-adv.mousa-adv-back .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-adv.mousa-adv-dots .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-adv.mousa-adv-cross .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-adv.mousa-adv-horizontal .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-adv.mousa-adv-vertical .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-adv.mousa-adv-edge .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-adv.mousa-adv-frame .mousa-form-highlight[data-mousa-pos="adv"] { --mousa-pattern: var(--mousa-frame); }
+.mousa-form-highlight[data-mousa-pos="article"] { --ink: var(--mousa-ink-article, 224, 202, 47); }
+body.mousa-aid-article .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-article.mousa-article-slash .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-article.mousa-article-back .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-article.mousa-article-dots .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-article.mousa-article-cross .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-article.mousa-article-horizontal .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-article.mousa-article-vertical .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-article.mousa-article-edge .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-article.mousa-article-frame .mousa-form-highlight[data-mousa-pos="article"] { --mousa-pattern: var(--mousa-frame); }
+.mousa-form-highlight[data-mousa-pos="pron"] { --ink: var(--mousa-ink-pron, 56, 196, 198); }
+body.mousa-aid-pron .mousa-form-highlight[data-mousa-pos="pron"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-pron.mousa-pron-slash .mousa-form-highlight[data-mousa-pos="pron"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-pron.mousa-pron-back .mousa-form-highlight[data-mousa-pos="pron"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-pron.mousa-pron-dots .mousa-form-highlight[data-mousa-pos="pron"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-pron.mousa-pron-cross .mousa-form-highlight[data-mousa-pos="pron"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-pron.mousa-pron-horizontal .mousa-form-highlight[data-mousa-pos="pron"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-pron.mousa-pron-vertical .mousa-form-highlight[data-mousa-pos="pron"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-pron.mousa-pron-edge .mousa-form-highlight[data-mousa-pos="pron"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-pron.mousa-pron-frame .mousa-form-highlight[data-mousa-pos="pron"] { --mousa-pattern: var(--mousa-frame); }
+.mousa-form-highlight[data-mousa-pos="prep"] { --ink: var(--mousa-ink-prep, 240, 105, 151); }
+body.mousa-aid-prep .mousa-form-highlight[data-mousa-pos="prep"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-prep.mousa-prep-slash .mousa-form-highlight[data-mousa-pos="prep"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-prep.mousa-prep-back .mousa-form-highlight[data-mousa-pos="prep"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-prep.mousa-prep-dots .mousa-form-highlight[data-mousa-pos="prep"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-prep.mousa-prep-cross .mousa-form-highlight[data-mousa-pos="prep"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-prep.mousa-prep-horizontal .mousa-form-highlight[data-mousa-pos="prep"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-prep.mousa-prep-vertical .mousa-form-highlight[data-mousa-pos="prep"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-prep.mousa-prep-edge .mousa-form-highlight[data-mousa-pos="prep"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-prep.mousa-prep-frame .mousa-form-highlight[data-mousa-pos="prep"] { --mousa-pattern: var(--mousa-frame); }
+.mousa-form-highlight[data-mousa-pos="conj"] { --ink: var(--mousa-ink-conj, 148, 194, 54); }
+body.mousa-aid-conj .mousa-form-highlight[data-mousa-pos="conj"] { --mousa-pattern: var(--mousa-frame); }
+body.mousa-aid-conj.mousa-conj-slash .mousa-form-highlight[data-mousa-pos="conj"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-conj.mousa-conj-back .mousa-form-highlight[data-mousa-pos="conj"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-conj.mousa-conj-dots .mousa-form-highlight[data-mousa-pos="conj"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-conj.mousa-conj-cross .mousa-form-highlight[data-mousa-pos="conj"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-conj.mousa-conj-horizontal .mousa-form-highlight[data-mousa-pos="conj"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-conj.mousa-conj-vertical .mousa-form-highlight[data-mousa-pos="conj"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-conj.mousa-conj-edge .mousa-form-highlight[data-mousa-pos="conj"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-conj.mousa-conj-frame .mousa-form-highlight[data-mousa-pos="conj"] { --mousa-pattern: var(--mousa-frame); }
+.mousa-form-highlight[data-mousa-pos="particle"] { --ink: var(--mousa-ink-particle, 126, 133, 247); }
+body.mousa-aid-particle .mousa-form-highlight[data-mousa-pos="particle"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-particle.mousa-particle-slash .mousa-form-highlight[data-mousa-pos="particle"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-particle.mousa-particle-back .mousa-form-highlight[data-mousa-pos="particle"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-particle.mousa-particle-dots .mousa-form-highlight[data-mousa-pos="particle"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-particle.mousa-particle-cross .mousa-form-highlight[data-mousa-pos="particle"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-particle.mousa-particle-horizontal .mousa-form-highlight[data-mousa-pos="particle"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-particle.mousa-particle-vertical .mousa-form-highlight[data-mousa-pos="particle"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-particle.mousa-particle-edge .mousa-form-highlight[data-mousa-pos="particle"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-particle.mousa-particle-frame .mousa-form-highlight[data-mousa-pos="particle"] { --mousa-pattern: var(--mousa-frame); }
+.mousa-form-highlight[data-mousa-pos="number"] { --ink: var(--mousa-ink-number, 193, 153, 85); }
+body.mousa-aid-number .mousa-form-highlight[data-mousa-pos="number"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-number.mousa-number-slash .mousa-form-highlight[data-mousa-pos="number"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-number.mousa-number-back .mousa-form-highlight[data-mousa-pos="number"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-number.mousa-number-dots .mousa-form-highlight[data-mousa-pos="number"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-number.mousa-number-cross .mousa-form-highlight[data-mousa-pos="number"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-number.mousa-number-horizontal .mousa-form-highlight[data-mousa-pos="number"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-number.mousa-number-vertical .mousa-form-highlight[data-mousa-pos="number"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-number.mousa-number-edge .mousa-form-highlight[data-mousa-pos="number"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-number.mousa-number-frame .mousa-form-highlight[data-mousa-pos="number"] { --mousa-pattern: var(--mousa-frame); }
+.mousa-form-highlight[data-mousa-pos="interj"] { --ink: var(--mousa-ink-interj, 246, 103, 87); }
+body.mousa-aid-interj .mousa-form-highlight[data-mousa-pos="interj"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-interj.mousa-interj-slash .mousa-form-highlight[data-mousa-pos="interj"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-interj.mousa-interj-back .mousa-form-highlight[data-mousa-pos="interj"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-interj.mousa-interj-dots .mousa-form-highlight[data-mousa-pos="interj"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-interj.mousa-interj-cross .mousa-form-highlight[data-mousa-pos="interj"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-interj.mousa-interj-horizontal .mousa-form-highlight[data-mousa-pos="interj"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-interj.mousa-interj-vertical .mousa-form-highlight[data-mousa-pos="interj"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-interj.mousa-interj-edge .mousa-form-highlight[data-mousa-pos="interj"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-interj.mousa-interj-frame .mousa-form-highlight[data-mousa-pos="interj"] { --mousa-pattern: var(--mousa-frame); }
+.mousa-form-highlight[data-mousa-pos="other"] { --ink: var(--mousa-ink-other, 156, 169, 183); }
+body.mousa-aid-other .mousa-form-highlight[data-mousa-pos="other"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-other.mousa-other-slash .mousa-form-highlight[data-mousa-pos="other"] { --mousa-pattern: var(--mousa-slash); }
+body.mousa-aid-other.mousa-other-back .mousa-form-highlight[data-mousa-pos="other"] { --mousa-pattern: var(--mousa-back); }
+body.mousa-aid-other.mousa-other-dots .mousa-form-highlight[data-mousa-pos="other"] { --mousa-pattern: var(--mousa-dots); }
+body.mousa-aid-other.mousa-other-cross .mousa-form-highlight[data-mousa-pos="other"] { --mousa-pattern: var(--mousa-cross); }
+body.mousa-aid-other.mousa-other-horizontal .mousa-form-highlight[data-mousa-pos="other"] { --mousa-pattern: var(--mousa-horizontal); }
+body.mousa-aid-other.mousa-other-vertical .mousa-form-highlight[data-mousa-pos="other"] { --mousa-pattern: var(--mousa-vertical); }
+body.mousa-aid-other.mousa-other-edge .mousa-form-highlight[data-mousa-pos="other"] { --mousa-pattern: var(--mousa-edge); }
+body.mousa-aid-other.mousa-other-frame .mousa-form-highlight[data-mousa-pos="other"] { --mousa-pattern: var(--mousa-frame); }
