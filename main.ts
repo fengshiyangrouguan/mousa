@@ -319,15 +319,7 @@ export default class Mousa extends Plugin {
       if (ed && (editor?.file !== f || ed.getValue() !== raw))
         throw Error("课文已改变，请重新选择");
       if (!ed) {
-        const dirty = this.app.workspace
-          .getLeavesOfType?.("markdown")
-          .some(
-            (l) =>
-              l.view instanceof MarkdownView &&
-              l.view.file === f &&
-              l.view.getMode() === "source" &&
-              l.view.editor.getValue() !== raw,
-          );
+        const dirty = this.hasPendingEdits(f, raw);
         if (dirty || (await this.v().read(f)) !== raw)
           throw Error("课文已改变，请保存后重新选择");
       }
@@ -393,15 +385,7 @@ export default class Mousa extends Plugin {
           ed.offsetToPos(rec.to),
         );
       } else {
-        const dirty = this.app.workspace
-          .getLeavesOfType?.("markdown")
-          .some(
-            (l) =>
-              l.view instanceof MarkdownView &&
-              l.view.file === file &&
-              l.view.getMode() === "source" &&
-              l.view.editor.getValue() !== snapshot,
-          );
+        const dirty = this.hasPendingEdits(file, snapshot);
         if (dirty || this.v().getAbstractFileByPath(file.path) !== file)
           throw Error("笔记已变更，请保存后重新选择");
         await this.v().process(file, (now) => {
@@ -828,12 +812,32 @@ export default class Mousa extends Plugin {
       await docs(grammar),
     );
   }
+  // 阅读模式的后台编辑器可能为空，也可能还是切换前的旧文本，不能用它判断是否有未保存的输入。
+  // 遍历所有分栏，只要有一个源码或实时预览编辑器正在改同一文件，就让保存事件接手下一次刷新。
+  // CodeMirror 以 LF 返回文本，Windows 文件可能是 CRLF；只在比较时统一换行，不改写原文。
+  private hasPendingEdits(file: TFile, snapshot: string) {
+    return (
+      this.app.workspace.getLeavesOfType?.("markdown").some(({ view }) => {
+        if (
+          !(view instanceof MarkdownView) ||
+          view.file !== file ||
+          view.getMode() !== "source"
+        )
+          return false;
+        const buffer = view.editor.getValue();
+        return (
+          buffer !== snapshot &&
+          buffer.replace(/\r\n/g, "\n") !== snapshot.replace(/\r\n/g, "\n")
+        );
+      }) ?? false
+    );
+  }
   private timer?: number;
   private running = false;
   private again = false;
   private schedule() {
     window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.refresh().catch(problem), 900);
+    this.timer = window.setTimeout(() => this.refresh().catch(problem), 300);
   }
   async paradigm(v: MarkdownView) {
     const f = v.file!;
@@ -902,17 +906,7 @@ export default class Mousa extends Plugin {
       const raw = await vault.cachedRead(file);
       const updated = index.repair(raw, file.path.startsWith(examples));
       if (updated === raw) continue;
-      if (
-        updated === null ||
-        this.app.workspace
-          .getLeavesOfType?.("markdown")
-          .some(
-            ({ view }) =>
-              view instanceof MarkdownView &&
-              view.file === file &&
-              view.editor.getValue() !== raw,
-          )
-      ) {
+      if (updated === null || this.hasPendingEdits(file, raw)) {
         skipped.push(file.basename);
         continue;
       }
@@ -956,14 +950,7 @@ export default class Mousa extends Plugin {
         const updated = summarize(f.basename, raw, db);
         if (updated === raw) continue;
         // 编辑器中存在尚未保存的输入时跳过，下一次保存事件会再次触发。禁止用旧快照覆盖用户笔记。
-        const dirty = this.app.workspace
-          .getLeavesOfType?.("markdown")
-          .some(
-            (l) =>
-              l.view instanceof MarkdownView &&
-              l.view.file === f &&
-              l.view.editor.getValue() !== raw,
-          );
+        const dirty = this.hasPendingEdits(f, raw);
         if (!dirty)
           await this.v().process(f, (current) =>
             current === raw ? updated : current,

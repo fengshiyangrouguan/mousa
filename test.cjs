@@ -1094,10 +1094,6 @@ lemma: λόγος
   const { EditorState, StateField } = require("@codemirror/state");
   const { EditorView } = require("@codemirror/view");
   const sample = await paste("UI", "οἶκον δὲ γεωργεῖ. πονεῖ δὲ.");
-  const data = sample.raw,
-    originalLines = data.split("\n");
-  const rows = originalLines.filter((x) => x.includes(" ^lx-"));
-  const rawWords = rows.map((x) => x.split(" ^lx-")[0]);
   const spring = await vault.create(
     "02 Lexicon/πονέω.md",
     `---\nlemma: πονέω\n词性: 动词\n首见单元: "[[${sample.basename}]]"\n---\n| 人称 | 单数 |\n|---|---|\n| 第三人称 | πονεῖ |`,
@@ -1126,7 +1122,10 @@ lemma: λόγος
       dispose.push(() => el.removeEventListener(name, fn, options));
     },
   });
-  vault.on = noop;
+  const modifyHooks = [];
+  vault.on = (event, fn) => {
+    if (event === "modify") modifyHooks.push(fn);
+  };
   const fileHooks = [];
   const onFile = () => fileHooks.forEach((fn) => fn());
   plugin.app.workspace.on = (e, fn) => {
@@ -1135,6 +1134,62 @@ lemma: λόγος
   };
   plugin.app.workspace.onLayoutReady = noop;
   await plugin.onload();
+  // 走真实 modify 监听和防抖定时器，不直接调用 refresh，避免掩盖自动刷新失效。
+  {
+    mock.MarkdownView = class {};
+    const lesson = await paste("实时汇总", "πῦρ.");
+    const entry = await vault.create(
+      "02 Lexicon/πῦρ.md",
+      `---
+lemma: πῦρ
+词性: 名词
+首见单元: 实时汇总
+释义: 火焰
+---`,
+    );
+    const preview = Object.assign(new mock.MarkdownView(), {
+      file: lesson,
+      getMode: () => "preview",
+      editor: { getValue: () => "旧的后台缓存" },
+    });
+    const leaves = [{ view: preview }];
+    plugin.app.workspace.getLeavesOfType = () => leaves;
+    const changed = async (file) => {
+      modifyHooks.forEach((fn) => fn(file));
+      await new Promise((resolve) => setTimeout(resolve, 650));
+    };
+    await changed(entry);
+    assert(
+      lesson.raw.includes("| 火焰 |"),
+      "预览中的旧编辑器缓存不应阻止自动汇总",
+    );
+    let buffer = lesson.raw + "未保存的笔记";
+    leaves.push({
+      view: Object.assign(new mock.MarkdownView(), {
+        file: lesson,
+        getMode: () => "source",
+        editor: { getValue: () => buffer },
+      }),
+    });
+    entry.raw = entry.raw.replace("火焰", "火光");
+    await changed(entry);
+    assert(!lesson.raw.includes("火光"));
+    lesson.raw = buffer.replace(/\n/g, "\r\n");
+    await changed(lesson);
+    assert(
+      lesson.raw.includes("| 火光 |") && lesson.raw.includes("未保存的笔记"),
+    );
+    delete plugin.app.workspace.getLeavesOfType;
+    for (const f of [lesson, entry]) files.delete(f.path);
+    console.log(
+      "PASS: 预览自动刷新、并排编辑未保存保护、保存后自动追更和 Windows 换行",
+    );
+  }
+  // 自动汇总会同时更新其他已打开的课文，之后再截取工具栏测试的对照快照。
+  const data = sample.raw,
+    originalLines = data.split("\n");
+  const rows = originalLines.filter((x) => x.includes(" ^lx-"));
+  const rawWords = rows.map((x) => x.split(" ^lx-")[0]);
   // 从发布的 CSS 反读设置，确保每个选项都确实有对应规则，而非只在面板展示。
   plugin.preview();
   const samples = box.querySelectorAll(".mousa-new");

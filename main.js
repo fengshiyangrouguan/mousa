@@ -2666,9 +2666,7 @@ var Mousa = class extends import_obsidian5.Plugin {
       if (ed && (editor?.file !== f || ed.getValue() !== raw))
         throw Error("\u8BFE\u6587\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
       if (!ed) {
-        const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
-          (l) => l.view instanceof import_obsidian5.MarkdownView && l.view.file === f && l.view.getMode() === "source" && l.view.editor.getValue() !== raw
-        );
+        const dirty = this.hasPendingEdits(f, raw);
         if (dirty || await this.v().read(f) !== raw)
           throw Error("\u8BFE\u6587\u5DF2\u6539\u53D8\uFF0C\u8BF7\u4FDD\u5B58\u540E\u91CD\u65B0\u9009\u62E9");
       }
@@ -2719,9 +2717,7 @@ var Mousa = class extends import_obsidian5.Plugin {
           ed.offsetToPos(rec.to)
         );
       } else {
-        const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
-          (l) => l.view instanceof import_obsidian5.MarkdownView && l.view.file === file && l.view.getMode() === "source" && l.view.editor.getValue() !== snapshot
-        );
+        const dirty = this.hasPendingEdits(file, snapshot);
         if (dirty || this.v().getAbstractFileByPath(file.path) !== file)
           throw Error("\u7B14\u8BB0\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u4FDD\u5B58\u540E\u91CD\u65B0\u9009\u62E9");
         await this.v().process(file, (now) => {
@@ -3061,12 +3057,23 @@ ${detail}`);
       await docs(grammar)
     );
   }
+  // 阅读模式的后台编辑器可能为空，也可能还是切换前的旧文本，不能用它判断是否有未保存的输入。
+  // 遍历所有分栏，只要有一个源码或实时预览编辑器正在改同一文件，就让保存事件接手下一次刷新。
+  // CodeMirror 以 LF 返回文本，Windows 文件可能是 CRLF；只在比较时统一换行，不改写原文。
+  hasPendingEdits(file, snapshot) {
+    return this.app.workspace.getLeavesOfType?.("markdown").some(({ view }) => {
+      if (!(view instanceof import_obsidian5.MarkdownView) || view.file !== file || view.getMode() !== "source")
+        return false;
+      const buffer = view.editor.getValue();
+      return buffer !== snapshot && buffer.replace(/\r\n/g, "\n") !== snapshot.replace(/\r\n/g, "\n");
+    }) ?? false;
+  }
   timer;
   running = false;
   again = false;
   schedule() {
     window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.refresh().catch(problem), 900);
+    this.timer = window.setTimeout(() => this.refresh().catch(problem), 300);
   }
   async paradigm(v) {
     const f = v.file;
@@ -3128,9 +3135,7 @@ ${detail}`);
       const raw = await vault.cachedRead(file);
       const updated = index.repair(raw, file.path.startsWith(examples));
       if (updated === raw) continue;
-      if (updated === null || this.app.workspace.getLeavesOfType?.("markdown").some(
-        ({ view }) => view instanceof import_obsidian5.MarkdownView && view.file === file && view.editor.getValue() !== raw
-      )) {
+      if (updated === null || this.hasPendingEdits(file, raw)) {
         skipped2.push(file.basename);
         continue;
       }
@@ -3169,9 +3174,7 @@ ${detail}`);
         if (!raw.includes(start)) continue;
         const updated = summarize(f.basename, raw, db);
         if (updated === raw) continue;
-        const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
-          (l) => l.view instanceof import_obsidian5.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
-        );
+        const dirty = this.hasPendingEdits(f, raw);
         if (!dirty)
           await this.v().process(
             f,
