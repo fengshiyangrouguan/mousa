@@ -349,6 +349,10 @@ function cardFields(root, form) {
     gender.parentElement.hidden = !nominal;
     decl.parentElement.hidden = !nominal;
     fill(gender, ["", "\u9633\u6027", "\u4E2D\u6027", "\u9634\u6027", "\u901A\u6027"], String(meta2.\u6027 || ""));
+    if (kind === "\u540D\u8BCD") {
+      const common = gender.querySelector('option[value="\u901A\u6027"]');
+      if (common) common.textContent = "\u901A\u6027\uFF08\u9634\u9633\u7686\u53EF\uFF09";
+    }
     fill(
       decl,
       ["", "\u7B2C\u4E00\u53D8\u683C\u6CD5", "\u7B2C\u4E8C\u53D8\u683C\u6CD5", "\u7B2C\u4E09\u53D8\u683C\u6CD5", "\u4E0D\u53D8\u683C"],

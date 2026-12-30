@@ -291,6 +291,11 @@ lemma: ἀγρός
       pos.onchange();
       await new Promise((resolve) => setImmediate(resolve));
 
+      if (kind === "名词") {
+        const gender = box.querySelector('[data-field="性"]');
+        gender.value = "通性";
+        assert.equal(gender.selectedOptions[0].textContent, "通性（阴阳皆可）");
+      }
       if (kind === "形容词") {
         for (const field of ["性", "变格法"])
           assert(
@@ -331,6 +336,7 @@ lemma: ἀγρός
       await ok();
       const item = files.get("02 Lexicon/δέ.md");
       assert.equal(yaml.parse(item.raw.split("---")[1]).词性, kind);
+      if (kind === "名词") assert.equal(yaml.parse(item.raw.split("---")[1]).性, "通性");
       if (kind === "形容词") assert.doesNotMatch(item.raw, /^(性|变格法):/m);
 
       assert.equal((await plugin.index()).resolve("δὲ").entry.pos, kind);
