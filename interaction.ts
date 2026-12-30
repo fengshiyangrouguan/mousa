@@ -6,6 +6,7 @@ import {
   Relations,
   occurrenceSense,
   isLessonWord,
+  declaredForm,
 } from "./lesson";
 
 // 阅读模式来自 DOM Range，编辑模式来自 CodeMirror。两者在此处以后只传句块和 UTF-16 范围。
@@ -59,7 +60,7 @@ export function wordData(
           entry,
           source,
           occurrenceSense(entry, id, word),
-          word.form,
+          learned?.size ? declaredForm(entry, word, id).form : word.form,
           learned,
         ),
     ),

@@ -85,15 +85,23 @@ export type Entry = {
   senseUnits: Map<string, string>;
   pos: string;
   pending: boolean;
+  // 记住声明顺序而不是展开后各拼写的索引顺序。词典形优先，补充表最后处理。
+  formOrder: Map<string, number>;
   forms: Map<string, Map<string, Variant[]>>;
 };
 export function parseEntry(name: string, raw: string, meta: any): Entry | null {
   if (/^#结构示例\s*$/m.test(raw) || meta.示例 === true) return null;
   // 同一表面形式可有不同格位；同格位的多条推导保留证据但只展示一次。
   const forms: Entry["forms"] = new Map();
+  const formOrder = new Map<string, number>();
+  const lemmaKey = formKey(String(meta.lemma || ""));
   function add(v: string, label: string) {
     for (const variant of compile(v)) {
       const k = formKey(variant.surface);
+      const patternKey = formKey(variant.pattern);
+      if (!formOrder.has(patternKey)) formOrder.set(patternKey, formOrder.size);
+      if (k === lemmaKey || patternKey === lemmaKey)
+        formOrder.set(patternKey, -1);
       if (!forms.has(k)) forms.set(k, new Map());
       const slots = forms.get(k)!;
       if (!slots.has(label)) slots.set(label, []);
@@ -159,6 +167,7 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
     firstUnit: String(meta.首见单元 || meta.首见例句 || ""),
     pos: meta.词性 || "",
     pending: !meta.lemma || ["待补 lemma", "待确认"].includes(meta.状态),
+    formOrder,
     forms,
   };
 }

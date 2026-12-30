@@ -192,7 +192,7 @@ lemma: ἀγρός
 ## 六、个人笔记与疑问`,
     );
     await plugin.refresh();
-    assert(lesson.raw.includes("| [[ἀγρός]] | Ἀγρὸς | — | 主格 |"));
+    assert(lesson.raw.includes("| [[ἀγρός]] | ἀγρός | — | 主格 |"));
     const other = await vault.create(
       "02 Lexicon/另一条.md",
       "---\nlemma: Ἀγρὸς\n---",
@@ -204,6 +204,55 @@ lemma: ἀγρός
     for (const f of [item, other, lesson]) files.delete(f.path);
     console.log(
       "PASS: 大小写、词尾 sigma、锐重音、组合附标、保留原文、等价去重与局部消歧",
+    );
+  }
+  // 先遇到宾格、再遇到带附加重音的主格；变位的两种词尾只认一条声明。
+  {
+    const noun = await vault.create(
+      "02 Lexicon/κλῆρος.md",
+      `---
+lemma: κλῆρος
+首见单元: 归并课
+---
+## 变格
+| 格 | 单数 | 复数 |
+|---|---|---|
+| 主格 | κλῆρος | κλῆροι |
+| 属格 | κλήρου | |
+| 宾格 | κλῆρον | |`,
+    );
+    const verb = await vault.create(
+      "02 Lexicon/εἰμί.md",
+      `---
+lemma: εἰμί
+首见单元: 旧课
+---
+## 变位
+| 人称 | 单数 |
+|---|---|
+| 第三人称 | ἐστί(ν)* |`,
+    );
+    const lesson = await vault.create(
+      "01 Reading/归并课.md",
+      `κλῆρον κλήρου κλῆροι κλῆρός ἐστιν κλῆρος ἐστι ^lx-123
+<!-- lexis:form ["lx-123",5,"ἐστιν","仅收录"] -->
+<!-- lexis:lesson -->
+<!-- /lexis:lesson -->
+## 五、个人笔记与疑问`,
+    );
+    await plugin.refresh();
+    const rows = lesson.raw
+      .split("\n")
+      .filter((l) => /^\| (?:\[\[| \|)/.test(l));
+    assert.deepEqual(
+      rows.map((l) => l.split("|")[2].trim()),
+      ["κλῆρος", "κλῆροι", "κλήρου", "κλῆρον", "ἐστί(ν)*"],
+    );
+    assert(rows[3].includes("变格 · 宾格 · 单数"));
+    assert(rows[4].includes("变位 · 第三人称 · 单数"));
+    for (const f of [noun, verb, lesson]) files.delete(f.path);
+    console.log(
+      "PASS: 词条声明归并、主单主复属单宾单排序、自动分析与可移动词尾",
     );
   }
   // 词形表达式测试：编译器不接收词头；任意表格、任意词条都使用相同的规则。
@@ -741,7 +790,7 @@ lemma: ἀγρός
     const id = unit.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
     const entry = await vault.create(
       "02 Lexicon/测试冠词.md",
-      `---\nlemma: ὁ\n词性: 冠词\n---\n## 变格\n| 格 | 单数 |\n|---|---|\n| 阳性 | ὁ |\n`,
+      `---\nlemma: ὁ\n词性: 冠词\n---\n`,
     );
     const labels = ["仅收录", "分析甲", "分析乙", "分析甲", "仅收录"];
     const events = labels
@@ -758,6 +807,11 @@ lemma: ἀγρός
     assert(unit.raw.includes(events));
     assert(!unit.raw.includes("| 仅收录 |"));
     assert.equal(unit.raw.split("| 分析甲；分析乙 |").length, 2);
+    // 旧事件仍可回退；一旦补上词条的真实格位，应覆盖旧说明。
+    entry.raw += "## 变格\n| 格 | 单数 |\n|---|---|\n| 阳性 | ὁ |\n";
+    await plugin.refresh();
+    assert(unit.raw.includes("| 变格 · 阳性 · 单数 |"));
+    assert(!unit.raw.includes("| 分析甲；分析乙 |"));
     const pick = {
       source: unit.path,
       first: { id, line: "ὁ ὁ ὁ ὁ ὁ.", at: 0 },

@@ -1,3 +1,4 @@
+import { hostForm } from "./morphology/context-resolver";
 import catalog from "./markers.json";
 import { senses } from "./word-card";
 import { records, sameOccurrence } from "./word-records";
@@ -29,6 +30,34 @@ export function target(s: any) {
 // 既让全课重复词次共享荧光，也避免同形异义词或同词条的其他格位被误标。
 export const lessonFormKey = (name: string, form: string) =>
   JSON.stringify([key(name), formKey(form)]);
+// 调用前已由索引或人工绑定锁定词条。只回查这一个词条，不把重音回退用作跨词条猜测。
+// 可选词尾、失重音等多个表层拼写都指向同一条声明；保留原表中的括号与星号。
+export function declaredForm(entry: Entry, word: Word, id: string) {
+  const slots =
+    entry.forms.get(formKey(word.form)) ??
+    entry.forms.get(hostForm(word.form) || "");
+  const pick = entry.occurrences.find(sameOccurrence(id, word))?.label;
+  const choices = Array.from(slots || []);
+  const selected = choices.find(([label]) => label === pick) ?? choices[0];
+  // 旧手动关联若已删掉表格内容，不捏造格位，也不丢失其原句入口。
+  const form = selected?.[1][0]?.pattern ?? word.form;
+  const labels = choices
+    .filter(
+      ([label, variants]) =>
+        (!pick || !slots?.has(pick) || label === pick) &&
+        variants.some((v) => formKey(v.pattern) === formKey(form)),
+    )
+    .map(([label]) => label)
+    .filter(
+      (label) =>
+        label !== "已确认" && label !== "词头" && label !== collectOnly,
+    );
+  return {
+    form,
+    labels,
+    order: entry.formOrder.get(formKey(form)) ?? Infinity,
+  };
+}
 // 扫描时的 01 是虚拟默认值。明确义项链接和手动选择优先，不靠修改笔记来初始化。
 export function occurrenceSense(entry: Entry, id: string, word: Word) {
   return (
@@ -62,9 +91,15 @@ function* formEvents(
   for (const { id, ordinal, form, label } of records(raw, "lexis:form")) {
     const w = byBlock.get(id)?.[ordinal - 1];
     if (!w || formKey(w.form) !== formKey(form)) continue;
-    const k = target(w.target) || index.resolveWord(w, id)?.entry.name;
-    if (!k) continue;
-    yield { group: lessonFormKey(k, form), k, w, label, id };
+    const entry = w.target
+      ? index.entries.find((e) => key(e.name) === target(w.target))
+      : index.resolveWord(w, id)?.entry;
+    if (!entry) continue;
+    yield {
+      group: lessonFormKey(entry.name, declaredForm(entry, w, id).form),
+      label,
+      id,
+    };
   }
 }
 export function lessonForms(raw: string, index: Index) {
@@ -183,8 +218,10 @@ function vocabulary(
   const learned = new Set(events.keys());
   type Line = {
     form: string;
+    order: number;
     senses: Set<string>;
     analyses: Set<string>;
+    fallback: string[];
     origins: Set<string>;
   };
   const words = new Map<string, Map<string, Line>>();
@@ -195,33 +232,29 @@ function vocabulary(
         : db.index.resolveWord(w, id)?.entry;
       if (!entry) continue;
       const sense = occurrenceSense(entry, id, w);
-      if (!isLessonWord(entry, name, sense, w.form, learned)) continue;
+      const declared = declaredForm(entry, w, id);
+      if (!isLessonWord(entry, name, sense, declared.form, learned)) continue;
       const k = key(entry.name),
-        group = lessonFormKey(k, w.form);
+        group = lessonFormKey(k, declared.form);
       if (!words.has(k)) words.set(k, new Map());
       const forms = words.get(k)!;
       if (!forms.has(group)) {
         const labels = new Map(events.get(group));
         if (labels.size > 1) labels.delete(collectOnly);
         forms.set(group, {
-          form: w.form,
+          form: declared.form,
+          order: declared.order,
           senses: new Set(),
-          analyses: new Set(labels.keys()),
+          analyses: new Set(),
+          fallback: [...labels.keys()],
           origins: new Set(labels.values()),
         });
       }
       const row = forms.get(group)!;
       row.senses.add(sense);
       if (!row.origins.size) row.origins.add(id);
-      if (!events.has(group)) {
-        const label = db.index.resolveWord(w, id);
-        if (
-          label?.entry === entry &&
-          label.label &&
-          label.label !== collectOnly
-        )
-          row.analyses.add(label.label);
-      }
+      // 表格是当前分析的依据。若没有任何格位，才回退到课文保存的历史标注。
+      for (const label of declared.labels) row.analyses.add(label);
     }
   // Map 保留首次出现顺序。续行留空重复的词条和名词属性，释义按本行实际使用的义项组合。
   const groups = new Map<string, string[][]>();
@@ -231,7 +264,7 @@ function vocabulary(
     if (!groups.has(pos)) groups.set(pos, []);
     const list = senses(doc.raw);
     let first = true;
-    for (const row of forms.values()) {
+    for (const row of [...forms.values()].sort((a, b) => a.order - b.order)) {
       const gloss = [...row.senses]
         .map((id) => {
           const s = list.find((x) => x.id === id);
@@ -248,7 +281,8 @@ function vocabulary(
         first ? `[[${doc.name}]]` : "",
         row.form,
         [...new Set(gloss)].join("；") || "—",
-        [...row.analyses].join("；") || "—",
+        (row.analyses.size ? [...row.analyses] : row.fallback).join("；") ||
+          "—",
         [...row.origins].map((id) => `[[#^${id}|原句]]`).join("、"),
       ];
       if (pos === "名词")

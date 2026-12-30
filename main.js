@@ -103,6 +103,21 @@ function* patterns(cell2) {
 // relation-graph.ts
 var import_obsidian2 = require("obsidian");
 
+// morphology/normalization.ts
+var norm = (s) => s.trim().normalize("NFC");
+var formKey = (s) => s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "\u03C3").replace(/\u0300/g, "\u0301").normalize("NFC");
+
+// morphology/context-resolver.ts
+function hostForm(form) {
+  const nfd = form.normalize("NFD");
+  if (nfd.match(/[\u0300\u0301\u0342]/g)?.length !== 2) return;
+  const pos = nfd.lastIndexOf("\u0301");
+  if (pos < 0 || /[αεηιουω]/iu.test(nfd.slice(pos + 1))) return;
+  const head = nfd.slice(0, pos);
+  if (!/[αεηιουω]\p{M}*$/iu.test(head) || !/[\u0301\u0342]/.test(head)) return;
+  return formKey(head + nfd.slice(pos + 1));
+}
+
 // markers.json
 var markers_default = {
   \u540D\u8BCD: {
@@ -166,10 +181,6 @@ var markers_default = {
     sample: "\u03BB\u03CC\u03B3\u03BF\u03C2"
   }
 };
-
-// morphology/normalization.ts
-var norm = (s) => s.trim().normalize("NFC");
-var formKey = (s) => s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "\u03C3").replace(/\u0300/g, "\u0301").normalize("NFC");
 
 // origins.ts
 function encodeOrigin(data) {
@@ -505,17 +516,6 @@ function* compile(cell2) {
   }
 }
 
-// morphology/context-resolver.ts
-function hostForm(form) {
-  const nfd = form.normalize("NFD");
-  if (nfd.match(/[\u0300\u0301\u0342]/g)?.length !== 2) return;
-  const pos = nfd.lastIndexOf("\u0301");
-  if (pos < 0 || /[αεηιουω]/iu.test(nfd.slice(pos + 1))) return;
-  const head = nfd.slice(0, pos);
-  if (!/[αεηιουω]\p{M}*$/iu.test(head) || !/[\u0301\u0342]/.test(head)) return;
-  return formKey(head + nfd.slice(pos + 1));
-}
-
 // morphology/form-index.ts
 function loose(s) {
   return s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/ς/g, "\u03C3");
@@ -669,9 +669,15 @@ function tokens(line) {
 function parseEntry(name, raw, meta2) {
   if (/^#结构示例\s*$/m.test(raw) || meta2.\u793A\u4F8B === true) return null;
   const forms = /* @__PURE__ */ new Map();
+  const formOrder = /* @__PURE__ */ new Map();
+  const lemmaKey = formKey(String(meta2.lemma || ""));
   function add(v, label) {
     for (const variant of compile(v)) {
       const k = formKey(variant.surface);
+      const patternKey = formKey(variant.pattern);
+      if (!formOrder.has(patternKey)) formOrder.set(patternKey, formOrder.size);
+      if (k === lemmaKey || patternKey === lemmaKey)
+        formOrder.set(patternKey, -1);
       if (!forms.has(k)) forms.set(k, /* @__PURE__ */ new Map());
       const slots2 = forms.get(k);
       if (!slots2.has(label)) slots2.set(label, []);
@@ -723,6 +729,7 @@ function parseEntry(name, raw, meta2) {
     firstUnit: String(meta2.\u9996\u89C1\u5355\u5143 || meta2.\u9996\u89C1\u4F8B\u53E5 || ""),
     pos: meta2.\u8BCD\u6027 || "",
     pending: !meta2.lemma || ["\u5F85\u8865 lemma", "\u5F85\u786E\u8BA4"].includes(meta2.\u72B6\u6001),
+    formOrder,
     forms
   };
 }
@@ -770,6 +777,23 @@ function target(s) {
   );
 }
 var lessonFormKey = (name, form) => JSON.stringify([key(name), formKey(form)]);
+function declaredForm(entry, word, id) {
+  const slots2 = entry.forms.get(formKey(word.form)) ?? entry.forms.get(hostForm(word.form) || "");
+  const pick = entry.occurrences.find(sameOccurrence(id, word))?.label;
+  const choices = Array.from(slots2 || []);
+  const selected = choices.find(([label]) => label === pick) ?? choices[0];
+  const form = selected?.[1][0]?.pattern ?? word.form;
+  const labels = choices.filter(
+    ([label, variants]) => (!pick || !slots2?.has(pick) || label === pick) && variants.some((v) => formKey(v.pattern) === formKey(form))
+  ).map(([label]) => label).filter(
+    (label) => label !== "\u5DF2\u786E\u8BA4" && label !== "\u8BCD\u5934" && label !== collectOnly
+  );
+  return {
+    form,
+    labels,
+    order: entry.formOrder.get(formKey(form)) ?? Infinity
+  };
+}
 function occurrenceSense(entry, id, word) {
   return word.target.match(/#\^sense-(\d+)$/)?.[1] || entry.occurrences?.find(sameOccurrence(id, word))?.sense || "01";
 }
@@ -782,9 +806,13 @@ function* formEvents(raw, index, rows2 = sentences(raw.split(start, 1)[0])) {
   for (const { id, ordinal, form, label } of records(raw, "lexis:form")) {
     const w = byBlock.get(id)?.[ordinal - 1];
     if (!w || formKey(w.form) !== formKey(form)) continue;
-    const k = target(w.target) || index.resolveWord(w, id)?.entry.name;
-    if (!k) continue;
-    yield { group: lessonFormKey(k, form), k, w, label, id };
+    const entry = w.target ? index.entries.find((e) => key(e.name) === target(w.target)) : index.resolveWord(w, id)?.entry;
+    if (!entry) continue;
+    yield {
+      group: lessonFormKey(entry.name, declaredForm(entry, w, id).form),
+      label,
+      id
+    };
   }
 }
 function lessonForms(raw, index) {
@@ -899,28 +927,27 @@ function vocabulary(name, raw, db, rows2) {
       const entry = w.target ? entries.get(target(w.target)) : db.index.resolveWord(w, id)?.entry;
       if (!entry) continue;
       const sense = occurrenceSense(entry, id, w);
-      if (!isLessonWord(entry, name, sense, w.form, learned)) continue;
-      const k = key(entry.name), group = lessonFormKey(k, w.form);
+      const declared = declaredForm(entry, w, id);
+      if (!isLessonWord(entry, name, sense, declared.form, learned)) continue;
+      const k = key(entry.name), group = lessonFormKey(k, declared.form);
       if (!words.has(k)) words.set(k, /* @__PURE__ */ new Map());
       const forms = words.get(k);
       if (!forms.has(group)) {
         const labels = new Map(events.get(group));
         if (labels.size > 1) labels.delete(collectOnly);
         forms.set(group, {
-          form: w.form,
+          form: declared.form,
+          order: declared.order,
           senses: /* @__PURE__ */ new Set(),
-          analyses: new Set(labels.keys()),
+          analyses: /* @__PURE__ */ new Set(),
+          fallback: [...labels.keys()],
           origins: new Set(labels.values())
         });
       }
       const row = forms.get(group);
       row.senses.add(sense);
       if (!row.origins.size) row.origins.add(id);
-      if (!events.has(group)) {
-        const label = db.index.resolveWord(w, id);
-        if (label?.entry === entry && label.label && label.label !== collectOnly)
-          row.analyses.add(label.label);
-      }
+      for (const label of declared.labels) row.analyses.add(label);
     }
   const groups = /* @__PURE__ */ new Map();
   for (const [k, forms] of words) {
@@ -929,7 +956,7 @@ function vocabulary(name, raw, db, rows2) {
     if (!groups.has(pos)) groups.set(pos, []);
     const list = senses(doc.raw);
     let first = true;
-    for (const row of forms.values()) {
+    for (const row of [...forms.values()].sort((a, b) => a.order - b.order)) {
       const gloss = [...row.senses].map((id) => {
         const s = list.find((x) => x.id === id);
         return s?.zh || s?.en || (!list.length && id === "01" ? meaning(doc) || meaning(doc, true) : "");
@@ -938,7 +965,7 @@ function vocabulary(name, raw, db, rows2) {
         first ? `[[${doc.name}]]` : "",
         row.form,
         [...new Set(gloss)].join("\uFF1B") || "\u2014",
-        [...row.analyses].join("\uFF1B") || "\u2014",
+        (row.analyses.size ? [...row.analyses] : row.fallback).join("\uFF1B") || "\u2014",
         [...row.origins].map((id) => `[[#^${id}|\u539F\u53E5]]`).join("\u3001")
       ];
       if (pos === "\u540D\u8BCD")
@@ -1856,7 +1883,7 @@ function wordData(index, source, id, word, learned) {
         entry,
         source,
         occurrenceSense(entry, id, word),
-        word.form,
+        learned?.size ? declaredForm(entry, word, id).form : word.form,
         learned
       )
     ),
