@@ -338,12 +338,19 @@ async function ok() {
   verb.raw += "\n## 释义\n\n**01**　释义：  居住，栖身\n英文释义： live, dwell ^sense-01\n";
   reading.innerHTML = '<a class="internal-link" data-href="οἰκέω" href="οἰκέω">οἰκεῖ</a> οἰκεῖ';
   document.body.append(reading);
+  const oldAnchor = reading.querySelector("a");
+  const restore = plugin.decorateReading(reading, idx, "01 Reading/test.md");
   plugin.decorateReading(reading, idx);
-  plugin.decorateReading(reading, idx);
-  assert.equal(reading.querySelector("a").getAttribute("href"), "οἰκέω");
+  // 模拟页面预览委托：鼠标所指节点及祖先不再有原生双链，普通词形和原双链均可跳转。
+  const opened = [];
+  plugin.app.workspace.openLinkText = async (...args) => opened.push(args);
+  plugin.hover = { dispose() {} };
   const marks = reading.querySelectorAll(".mousa-form-highlight");
   assert.equal(marks.length, 2);
   for (const mark of marks) {
+    assert.equal(mark.closest("a.internal-link"), null);
+    mark.click();
+    assert.deepEqual(opened.at(-1), [verb.path, "01 Reading/test.md", false]);
     await plugin.showPopover(mark);
     assert.equal(plugin._popover.querySelector(".mousa-hover-gloss").textContent, "居住，栖身");
     assert.match(plugin._popover.textContent, /live, dwell/);
@@ -353,6 +360,9 @@ async function ok() {
   await plugin.showPopover(marks[0]);
   assert.match(plugin._popover.textContent, /尚未填写释义/);
   plugin.removePopover();
+  restore();
+  assert.equal(reading.querySelector("a"), oldAnchor);
+  assert.equal(reading.textContent, "οἰκεῖ οἰκεῖ");
   console.log("PASS: 双链和纯文本共用正文中英文释义，保留跳转，空义项不串行");
   console.log("PASS: 阅读高亮仅作用于唯一词形，跳过代码/链接且不重复包裹");
   console.log("PASS: 范式覆盖、继承、反向查询、仅索引已学形式");

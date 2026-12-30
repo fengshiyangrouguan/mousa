@@ -18,6 +18,7 @@ import {
   Modal,
   Notice,
   TFile,
+  MarkdownRenderChild,
   MarkdownView,
   Editor,
   parseYaml,
@@ -254,23 +255,44 @@ export default class Lexis extends Plugin {
     this._popover = null;
   }
 
+  // 每个渲染片段独立回收；插件热关闭时也要归还 Obsidian 原来的链接节点。
+  private readingStopped = false;
+  private readingCleanups = new Set<() => void>();
   private decorateReading(el: HTMLElement, index: Index, source = "") {
-    // 手工双链优先：用 Obsidian 解析真实目标，只增强显示为希腊词形的词条链接。
-    // 直接附加事件，保留原来的 href、点击、修饰键和反向引用，不再嵌套一层链接。
-    const bind = (node: HTMLElement, path: string, form: string) => {
-      node.classList.add("mousa-form-highlight");
+    const originals = new Map<HTMLElement, globalThis.Node>();
+    // 两类词次都用同一种临时显示节点。原双链留在 Markdown 中作为明确的消歧证据，
+    // 但不让阅读视图里的 a.internal-link 同时激活 Obsidian 整页预览。
+    const mark = (original: globalThis.Node, path: string, form: string) => {
+      const node = el.ownerDocument.createElement("span");
+      node.textContent = original.textContent;
+      node.className = "mousa-form-highlight";
+      node.tabIndex = 0;
+      node.setAttribute("role", "link");
       node.dataset.mousaKey = `${path}:${form}`;
       node.dataset.mousaFile = path;
       node.dataset.mousaForm = form;
       node.addEventListener("mouseenter", () => this.hover.enter(node, 180));
       node.addEventListener("mouseleave", () => this.hover.leave(node));
+      const open = (event: MouseEvent | KeyboardEvent) => {
+        if (event.type === "click" && el.ownerDocument.getSelection()?.isCollapsed === false) return;
+        event.preventDefault();
+        this.hover.dispose();
+        this.removePopover();
+        const tab = event.ctrlKey || event.metaKey || event.type === "auxclick";
+        void this.app.workspace.openLinkText(path, source, tab ? "tab" : false).catch(problem);
+      };
+      node.addEventListener("click", open);
+      node.addEventListener("auxclick", e => { if (e.button === 1) open(e); });
+      node.addEventListener("keydown", e => { if (e.key === "Enter") open(e); });
+      originals.set(node, original);
+      return node;
     };
-    for (const link of el.querySelectorAll<HTMLElement>("a.internal-link[data-href]:not(.mousa-form-highlight)")) {
+    for (const link of el.querySelectorAll<HTMLElement>("a.internal-link[data-href]")) {
       const form = link.textContent?.trim() || "";
       const dest = link.dataset.href!;
       if (!simple.test(form) || dest.includes("#") || link.closest("pre,code,.metadata-container")) continue;
       const file = this.app.metadataCache.getFirstLinkpathDest(dest, source);
-      if (file?.path.startsWith(lex)) bind(link, file.path, form);
+      if (file?.path.startsWith(lex)) link.replaceWith(mark(link, file.path, form));
     }
     // 跳过链接、代码、控件等交互或语法敏感区域，防止重复包裹和误触。
     const owner = el.ownerDocument;
@@ -294,15 +316,17 @@ export default class Lexis extends Plugin {
       for (const word of words) {
         fragment.append(owner.createTextNode(text.slice(at, word.start)));
         const hit = index.get(word.form)[0].entry;
-        const span = owner.createElement("span");
-        span.textContent = text.slice(word.start, word.end);
-        bind(span, `${lex}${hit.name}.md`, word.form);
-        fragment.append(span);
+        const original = owner.createTextNode(text.slice(word.start, word.end));
+        fragment.append(mark(original, `${lex}${hit.name}.md`, word.form));
         at = word.end;
       }
       fragment.append(owner.createTextNode(text.slice(at)));
       node.parentNode.replaceChild(fragment, node);
     }
+    return () => {
+      for (const [marker, original] of originals) marker.replaceWith(original);
+      originals.clear();
+    };
   }
   v() {
     return this.app.vault;
@@ -503,9 +527,13 @@ export default class Lexis extends Plugin {
     b.open();
   }
   async onload() {
+    this.readingStopped = false;
     this.hover = new ReaderHover(this);
     this.register(() => window.clearTimeout(this.timer));
-    this.register(() => { this.hover?.dispose(); this.removePopover(); });
+    this.register(() => { this.readingStopped = true;
+      this.hover?.dispose(); this.removePopover();
+      for (const restore of this.readingCleanups) restore();
+      this.readingCleanups.clear(); });
     const watch = (f: { path: string }, prev = "") => {
       if (
         [texts, lex, grammar, examples, stems, paradigms, relations].some(
@@ -520,7 +548,23 @@ export default class Lexis extends Plugin {
     this.registerMarkdownPostProcessor(async (el, context) => {
       // 首轮只在课文与已实体化例句中展示，词条、模板和其他笔记保持原样。
       if (!context.sourcePath.startsWith(texts) && !context.sourcePath.startsWith(examples)) return;
-      try { this.decorateReading(el, await this.index(), context.sourcePath); } catch (error) { problem(error); }
+      const child = new MarkdownRenderChild(el);
+      let disposed = false;
+      let restore: (() => void) | undefined;
+      child.onunload = () => {
+        disposed = true;
+        if (restore) {
+          restore();
+          this.readingCleanups.delete(restore);
+        }
+      };
+      context.addChild(child);
+      try {
+        const index = await this.index();
+        if (disposed || this.readingStopped) return;
+        restore = this.decorateReading(el, index, context.sourcePath);
+        this.readingCleanups.add(restore);
+      } catch (error) { problem(error); }
     });
     this.app.workspace.onLayoutReady(() => this.schedule());
     this.addCommand({

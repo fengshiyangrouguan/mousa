@@ -23,7 +23,9 @@ export class ReaderHover {
   // 指针停留达到延迟后才显示；快速扫过词形时不弹卡片。
   enter(target: HTMLElement, delay: number): void {
     this.keepOpen();
-    if (this.host._popover?.dataset.mousaKey === target.dataset.mousaKey || this.target === target) return;
+    // 同形词的两次出现不是同一锚点，快速移过去也要重新定位卡片。
+    if (this.target === target) return;
+    if (this.host._popover) this.host.removePopover();
     this.cancelOpen();
     this.target = target;
     const open = () => {
