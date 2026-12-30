@@ -23,11 +23,6 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
-// editor-bridge.ts
-var import_view = require("@codemirror/view");
-var import_state = require("@codemirror/state");
-var import_obsidian = require("obsidian");
-
 // core.ts
 var norm = (s) => s.trim().normalize("NFC");
 var greek = /\p{Script=Greek}/u;
@@ -370,6 +365,66 @@ function summarize(name, raw, db) {
   ].join("\n\n");
   return before + start + "\n\n" + body + "\n\n" + after;
 }
+
+// source-index.ts
+var SourceIndex = class {
+  blocks = /* @__PURE__ */ new Map();
+  counts = /* @__PURE__ */ new Map();
+  readings = /* @__PURE__ */ new Map();
+  constructor(paths) {
+    for (const path of paths) {
+      const name = key(path).toLowerCase();
+      this.counts.set(name, (this.counts.get(name) ?? 0) + 1);
+    }
+  }
+  add(path, raw) {
+    const name = key(path).toLowerCase();
+    this.readings.set(name, (this.readings.get(name) ?? 0) + 1);
+    if (!raw.includes(start)) return;
+    for (const { id } of sentences(raw.split(start)[0]))
+      this.blocks.set(id, this.blocks.has(id) ? null : path);
+  }
+  // 只处理 Moûsa 写入的单行属性和「原文位置」，不碰译文、正文链接、个人笔记及词形分析。
+  // 返回 null 表示有锚点但无法安全决定来源；跨句例句必须全部指向同一篇课文。
+  repair(raw, example) {
+    const head = raw.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/)?.[0];
+    if (!head) return raw;
+    const area = example ? raw.match(/^## 原文位置[ \t]*\r?\n[\s\S]*?(?=^## |(?![\s\S]))/m)?.[0] : head.match(/^首见例句:[^\r\n]*/m)?.[0];
+    if (!area) return raw;
+    const link = /\[\[([^\]#|\r\n]+)#\^(lx-[\w-]+)(?=\||\]\])/g;
+    const hits = [...area.matchAll(link)];
+    if (!hits.length) return raw;
+    const path = this.blocks.get(hits[0][2]);
+    if (!path || hits.some((m) => this.blocks.get(m[2]) !== path)) return null;
+    const name = key(path);
+    if (this.readings.get(name.toLowerCase()) !== 1 || /[#|\[\]"']/.test(path))
+      return null;
+    const redirect = (old) => {
+      const full = old.includes("/") || this.counts.get(name.toLowerCase()) !== 1 ? path.slice(0, -3) : path.split("/").pop().slice(0, -3);
+      return full + (old.endsWith(".md") ? ".md" : "");
+    };
+    const unit = example ? "\u6765\u6E90\u5355\u5143" : "\u9996\u89C1\u5355\u5143";
+    const field2 = new RegExp(
+      `^(${unit}:[ \\t]*["']?\\[\\[)([^#|\\]\\r\\n]+)(?=\\||\\]\\])`,
+      "m"
+    );
+    const prev = head.match(field2)?.[2];
+    if (prev && key(prev) !== name && !hits.some((m) => key(m[1]) === key(prev)))
+      return null;
+    const fixed = area.replace(
+      link,
+      (_, old, id) => `[[${redirect(old)}#^${id}`
+    );
+    const body = example ? raw.slice(head.length).replace(area, () => fixed) : raw.slice(head.length);
+    const header = example ? head : head.replace(area, () => fixed);
+    return header.replace(field2, (_, prefix, old) => prefix + redirect(old)) + body;
+  }
+};
+
+// editor-bridge.ts
+var import_view = require("@codemirror/view");
+var import_state = require("@codemirror/state");
+var import_obsidian = require("obsidian");
 
 // interaction.ts
 var colors = {
@@ -1443,6 +1498,48 @@ var Mousa = class extends import_obsidian2.Plugin {
     });
     b.open();
   }
+  // 重命名由 Obsidian 先更新普通双链；延迟到同一轮汇总前，再按稳定块编号检查遗留旧地址。
+  rebuildPending = false;
+  reportPending = false;
+  async repairSources(report) {
+    const vault = this.v();
+    const files = vault.getMarkdownFiles();
+    const index = new SourceIndex(files.map((f) => f.path));
+    const readings = this.files(texts).map((file) => ({
+      file,
+      path: file.path
+    }));
+    for (const { file, path } of readings)
+      index.add(path, await vault.cachedRead(file));
+    let changed = 0;
+    const skipped = [];
+    for (const file of [...this.files(lex), ...this.files(examples)]) {
+      const raw = await vault.cachedRead(file);
+      const updated = index.repair(raw, file.path.startsWith(examples));
+      if (updated === raw) continue;
+      if (updated === null || this.app.workspace.getLeavesOfType?.("markdown").some(
+        ({ view }) => view instanceof import_obsidian2.MarkdownView && view.file === file && view.editor.getValue() !== raw
+      )) {
+        skipped.push(file.basename);
+        continue;
+      }
+      if (this.readingStopped || readings.some((r) => r.path !== r.file.path))
+        return;
+      await vault.process(file, (current) => {
+        if (current !== raw) {
+          skipped.push(file.basename);
+          return current;
+        }
+        changed++;
+        return updated;
+      });
+    }
+    if (this.hover && !this.readingStopped) await this.loadReading();
+    if (report || changed || skipped.length)
+      new import_obsidian2.Notice(
+        `Mo\xFBsa \xB7 \u5DF2\u4FEE\u590D ${changed} \u7BC7\u6765\u6E90` + (skipped.length ? `\uFF0C\u8DF3\u8FC7 ${skipped.length} \u7BC7\uFF08\u6765\u6E90\u4E0D\u552F\u4E00\u3001\u7F3A\u5931\u6216\u6B63\u5728\u7F16\u8F91\uFF09\uFF1A${skipped.slice(0, 4).join("\u3001")}` : "")
+      );
+  }
   async refresh() {
     if (this.running) {
       this.again = true;
@@ -1450,6 +1547,11 @@ var Mousa = class extends import_obsidian2.Plugin {
     }
     this.running = true;
     try {
+      if (this.rebuildPending) {
+        const report = this.reportPending;
+        this.rebuildPending = this.reportPending = false;
+        await this.repairSources(report);
+      }
       await this.syncParadigms();
       const db = await this.relations();
       for (const f of this.files(texts)) {
@@ -1523,7 +1625,18 @@ var Mousa = class extends import_obsidian2.Plugin {
     };
     for (const event of ["modify", "delete", "create"])
       this.registerEvent(this.v().on(event, (file) => watch(file)));
-    this.registerEvent(this.v().on("rename", watch));
+    this.registerEvent(
+      this.v().on("rename", (file, prev) => {
+        if ([prev, file.path].some((path) => path.startsWith(texts)))
+          this.rebuildPending = true;
+        watch(file, prev);
+      })
+    );
+    this.registerEvent(
+      this.v().on("create", (file) => {
+        if (file.path.startsWith(texts)) this.rebuildPending = true;
+      })
+    );
     const bridge = editorBridge({
       db: () => this.readingDB,
       hover: (el, pick, info) => this.enterWord(el, pick, info),
@@ -1633,7 +1746,16 @@ var Mousa = class extends import_obsidian2.Plugin {
     });
     this.app.workspace.onLayoutReady(() => {
       if (!this.readingStopped) {
+        this.rebuildPending = true;
         void this.loadReading().catch(problem);
+        this.schedule();
+      }
+    });
+    this.addCommand({
+      id: "rebuild-sources",
+      name: "\u91CD\u5EFA\u8BFE\u6587\u5173\u8054\u4E0E\u6C47\u603B",
+      callback: () => {
+        this.rebuildPending = this.reportPending = true;
         this.schedule();
       }
     });
@@ -2096,12 +2218,13 @@ var Mousa = class extends import_obsidian2.Plugin {
     b.note("\u672C\u7BC7\u521B\u5EFA\u7684\u8BCD\u6761\uFF08\u542B\u5F85\u8865\uFF09");
     for (const file of this.files(lex)) {
       const data = meta(await this.v().cachedRead(file));
-      if (String(data.\u9996\u89C1\u4F8B\u53E5).includes("[[" + f.basename + "#")) jump(file);
+      if (target(data.\u9996\u89C1\u4F8B\u53E5) === key(f.basename)) jump(file);
     }
     b.note("\u5DF2\u6458\u5F55\u7684\u4F8B\u53E5");
+    const origins = (await this.relations()).origins.get(key(f.basename)) || [];
+    const linked = new Set(origins.map(({ doc }) => doc.name));
     for (const file of this.files(examples))
-      if ((await this.v().cachedRead(file)).includes("[[" + f.basename + "#"))
-        jump(file);
+      if (linked.has(file.basename)) jump(file);
     b.note("\u5DF2\u8FDE\u63A5\u8BCD\u6761");
     for (const target2 of new Set(
       all.map((x) => x.w.target.split("#")[0]).filter(Boolean)

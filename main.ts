@@ -1,3 +1,4 @@
+import { SourceIndex } from "./source-index";
 import { editorBridge } from "./editor-bridge";
 import {
   locate,
@@ -37,7 +38,16 @@ import {
   render,
   Node,
 } from "./paradigm";
-import { meaning, Relations, Doc, page, summarize, start } from "./lesson";
+import {
+  key,
+  target as sourceTarget,
+  meaning,
+  Relations,
+  Doc,
+  page,
+  summarize,
+  start,
+} from "./lesson";
 import {
   App,
   Plugin,
@@ -766,6 +776,60 @@ export default class Mousa extends Plugin {
     });
     b.open();
   }
+  // 重命名由 Obsidian 先更新普通双链；延迟到同一轮汇总前，再按稳定块编号检查遗留旧地址。
+  private rebuildPending = false;
+  private reportPending = false;
+  private async repairSources(report: boolean) {
+    const vault = this.v();
+    const files = vault.getMarkdownFiles();
+    const index = new SourceIndex(files.map((f) => f.path));
+    const readings = this.files(texts).map((file) => ({
+      file,
+      path: file.path,
+    }));
+    for (const { file, path } of readings)
+      index.add(path, await vault.cachedRead(file));
+    let changed = 0;
+    const skipped: string[] = [];
+    for (const file of [...this.files(lex), ...this.files(examples)]) {
+      const raw = await vault.cachedRead(file);
+      const updated = index.repair(raw, file.path.startsWith(examples));
+      if (updated === raw) continue;
+      if (
+        updated === null ||
+        this.app.workspace
+          .getLeavesOfType?.("markdown")
+          .some(
+            ({ view }) =>
+              view instanceof MarkdownView &&
+              view.file === file &&
+              view.editor.getValue() !== raw,
+          )
+      ) {
+        skipped.push(file.basename);
+        continue;
+      }
+      // 连续改名时放弃过期快照，下一次防抖刷新会读取新路径。
+      if (this.readingStopped || readings.some((r) => r.path !== r.file.path))
+        return;
+      await vault.process(file, (current) => {
+        if (current !== raw) {
+          skipped.push(file.basename);
+          return current;
+        }
+        changed++;
+        return updated;
+      });
+    }
+    if (this.hover && !this.readingStopped) await this.loadReading();
+    if (report || changed || skipped.length)
+      new Notice(
+        `Moûsa · 已修复 ${changed} 篇来源` +
+          (skipped.length
+            ? `，跳过 ${skipped.length} 篇（来源不唯一、缺失或正在编辑）：${skipped.slice(0, 4).join("、")}`
+            : ""),
+      );
+  }
   async refresh() {
     if (this.running) {
       this.again = true;
@@ -773,6 +837,11 @@ export default class Mousa extends Plugin {
     }
     this.running = true;
     try {
+      if (this.rebuildPending) {
+        const report = this.reportPending;
+        this.rebuildPending = this.reportPending = false;
+        await this.repairSources(report);
+      }
       await this.syncParadigms();
       const db = await this.relations();
       for (const f of this.files(texts)) {
@@ -859,7 +928,19 @@ export default class Mousa extends Plugin {
     };
     for (const event of ["modify", "delete", "create"] as const)
       this.registerEvent(this.v().on(event as "modify", (file) => watch(file)));
-    this.registerEvent(this.v().on("rename", watch));
+    this.registerEvent(
+      this.v().on("rename", (file, prev) => {
+        if ([prev, file.path].some((path) => path.startsWith(texts)))
+          this.rebuildPending = true;
+        watch(file, prev);
+      }),
+    );
+    // 外部改名有时会被报告为删除后创建，而非 rename。
+    this.registerEvent(
+      this.v().on("create", (file) => {
+        if (file.path.startsWith(texts)) this.rebuildPending = true;
+      }),
+    );
     // 视图生命周期：索引为所有渲染片段共享，每次变更只重建一次，不为每个段落重复读取词库。
     const bridge = editorBridge({
       db: () => this.readingDB,
@@ -993,9 +1074,18 @@ export default class Mousa extends Plugin {
     });
     this.app.workspace.onLayoutReady(() => {
       if (!this.readingStopped) {
+        this.rebuildPending = true;
         void this.loadReading().catch(problem);
         this.schedule();
       }
+    });
+    this.addCommand({
+      id: "rebuild-sources",
+      name: "重建课文关联与汇总",
+      callback: () => {
+        this.rebuildPending = this.reportPending = true;
+        this.schedule();
+      },
     });
     this.addCommand({
       id: "refresh-lessons",
@@ -1627,12 +1717,14 @@ export default class Mousa extends Plugin {
     b.note("本篇创建的词条（含待补）");
     for (const file of this.files(lex)) {
       const data = meta(await this.v().cachedRead(file));
-      if (String(data.首见例句).includes("[[" + f.basename + "#")) jump(file);
+      if (sourceTarget(data.首见例句) === key(f.basename)) jump(file);
     }
     b.note("已摘录的例句");
+    // 回顾与反向查询使用相同的来源索引，兼容同名笔记导致的完整路径链接。
+    const origins = (await this.relations()).origins.get(key(f.basename)) || [];
+    const linked = new Set(origins.map(({ doc }) => doc.name));
     for (const file of this.files(examples))
-      if ((await this.v().cachedRead(file)).includes("[[" + f.basename + "#"))
-        jump(file);
+      if (linked.has(file.basename)) jump(file);
     b.note("已连接词条");
     for (const target of new Set(
       all.map((x) => x.w.target.split("#")[0]).filter(Boolean),

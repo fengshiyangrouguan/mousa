@@ -251,6 +251,33 @@ async function ok() {
   await plugin.refresh();
   assert.equal(g.raw, snapshot);
 
+  // 模拟关闭原生自动更新后改名：同名空笔记不能抢走来源，重复块与缺失块都不强行绑定。
+  const oldPath = f.path,
+    otherPath = g.path,
+    initial = n.raw,
+    initialEx = ex.raw;
+  await plugin.app.fileManager.renameFile(f, "01 Reading/新标题.md");
+  await plugin.app.fileManager.renameFile(g, "01 Reading/跨句新标题.md");
+  const duplicate = await vault.create("01 Reading/副本.md", f.raw);
+  await plugin.repairSources(false);
+  assert.equal(n.raw, initial);
+  assert(ex.raw.includes("[[跨句新标题#^"));
+  assert(ex.raw.includes('来源单元: "[[跨句新标题]]"'));
+  files.delete(duplicate.path);
+  const empty = await vault.create("新标题.md", "");
+  plugin.rebuildPending = true;
+  await plugin.refresh();
+  assert(n.raw.includes("[[01 Reading/新标题#^"));
+  assert(f.raw.includes("[[ἀγρός]] | ἀγρῷ | 田地"));
+  assert.equal(empty.raw, "");
+  files.delete(empty.path);
+  await plugin.app.fileManager.renameFile(f, oldPath);
+  await plugin.app.fileManager.renameFile(g, otherPath);
+  await plugin.repairSources(false);
+  assert.equal(ex.raw, initialEx);
+  assert.equal(n.raw.replaceAll(oldPath.slice(0, -3), f.basename), initial);
+  n.raw = initial;
+  console.log("PASS: 课文改名、重名空笔记、重复块保护、跨句来源与改回原名");
   await plugin.extract(view(f, f.raw.indexOf("ἄνθρωπος")));
   await ok();
   const kn = await vault.create("04 Grammar/测试.md", "# 测试");
