@@ -1,6 +1,14 @@
+import {
+  gridDraft,
+  cardFields,
+  morphologyGrid,
+  senses,
+  feature,
+  sourceLine,
+} from "./word-card";
 import { usage, supplement, searchKey } from "./supplements";
 import { records, sameOccurrence, type WordRecord } from "./word-records";
-import { collectOnly, markDual, showDual } from "./form-table";
+import { collectOnly, markDual } from "./form-table";
 import { projection, renderBlock } from "./reading-renderer";
 import { SourceIndex } from "./source-index";
 import { editorBridge } from "./editor-bridge";
@@ -166,11 +174,14 @@ function remember(
   n: number,
   form: string,
   label: string,
+  sense = "",
 ) {
   const prefix =
     "<!-- mousa:word " + JSON.stringify([id, n]).slice(0, -1) + ",";
   const line =
-    "<!-- mousa:word " + JSON.stringify([id, n, form, label]) + " -->";
+    "<!-- mousa:word " +
+    JSON.stringify([id, n, form, label, ...(sense ? [sense] : [])]) +
+    " -->";
   if (!raw.includes(prefix)) return append(raw, line);
   return raw
     .split("\n")
@@ -204,33 +215,6 @@ function analyses(labels: Iterable<string>) {
   return [...new Set(labels)].filter(
     (label) => !["词头", "已确认", collectOnly].includes(label),
   );
-}
-function slots(raw: string, dual: boolean) {
-  const map = new Map([[collectOnly, collectOnly]]);
-  let title = "",
-    head: string[] = [];
-  raw.split("\n").forEach((line, i) => {
-    if (line.startsWith("#")) title = line.replace(/^#+ /, "").trim();
-    if (!line.startsWith("|")) {
-      head = [];
-      return;
-    }
-    const c = line.split("|").map((x) => x.trim());
-    if (!head.length) {
-      head = c;
-      return;
-    }
-    if (
-      !["人称", "格", "系统"].includes(head[1]) ||
-      !c[1] ||
-      /^[-:]+$/.test(c[1])
-    )
-      return;
-    for (let j = 2; j < c.length - 1; j++)
-      if (!c[j] && (dual || head[j] !== "双数"))
-        map.set(`${title} · ${c[1]} · ${head[j]}`, `${i}:${j}`);
-  });
-  return map;
 }
 function append(raw: string, s: string) {
   const i = raw.indexOf("<!-- lex-index:start -->");
@@ -440,7 +424,9 @@ export default class Mousa extends Plugin {
       const file = this.file(lex + entry.name + ".md");
       const raw = await this.v().read(file);
       for (const rec of records(raw, "mousa:word").filter(match)) {
-        b.note(`${entry.name} · ${rec.label || "仅指定词条"}`);
+        b.note(
+          `${entry.name} · ${rec.label || "仅指定词条"}${rec.sense ? " · 义项 " + rec.sense : ""}`,
+        );
         remove(
           "取消本次人工关联",
           `移除对 ${entry.name} 的本次指定，恢复自动匹配。不会删除学习记录，仍可能高亮。`,
@@ -564,7 +550,7 @@ export default class Mousa extends Plugin {
             .filter((h) => h.entry.name === file.basename)
             .map((h) => h.label),
         );
-        button(labels.length > 1 ? "词形消歧" : "补充形态", () =>
+        button(labels.length > 1 ? "词形消歧与义项" : "编辑词条", () =>
           this.runTool(intent, "edit"),
         );
       } else {
@@ -580,8 +566,17 @@ export default class Mousa extends Plugin {
           this.runTool(intent, "word"),
         );
       }
-      // 课文中的单词可管理自己的学习事件，即使关联已失效或存在多条冲突的人工定位。
-      if (!sentence && activeWord)
+      // 未识别的新词只有创建入口；有明确目标的词或已有冲突定位的词才能管理关联。
+      if (
+        !sentence &&
+        activeWord &&
+        (file instanceof TFile ||
+          this.readingDB?.index.entries.some((e) =>
+            e.occurrences.some(
+              sameOccurrence(intent.pick.first.id, activeWord),
+            ),
+          ))
+      )
         button("管理关联", () => this.manageWord(intent));
       card.append(actions);
     }
@@ -590,8 +585,16 @@ export default class Mousa extends Plugin {
         data = meta(raw);
       const entry = { name: file.basename, raw, meta: data };
       const lemma = data.lemma || file.basename;
-      const zh = meaning(entry),
-        en = meaning(entry, true);
+      const bound =
+        anchorLink.match(/^#\^sense-(\d+)$/)?.[1] ||
+        (intent && activeWord
+          ? records(raw, "mousa:word").find(
+              sameOccurrence(intent.pick.first.id, activeWord),
+            )?.sense
+          : "");
+      const selectedSense = bound && senses(raw).find((s) => s.id === bound);
+      const zh = selectedSense ? selectedSense.zh : meaning(entry),
+        en = selectedSense ? selectedSense.en : meaning(entry, true);
       const line = (text: string, cls: string) => {
         const el = hostDoc.createElement("div");
         el.className = cls;
@@ -602,7 +605,15 @@ export default class Mousa extends Plugin {
         form && form !== lemma ? `${form} → ${lemma}` : lemma,
         "mousa-hover-form",
       );
-      const info = [data.词性, data.性].filter(Boolean).join(" · ");
+      const info = [
+        data.词性,
+        data.性,
+        data.变格法,
+        feature(raw, form || ""),
+        selectedSense ? `义项 ${selectedSense.id}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
       if (info) line(info, "mousa-hover-meta");
       if (zh || !en) line(zh || "（尚未填写释义）", "mousa-hover-gloss");
       if (en) line(en, "mousa-hover-meta");
@@ -1451,7 +1462,7 @@ export default class Mousa extends Plugin {
       hits = idx.matches(w, row.id),
       candidates = idx.candidates(w.form);
     const resolved = idx.resolveWord(w, row.id);
-    const current = w.target.split("#")[0] || resolved?.entry.name || "";
+    const current = sourceTarget(w.target) || resolved?.entry.name || "";
     const exact = [...new Set(hits.map((h) => h.entry.name))];
     const known = analyses(hits.map((h) => h.label));
     // 已知单解不打断阅读；明确执行修正命令，才展示编辑入口。
@@ -1467,6 +1478,12 @@ export default class Mousa extends Plugin {
       return;
     }
     const b = new Box(this.app, `${w.form} · 第 ${w.ordinal} 词`);
+    b.contentEl.addClass("mousa-word-card");
+    // 用本次词序对应的源码区间标出上下文；重复词不能用字符串查找第一个匹配。
+    const contextLine = b.note(strip(row.line.slice(0, w.start)));
+    contextLine.createEl("mark", { text: w.form });
+    contextLine.appendText(strip(row.line.slice(w.end)));
+    contextLine.addClass("mousa-context");
     const search = b.input("检索词条");
     search.setAttribute("type", "search");
     search.placeholder = "输入词典形、已录入词形或拉丁转写";
@@ -1496,7 +1513,16 @@ export default class Mousa extends Plugin {
       pos = b.select("词性", Object.keys(colors));
     const info = b.note("");
     const analysis = b.select("此处的形态", []);
-    const slot = b.select("词形收录", []);
+    const fields = cardFields(b.contentEl, w.form);
+    const grid = b.contentEl.createEl("div");
+    grid.addClass("mousa-grid");
+    let selectedCell: () => HTMLButtonElement | undefined = () => undefined;
+    let priorSense = "",
+      priorAnalysis = "",
+      recognized = false,
+      gridSource = "";
+    const route = b.note("");
+    route.addClass("mousa-route");
     const description = b.input("补充词形 · 使用说明（可选）", "", true);
     description.placeholder = "记录这个词形在什么条件下使用";
     description.addClass("mousa-usage");
@@ -1507,21 +1533,27 @@ export default class Mousa extends Plugin {
     description.oninput = () => drafts.set(existing.value, description.value);
     const updateDescription = () => {
       const head = existing.selectedIndex > 0 ? dictionary : lemma.value;
+      const cell = selectedCell();
+      const different = formKey(head) !== formKey(w.form);
       const visible =
-        existing.selectedIndex >= 0 &&
-        !slot.disabled &&
-        slot.value === collectOnly &&
-        formKey(head) !== formKey(w.form);
+        different &&
+        !cell &&
+        (!recognized || usage(original, w.form) !== undefined);
       show(description, visible);
+      route.textContent = cell
+        ? `${w.form} → ${cell.title}`
+        : visible
+          ? `${w.form} → 补充词形`
+          : recognized
+            ? `${w.form} · 已在词条中，沿用现有形式`
+            : `${w.form} · 与词典形相同，不重复建表`;
     };
-    slot.onchange = updateDescription;
     lemma.oninput = () => {
       if (!lemma.value.trim()) status.value = states[0];
       updateDescription();
     };
 
     let original = "",
-      map = new Map<string, string>(),
       seq = 0,
       ready = false;
     let mode: "new" | "add" | "choose" | "known" = "new";
@@ -1537,8 +1569,9 @@ export default class Mousa extends Plugin {
       const id = ++seq;
       ready = false;
       show(description, false);
+      fields.panel.hidden = grid.hidden = route.hidden = true;
       if (existing.selectedIndex < 0) {
-        for (const control of [lemma, status, pos, analysis, slot])
+        for (const control of [lemma, status, pos, analysis])
           show(control, false);
         info.hidden = false;
         info.textContent = "请选择：" + exact.join(" / ") + "，或新建词条。";
@@ -1549,7 +1582,7 @@ export default class Mousa extends Plugin {
       const old = existing.selectedIndex > 0;
       for (const field of [lemma, status, pos]) show(field, !old);
       show(analysis, false);
-      show(slot, false);
+
       const data = old
         ? await this.v().read(this.file(lex + existing.value + ".md"))
         : await this.template(
@@ -1588,7 +1621,28 @@ export default class Mousa extends Plugin {
           : "";
       info.hidden = !info.textContent;
       analysis.empty();
-      slot.empty();
+      const prior = entry?.occurrences.find(sameOccurrence(row.id, w));
+      priorSense = prior?.sense || "";
+      priorAnalysis = prior?.label || "";
+      recognized =
+        !!entry?.forms.has(formKey(w.form)) ||
+        related.some((h) => h.candidateOnly || h.host);
+      fields.load(
+        existing.value,
+        entry?.pos || pos.value,
+        data,
+        meta(data),
+        priorSense,
+        w.target.match(/#\^sense-(\d+)$/)?.[1] || "",
+      );
+      gridSource = gridDraft(data, entry?.pos || pos.value);
+      selectedCell = morphologyGrid(
+        grid,
+        gridSource,
+        w.form,
+        updateDescription,
+      );
+      route.hidden = false;
       if (mode === "choose") {
         analysis.createEl("option", { text: "暂不确定", value: "" });
         for (const label of labels)
@@ -1599,24 +1653,8 @@ export default class Mousa extends Plugin {
         )
           analysis.value = resolved.label;
         show(analysis, true);
-      } else if (mode === "add" || mode === "new") {
-        map = slots(original, showDual(slot.ownerDocument));
-        if (labels.length) map.delete(collectOnly);
-        for (const key of map.keys())
-          slot.createEl("option", { text: key, value: key });
-        if (labels.length) {
-          // 修正命令不默认写入空表的第一格，允许仅查看原先确认的分析。
-          const keep = slot.createEl("option", {
-            text: "保留已有形态",
-            value: "",
-          });
-          slot.prepend(keep);
-          slot.value = "";
-        }
-        show(slot, true);
       }
-      save.textContent =
-        mode === "new" ? "创建词条" : mode === "add" ? "确认收录" : "确认分析";
+      save.textContent = old ? "保存词条与本次关联" : "创建词条";
       ready = true;
       updateDescription();
     };
@@ -1676,35 +1714,33 @@ export default class Mousa extends Plugin {
         throw Error("该词形已被收录。请选已有词条，或为同形词填写不同的词头。");
       if (!old && l && !simple.test(l))
         throw Error("lemma 请填一个希腊语单词，或留空");
-      const choice = mode === "new" || mode === "add" ? slot.value : "";
-      // 新建时模板中的 lemma 还是占位符，必须使用实际输入值比较，不能拿模板去重。
-      const same = formKey(old ? dictionary : l) === formKey(w.form);
-      const knownForm =
-        old &&
-        !!parseEntry(name, original, meta(original))?.forms.has(
-          formKey(w.form),
-        );
+      // 写入目标由用户勾选的格位、词典形和现有词形推导。没有指定格位不等于猜测一个格位。
+      const cell = selectedCell(),
+        choice = cell?.title || collectOnly;
+      const different = formKey(old ? dictionary : l) !== formKey(w.form);
+      const source = `[[${f.basename}#^${row.id}]] · 第 ${w.ordinal} 词`;
       let data = original;
-      if (choice === collectOnly) {
-        if (
-          !same &&
-          (!knownForm ||
-            usage(original, w.form) !== undefined ||
-            description.value.trim())
-        )
-          data = supplement(original, w.form, description.value);
-      } else if (choice) data = record(original, w.form, map.get(choice)!);
+      if (cell) data = record(gridSource, w.form, cell.dataset.slot!);
+      else if (
+        different &&
+        (!recognized || usage(original, w.form) !== undefined)
+      ) {
+        data = supplement(data, w.form, description.value);
+        if (!recognized) data = sourceLine(data, `补充词形 ${w.form}`, source);
+      }
+      const changedForm = cell ? data !== original : !old || !recognized;
+      const result = fields.apply(data, source, field);
+      data = result.raw;
       const selected =
-        mode === "choose"
-          ? analysis.value
-          : choice === collectOnly
-            ? ""
-            : choice;
-      // 修改使用说明不是一次新的学习事件。词典形初次收录依然保留课文中的学习历史。
-      const changedForm =
-        choice === collectOnly ? !old || !knownForm : data !== original;
-      if (!old || selected || current !== name || mode === "choose")
-        data = remember(data, row.id, w.ordinal, w.form, selected);
+        cell?.title || (mode === "choose" ? analysis.value : priorAnalysis);
+      if (
+        !old ||
+        selected ||
+        current !== name ||
+        mode === "choose" ||
+        result.id !== priorSense
+      )
+        data = remember(data, row.id, w.ordinal, w.form, selected, result.id);
       if (old) {
         const file = this.file(lex + name + ".md");
         if (data !== original)
@@ -1849,8 +1885,16 @@ export default class Mousa extends Plugin {
           !parseEntry(name, updated, meta(updated))?.forms.has(
             formKey(seen.form),
           )
-        )
+        ) {
           updated = supplement(updated, seen.form, "");
+          const first = String(meta(s).首见例句 || "");
+          if (first.endsWith(`#^${seen.id}]]`))
+            updated = sourceLine(
+              updated,
+              `补充词形 ${seen.form}`,
+              `${first} · 第 ${seen.ordinal} 词`,
+            );
+        }
         return updated.replace("# " + old + "\n", "# " + name + "\n");
       });
       // 如果用户关闭了自动更新链接，只修复本仓库中仍指向旧词头的明确维基链接，保留原词形和义项锚点。

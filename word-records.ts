@@ -8,7 +8,16 @@ export function records(raw: string, kind: "lexis:form" | "mousa:word") {
     if (m[1] !== kind) return [];
     try {
       const values = JSON.parse(m[2]);
-      if (!Array.isArray(values) || values.length !== 4) return [];
+      if (
+        !Array.isArray(values) ||
+        (values.length !== 4 &&
+          !(
+            kind === "mousa:word" &&
+            values.length === 5 &&
+            /^\d+$/.test(values[4])
+          ))
+      )
+        return [];
       const [id, ordinal, form, label] = values as [
         string,
         number,
@@ -28,6 +37,7 @@ export function records(raw: string, kind: "lexis:form" | "mousa:word") {
             ordinal,
             form,
             label,
+            sense: String(values[4] || ""),
             from: m.index!,
             to: m.index! + m[0].length,
           },

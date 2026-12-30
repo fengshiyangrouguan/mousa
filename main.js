@@ -27,6 +27,296 @@ module.exports = __toCommonJS(main_exports);
 var norm = (s) => s.trim().normalize("NFC");
 var formKey = (s) => s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "\u03C3").replace(/\u0300/g, "\u0301").normalize("NFC");
 
+// form-table.ts
+var collectOnly = "\u4EC5\u6536\u5F55";
+function showDual(doc) {
+  const classes = doc.body.classList;
+  return !classes.contains("css-settings-manager") || classes.contains("mousa-show-dual");
+}
+function markDual(root) {
+  const tables = root.matches("table") ? [root] : root.querySelectorAll("table");
+  for (const table3 of tables) {
+    const headers = Array.from(
+      table3.rows[0]?.cells ?? [],
+      (cell2) => cell2.textContent?.trim()
+    );
+    const dual = ["\u683C", "\u4EBA\u79F0"].includes(headers[0] || "") ? headers.indexOf("\u53CC\u6570") : -1;
+    for (const row of Array.from(table3.rows)) {
+      for (const cell2 of Array.from(row.cells)) {
+        const hiddenColumn = cell2.cellIndex === dual;
+        if (cell2.classList.contains("mousa-dual-cell") !== hiddenColumn)
+          cell2.classList.toggle("mousa-dual-cell", hiddenColumn);
+      }
+    }
+  }
+}
+
+// word-card.ts
+function senses(raw) {
+  const section = /^## 释义[ \t]*\r?\n([\s\S]*?)(?=^##? |^<!-- (?:mousa:|lex-index:)|$(?![\s\S]))/m.exec(
+    raw
+  );
+  if (!section) return [];
+  return [
+    ...section[0].matchAll(
+      /^\*\*(\d+)\*\*[ \t　]*释义[：:]([^\r\n]*)\r?\n英文释义[：:]([^\r\n]*?)\s*\^sense-(\d+)[ \t]*$/gm
+    )
+  ].map((m) => ({
+    id: m[4],
+    zh: m[2].trim(),
+    en: m[3].trim(),
+    from: section.index + m.index,
+    length: m[0].length
+  }));
+}
+function sourceLine(raw, key2, source) {
+  if (raw.split(/\r?\n/).some((line2) => line2.startsWith(`- ${key2} \xB7 [[`)))
+    return raw;
+  const nl = raw.includes("\r\n") ? "\r\n" : "\n";
+  const line = `- ${key2} \xB7 ${source}`;
+  const section = /^## 首见记录[ \t]*\r?\n/m.exec(raw);
+  if (section) {
+    const at = section.index + section[0].length;
+    return raw.slice(0, at) + line + nl + raw.slice(at);
+  }
+  return insertSection(raw, `## \u9996\u89C1\u8BB0\u5F55${nl}${line}`);
+}
+function insertSection(raw, block) {
+  const at = raw.search(/^<!-- (?:lex-index:start|mousa:word|lexis:paradigm)/m);
+  const p = at < 0 ? raw.length : at;
+  const nl = raw.includes("\r\n") ? "\r\n" : "\n";
+  return raw.slice(0, p).trimEnd() + nl + nl + block + nl + nl + raw.slice(p);
+}
+function saveSense(raw, selected, zh, en, source) {
+  zh = zh.trim();
+  en = en.trim();
+  if (!selected) return { raw, id: "" };
+  const list = senses(raw), newSense = selected === "new";
+  const old = newSense ? list.find((s) => !s.zh && !s.en) : list.find((s) => s.id === selected);
+  if (!newSense && !old) throw Error("\u4E49\u9879\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00");
+  if (!zh && !en) {
+    if (old?.zh || old?.en) throw Error("\u8BF7\u4FDD\u7559\u81F3\u5C11\u4E00\u6761\u91CA\u4E49\uFF0C\u6216\u9009\u62E9\u4E0D\u7ED1\u5B9A");
+    return { raw, id: "" };
+  }
+  if (old && old.zh === zh && old.en === en) return { raw, id: old.id };
+  if (list.some((s) => s !== old && s.zh === zh && s.en === en))
+    throw Error("\u5DF2\u6709\u76F8\u540C\u91CA\u4E49\uFF0C\u8BF7\u76F4\u63A5\u9009\u62E9\u5BF9\u5E94\u4E49\u9879");
+  const next = Math.max(
+    0,
+    ...[...raw.matchAll(/\^sense-(\d+)/g)].map((m) => Number(m[1]))
+  ) + 1;
+  const id = old?.id || String(next).padStart(2, "0");
+  const nl = raw.includes("\r\n") ? "\r\n" : "\n";
+  const block = `**${id}**\u3000\u91CA\u4E49\uFF1A${zh}  ${nl}\u82F1\u6587\u91CA\u4E49\uFF1A${en} ^sense-${id}`;
+  if (old)
+    raw = raw.slice(0, old.from) + block + raw.slice(old.from + old.length);
+  else if (list.length) {
+    const last = list[list.length - 1], at = last.from + last.length;
+    raw = raw.slice(0, at) + nl + nl + block + raw.slice(at);
+  } else if (/^## 释义[ \t]*$/m.test(raw))
+    raw = raw.replace(/^## 释义[ \t]*$/m, (h) => h + nl + nl + block);
+  else raw = insertSection(raw, "## \u91CA\u4E49" + nl + nl + block);
+  if (!old || !old.zh && !old.en)
+    raw = sourceLine(raw, `\u4E49\u9879 [[#^sense-${id}|${id}]]`, source);
+  return { raw, id };
+}
+function featureRow(raw, form) {
+  return [...raw.matchAll(/^- 词形特征 · ([^·\r\n]+) · ([^\r\n]+)$/gm)].find(
+    (m) => formKey(m[1]) === formKey(form)
+  );
+}
+function feature(raw, form) {
+  return featureRow(raw, form)?.[2] || "";
+}
+function setFeature(raw, form, text) {
+  const old = featureRow(raw, form), line = text ? `- \u8BCD\u5F62\u7279\u5F81 \xB7 ${form} \xB7 ${text}` : "";
+  if (old)
+    return raw.slice(0, old.index) + line + raw.slice(old.index + old[0].length);
+  return line ? insertSection(raw, line) : raw;
+}
+function gridDraft(raw, kind) {
+  if (!["\u540D\u8BCD", "\u5F62\u5BB9\u8BCD", "\u4EE3\u8BCD", "\u51A0\u8BCD", "\u6570\u8BCD"].includes(kind) || /^\|\s*格\s*\|/m.test(raw))
+    return raw;
+  const genders = kind === "\u540D\u8BCD" ? [""] : ["\u9633\u6027 \xB7 ", "\u4E2D\u6027 \xB7 ", "\u9634\u6027 \xB7 "];
+  const cases = ["\u4E3B\u683C Nom.", "\u5C5E\u683C Gen.", "\u4E0E\u683C Dat.", "\u5BBE\u683C Acc."];
+  if (["\u540D\u8BCD", "\u5F62\u5BB9\u8BCD"].includes(kind)) cases.push("\u547C\u683C Voc.");
+  const nl = raw.includes("\r\n") ? "\r\n" : "\n";
+  return insertSection(
+    raw,
+    [
+      "## \u53D8\u683C",
+      "",
+      "| \u683C | \u5355\u6570 | \u53CC\u6570 | \u590D\u6570 |",
+      "|---|---|---|---|",
+      ...genders.flatMap((g) => cases.map((c) => `| ${g}${c} |  |  |  |`))
+    ].join(nl)
+  );
+}
+function morphologyGrid(root, raw, form, changed) {
+  root.empty();
+  root.hidden = true;
+  let selected, title2 = "", body, cols = [];
+  const dual = showDual(root.ownerDocument);
+  raw.split(/\r?\n/).forEach((line, i) => {
+    if (line.startsWith("#")) title2 = line.replace(/^#+ /, "").trim();
+    if (!line.startsWith("|")) {
+      body = void 0;
+      return;
+    }
+    const cells = line.split("|").slice(1, -1).map((x) => x.trim());
+    if (!body) {
+      if (!["\u683C", "\u4EBA\u79F0", "\u7CFB\u7EDF"].includes(cells[0])) return;
+      root.hidden = false;
+      cols = cells;
+      const group = root.createEl("details");
+      group.open = cells[0] !== "\u7CFB\u7EDF" && root.childElementCount <= 2 && !raw.includes("\u9633\u6027 \xB7 \u4E3B\u683C");
+      group.createEl("summary", {
+        text: (title2 || cells[0]) + " \xB7 \u70B9\u51FB\u683C\u4F4D\uFF0C\u518D\u70B9\u53D6\u6D88"
+      });
+      const table3 = group.createEl("table");
+      body = table3.createEl("tbody");
+      const tr = table3.createEl("thead").createEl("tr");
+      table3.prepend(tr.parentElement);
+      cells.forEach((c) => {
+        if (dual || c !== "\u53CC\u6570") tr.createEl("th", { text: c });
+      });
+      return;
+    }
+    if (!cells[0] || /^[-:]+$/.test(cells[0]) || cells.length !== cols.length)
+      return;
+    const row = body.createEl("tr");
+    row.createEl("th", { text: cells[0] });
+    cells.slice(1).forEach((val, n) => {
+      const j = n + 1;
+      if (!dual && cols[j] === "\u53CC\u6570") return;
+      const cell2 = row.createEl("td");
+      if (val) {
+        cell2.textContent = val;
+        if (formKey(val) === formKey(form)) cell2.addClass("mousa-current-cell");
+        return;
+      }
+      const label = [title2, cells[0], cols[j]].filter(Boolean).join(" \xB7 ");
+      const button = cell2.createEl("button", { text: "\uFF0B" });
+      button.type = "button";
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.setAttribute("aria-pressed", "false");
+      button.dataset.slot = `${i}:${j + 1}`;
+      button.onclick = () => {
+        const prior = selected;
+        if (prior) {
+          prior.setAttribute("aria-pressed", "false");
+          prior.textContent = "\uFF0B";
+        }
+        selected = prior === button ? void 0 : button;
+        if (selected) {
+          button.setAttribute("aria-pressed", "true");
+          button.textContent = form;
+        }
+        changed();
+      };
+    });
+  });
+  return () => selected;
+}
+function cardFields(root, form) {
+  const panel = root.createEl("div");
+  panel.addClass("mousa-fields");
+  function select(label) {
+    const el = panel.createEl("label", { text: label }).createEl("select");
+    el.dataset.field = label;
+    return el;
+  }
+  function input(label) {
+    const el = panel.createEl("label", { text: label }).createEl("input");
+    el.dataset.field = label;
+    return el;
+  }
+  function fill(el, items, value) {
+    el.empty();
+    for (const item of /* @__PURE__ */ new Set([...items, value])) {
+      const opt = el.createEl("option", { text: item || "\u2014" });
+      opt.value = item;
+    }
+    el.value = value;
+    el.dataset.initial = value;
+  }
+  const gender = select("\u6027"), decl = select("\u53D8\u683C\u6CD5"), trait = select("\u672C\u8BCD\u5F62\u7279\u5F81"), sense = select("\u6B64\u5904\u4E49\u9879"), zh = input("\u91CA\u4E49"), en = input("\u82F1\u6587\u91CA\u4E49");
+  const tip = panel.createEl("small");
+  const draft = /* @__PURE__ */ new Map();
+  let key2 = "", prior = "", list = [], locked = false;
+  function remember2() {
+    if (key2 && prior) draft.set(key2 + "\n" + prior, [zh.value, en.value]);
+  }
+  function switchSense() {
+    remember2();
+    prior = sense.value;
+    const item = list.find((s) => s.id === prior);
+    [zh.value, en.value] = draft.get(key2 + "\n" + prior) ?? [
+      item?.zh || "",
+      item?.en || ""
+    ];
+    zh.parentElement.hidden = en.parentElement.hidden = !prior;
+    tip.textContent = !prior ? "\u4E0D\u6307\u5B9A\u4E49\u9879\u65F6\uFF0C\u60AC\u6D6E\u5361\u7247\u5C55\u793A\u5168\u90E8\u91CA\u4E49\u3002" : item ? "\u4FEE\u6539\u8BD1\u6587\u5C06\u66F4\u65B0\u6574\u4E2A\u8BCD\u6761\uFF1B\u6B64\u5904\u9009\u62E9\u53EA\u5F71\u54CD\u8FD9\u4E00\u6B21\u51FA\u73B0\u3002" : "\u586B\u5199\u540E\u81EA\u52A8\u7ED1\u5B9A\u5F53\u524D\u8BCD\u6B21\uFF0C\u5E76\u4FDD\u5B58\u65B0\u4E49\u9879\u7684\u9996\u89C1\u539F\u53E5\u3002";
+  }
+  sense.onchange = switchSense;
+  function load(name, kind, raw, meta2, bound, explicit) {
+    remember2();
+    key2 = name;
+    prior = "";
+    panel.hidden = false;
+    const nominal = ["\u540D\u8BCD", "\u5F62\u5BB9\u8BCD", "\u4EE3\u8BCD", "\u6570\u8BCD"].includes(kind);
+    gender.parentElement.hidden = !nominal;
+    decl.parentElement.hidden = !nominal;
+    fill(gender, ["", "\u9633\u6027", "\u4E2D\u6027", "\u9634\u6027", "\u901A\u6027"], String(meta2.\u6027 || ""));
+    fill(
+      decl,
+      ["", "\u7B2C\u4E00\u53D8\u683C\u6CD5", "\u7B2C\u4E8C\u53D8\u683C\u6CD5", "\u7B2C\u4E09\u53D8\u683C\u6CD5", "\u4E0D\u53D8\u683C"],
+      String(meta2.\u53D8\u683C\u6CD5 || "")
+    );
+    const options = [""];
+    if (["\u52A8\u8BCD", "\u540D\u8BCD", "\u5F62\u5BB9\u8BCD"].includes(kind))
+      options.push("\u7F29\u7EA6", "\u975E\u7F29\u7EA6");
+    if (["\u5C0F\u54C1\u8BCD", "\u8FDE\u8BCD", "\u526F\u8BCD", "\u4ECB\u8BCD", "\u672A\u5206\u7C7B"].includes(kind))
+      options.push("\u540E\u7F6E\u8BCD");
+    options.push("\u524D\u9644\u8BCD", "\u540E\u9644\u8BCD");
+    fill(trait, options, feature(raw, form));
+    list = senses(raw);
+    sense.empty();
+    const option = (text, value) => {
+      const o = sense.createEl("option", { text });
+      o.value = value;
+    };
+    option("\u4E0D\u6307\u5B9A", "");
+    for (const s of list)
+      if (s.zh || s.en) option(`${s.id} \xB7 ${s.zh || s.en}`, s.id);
+    option("\uFF0B \u65B0\u589E\u4E49\u9879", "new");
+    locked = !!explicit;
+    const initial = explicit || bound;
+    if (initial && ![...sense.options].some((o) => o.value === initial))
+      option(initial + " \xB7 \u672A\u586B\u5199", initial);
+    sense.value = initial || (list.some((s) => s.zh || s.en) ? "" : "new");
+    sense.disabled = locked;
+    switchSense();
+  }
+  function apply(raw, source, field2) {
+    for (const [k, el] of [
+      ["\u6027", gender],
+      ["\u53D8\u683C\u6CD5", decl]
+    ]) {
+      if (!el.parentElement.hidden && el.dataset.initial !== el.value)
+        raw = field2(raw, k, el.value);
+    }
+    if (trait.value !== feature(raw, form))
+      raw = setFeature(raw, form, trait.value);
+    if (locked && !list.some((s) => s.id === sense.value))
+      return { raw, id: "" };
+    const result = saveSense(raw, sense.value, zh.value, en.value, source);
+    return { raw: result.raw, id: locked ? "" : result.id };
+  }
+  return { panel, load, apply };
+}
+
 // supplements.ts
 var title = "## \u8865\u5145\u8BCD\u5F62";
 var header = "| \u8BCD\u5F62 | \u4F7F\u7528\u8BF4\u660E |";
@@ -121,7 +411,8 @@ function records(raw, kind) {
     if (m[1] !== kind) return [];
     try {
       const values = JSON.parse(m[2]);
-      if (!Array.isArray(values) || values.length !== 4) return [];
+      if (!Array.isArray(values) || values.length !== 4 && !(kind === "mousa:word" && values.length === 5 && /^\d+$/.test(values[4])))
+        return [];
       const [id, ordinal, form, label] = values;
       if (typeof id === "string" && Number.isInteger(ordinal) && ordinal > 0 && typeof form === "string" && typeof label === "string")
         return [
@@ -130,6 +421,7 @@ function records(raw, kind) {
             ordinal,
             form,
             label,
+            sense: String(values[4] || ""),
             from: m.index,
             to: m.index + m[0].length
           }
@@ -141,30 +433,6 @@ function records(raw, kind) {
 }
 function sameOccurrence(id, word) {
   return (r) => r.id === id && r.ordinal === word.ordinal && formKey(r.form) === formKey(word.form);
-}
-
-// form-table.ts
-var collectOnly = "\u4EC5\u6536\u5F55";
-function showDual(doc) {
-  const classes = doc.body.classList;
-  return !classes.contains("css-settings-manager") || classes.contains("mousa-show-dual");
-}
-function markDual(root) {
-  const tables = root.matches("table") ? [root] : root.querySelectorAll("table");
-  for (const table3 of tables) {
-    const headers = Array.from(
-      table3.rows[0]?.cells ?? [],
-      (cell2) => cell2.textContent?.trim()
-    );
-    const dual = ["\u683C", "\u4EBA\u79F0"].includes(headers[0] || "") ? headers.indexOf("\u53CC\u6570") : -1;
-    for (const row of Array.from(table3.rows)) {
-      for (const cell2 of Array.from(row.cells)) {
-        const hiddenColumn = cell2.cellIndex === dual;
-        if (cell2.classList.contains("mousa-dual-cell") !== hiddenColumn)
-          cell2.classList.toggle("mousa-dual-cell", hiddenColumn);
-      }
-    }
-  }
 }
 
 // morphology/pattern-parser.ts
@@ -384,9 +652,9 @@ function parseEntry(name, raw, meta2) {
     for (const variant of compile(v)) {
       const k = formKey(variant.surface);
       if (!forms.has(k)) forms.set(k, /* @__PURE__ */ new Map());
-      const slots2 = forms.get(k);
-      if (!slots2.has(label)) slots2.set(label, []);
-      slots2.get(label).push(variant);
+      const slots = forms.get(k);
+      if (!slots.has(label)) slots.set(label, []);
+      slots.get(label).push(variant);
     }
   }
   let section = "", head = [];
@@ -907,6 +1175,18 @@ var SourceIndex = class {
   repair(raw, example) {
     const head = raw.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/)?.[0];
     if (!head) return raw;
+    if (!example)
+      raw = raw.replace(
+        /^(- (?:义项 \[\[#\^sense-\d+\|\d+\]\]|补充词形 [^\r\n·]+) · \[\[)([^#\]\r\n]+)#\^(lx-[\w-]+)(\]\] · 第 \d+ 词)[ \t]*$/gm,
+        (line, prefix, prev2, id, suffix) => {
+          const path2 = this.blocks.get(id);
+          if (!path2 || /[#|\[\]"']/.test(path2)) return line;
+          const name2 = key(path2).toLowerCase();
+          if (this.readings.get(name2) !== 1) return line;
+          const dest = prev2.includes("/") || this.counts.get(name2) !== 1 ? path2.slice(0, -3) : path2.split("/").pop().slice(0, -3);
+          return prefix + dest + "#^" + id + suffix;
+        }
+      );
     const area = example ? raw.match(/^## 原文位置[ \t]*\r?\n[\s\S]*?(?=^## |(?![\s\S]))/m)?.[0] : head.match(/^首见例句:[^\r\n]*/m)?.[0];
     if (!area) return raw;
     const link = /\[\[([^\]#|\r\n]+)#\^(lx-[\w-]+)(?=\||\]\])/g;
@@ -1449,9 +1729,9 @@ var Box = class extends import_obsidian2.Modal {
 function problem(e) {
   new import_obsidian2.Notice("Mo\xFBsa \xB7 " + (e instanceof Error ? e.message : String(e)), 8e3);
 }
-function remember(raw, id, n, form, label) {
+function remember(raw, id, n, form, label, sense = "") {
   const prefix = "<!-- mousa:word " + JSON.stringify([id, n]).slice(0, -1) + ",";
-  const line = "<!-- mousa:word " + JSON.stringify([id, n, form, label]) + " -->";
+  const line = "<!-- mousa:word " + JSON.stringify([id, n, form, label, ...sense ? [sense] : []]) + " -->";
   if (!raw.includes(prefix)) return append(raw, line);
   return raw.split("\n").map((x) => x.startsWith(prefix) ? line : x).join("\n");
 }
@@ -1476,28 +1756,6 @@ function analyses(labels) {
   return [...new Set(labels)].filter(
     (label) => !["\u8BCD\u5934", "\u5DF2\u786E\u8BA4", collectOnly].includes(label)
   );
-}
-function slots(raw, dual) {
-  const map = /* @__PURE__ */ new Map([[collectOnly, collectOnly]]);
-  let title2 = "", head = [];
-  raw.split("\n").forEach((line, i) => {
-    if (line.startsWith("#")) title2 = line.replace(/^#+ /, "").trim();
-    if (!line.startsWith("|")) {
-      head = [];
-      return;
-    }
-    const c = line.split("|").map((x) => x.trim());
-    if (!head.length) {
-      head = c;
-      return;
-    }
-    if (!["\u4EBA\u79F0", "\u683C", "\u7CFB\u7EDF"].includes(head[1]) || !c[1] || /^[-:]+$/.test(c[1]))
-      return;
-    for (let j = 2; j < c.length - 1; j++)
-      if (!c[j] && (dual || head[j] !== "\u53CC\u6570"))
-        map.set(`${title2} \xB7 ${c[1]} \xB7 ${head[j]}`, `${i}:${j}`);
-  });
-  return map;
 }
 function append(raw, s) {
   const i = raw.indexOf("<!-- lex-index:start -->");
@@ -1649,7 +1907,9 @@ ${detail}`);
       const file = this.file(lex + entry.name + ".md");
       const raw = await this.v().read(file);
       for (const rec of records(raw, "mousa:word").filter(match)) {
-        b.note(`${entry.name} \xB7 ${rec.label || "\u4EC5\u6307\u5B9A\u8BCD\u6761"}`);
+        b.note(
+          `${entry.name} \xB7 ${rec.label || "\u4EC5\u6307\u5B9A\u8BCD\u6761"}${rec.sense ? " \xB7 \u4E49\u9879 " + rec.sense : ""}`
+        );
         remove(
           "\u53D6\u6D88\u672C\u6B21\u4EBA\u5DE5\u5173\u8054",
           `\u79FB\u9664\u5BF9 ${entry.name} \u7684\u672C\u6B21\u6307\u5B9A\uFF0C\u6062\u590D\u81EA\u52A8\u5339\u914D\u3002\u4E0D\u4F1A\u5220\u9664\u5B66\u4E60\u8BB0\u5F55\uFF0C\u4ECD\u53EF\u80FD\u9AD8\u4EAE\u3002`,
@@ -1741,7 +2001,7 @@ ${detail}`);
           matches.filter((h) => h.entry.name === file.basename).map((h) => h.label)
         );
         button(
-          labels.length > 1 ? "\u8BCD\u5F62\u6D88\u6B67" : "\u8865\u5145\u5F62\u6001",
+          labels.length > 1 ? "\u8BCD\u5F62\u6D88\u6B67\u4E0E\u4E49\u9879" : "\u7F16\u8F91\u8BCD\u6761",
           () => this.runTool(intent, "edit")
         );
       } else {
@@ -1758,7 +2018,11 @@ ${detail}`);
           () => this.runTool(intent, "word")
         );
       }
-      if (!sentence && activeWord)
+      if (!sentence && activeWord && (file instanceof import_obsidian2.TFile || this.readingDB?.index.entries.some(
+        (e) => e.occurrences.some(
+          sameOccurrence(intent.pick.first.id, activeWord)
+        )
+      )))
         button("\u7BA1\u7406\u5173\u8054", () => this.manageWord(intent));
       card.append(actions);
     }
@@ -1766,7 +2030,11 @@ ${detail}`);
       const raw = await this.v().cachedRead(file), data = meta(raw);
       const entry = { name: file.basename, raw, meta: data };
       const lemma = data.lemma || file.basename;
-      const zh = meaning(entry), en = meaning(entry, true);
+      const bound = anchorLink.match(/^#\^sense-(\d+)$/)?.[1] || (intent && activeWord ? records(raw, "mousa:word").find(
+        sameOccurrence(intent.pick.first.id, activeWord)
+      )?.sense : "");
+      const selectedSense = bound && senses(raw).find((s) => s.id === bound);
+      const zh = selectedSense ? selectedSense.zh : meaning(entry), en = selectedSense ? selectedSense.en : meaning(entry, true);
       const line = (text, cls) => {
         const el = hostDoc.createElement("div");
         el.className = cls;
@@ -1777,7 +2045,13 @@ ${detail}`);
         form && form !== lemma ? `${form} \u2192 ${lemma}` : lemma,
         "mousa-hover-form"
       );
-      const info = [data.\u8BCD\u6027, data.\u6027].filter(Boolean).join(" \xB7 ");
+      const info = [
+        data.\u8BCD\u6027,
+        data.\u6027,
+        data.\u53D8\u683C\u6CD5,
+        feature(raw, form || ""),
+        selectedSense ? `\u4E49\u9879 ${selectedSense.id}` : ""
+      ].filter(Boolean).join(" \xB7 ");
       if (info) line(info, "mousa-hover-meta");
       if (zh || !en) line(zh || "\uFF08\u5C1A\u672A\u586B\u5199\u91CA\u4E49\uFF09", "mousa-hover-gloss");
       if (en) line(en, "mousa-hover-meta");
@@ -2477,7 +2751,7 @@ ${detail}`);
     if (ws.length !== 1) throw Error("\u8BF7\u53EA\u9009\u4E00\u4E2A\u8BCD\uFF0C\u6216\u628A\u5149\u6807\u653E\u5728\u8BCD\u5185");
     const w = ws[0], idx = await this.index(), hits = idx.matches(w, row.id), candidates = idx.candidates(w.form);
     const resolved = idx.resolveWord(w, row.id);
-    const current = w.target.split("#")[0] || resolved?.entry.name || "";
+    const current = target(w.target) || resolved?.entry.name || "";
     const exact = [...new Set(hits.map((h) => h.entry.name))];
     const known = analyses(hits.map((h) => h.label));
     if (!edit && exact.length === 1 && current === exact[0] && known.length === 1) {
@@ -2487,6 +2761,11 @@ ${detail}`);
       return;
     }
     const b = new Box(this.app, `${w.form} \xB7 \u7B2C ${w.ordinal} \u8BCD`);
+    b.contentEl.addClass("mousa-word-card");
+    const contextLine = b.note(strip(row.line.slice(0, w.start)));
+    contextLine.createEl("mark", { text: w.form });
+    contextLine.appendText(strip(row.line.slice(w.end)));
+    contextLine.addClass("mousa-context");
     const search = b.input("\u68C0\u7D22\u8BCD\u6761");
     search.setAttribute("type", "search");
     search.placeholder = "\u8F93\u5165\u8BCD\u5178\u5F62\u3001\u5DF2\u5F55\u5165\u8BCD\u5F62\u6216\u62C9\u4E01\u8F6C\u5199";
@@ -2513,7 +2792,13 @@ ${detail}`);
     const lemma = b.input("\u8BCD\u5178\u5F62 lemma", w.form), status = b.select("\u8BCD\u5178\u5F62\u786E\u8BA4\u72B6\u6001", [...states]), pos = b.select("\u8BCD\u6027", Object.keys(colors));
     const info = b.note("");
     const analysis = b.select("\u6B64\u5904\u7684\u5F62\u6001", []);
-    const slot = b.select("\u8BCD\u5F62\u6536\u5F55", []);
+    const fields = cardFields(b.contentEl, w.form);
+    const grid = b.contentEl.createEl("div");
+    grid.addClass("mousa-grid");
+    let selectedCell = () => void 0;
+    let priorSense = "", priorAnalysis = "", recognized = false, gridSource = "";
+    const route = b.note("");
+    route.addClass("mousa-route");
     const description = b.input("\u8865\u5145\u8BCD\u5F62 \xB7 \u4F7F\u7528\u8BF4\u660E\uFF08\u53EF\u9009\uFF09", "", true);
     description.placeholder = "\u8BB0\u5F55\u8FD9\u4E2A\u8BCD\u5F62\u5728\u4EC0\u4E48\u6761\u4EF6\u4E0B\u4F7F\u7528";
     description.addClass("mousa-usage");
@@ -2523,15 +2808,17 @@ ${detail}`);
     description.oninput = () => drafts.set(existing.value, description.value);
     const updateDescription = () => {
       const head = existing.selectedIndex > 0 ? dictionary : lemma.value;
-      const visible = existing.selectedIndex >= 0 && !slot.disabled && slot.value === collectOnly && formKey(head) !== formKey(w.form);
+      const cell2 = selectedCell();
+      const different = formKey(head) !== formKey(w.form);
+      const visible = different && !cell2 && (!recognized || usage(original, w.form) !== void 0);
       show(description, visible);
+      route.textContent = cell2 ? `${w.form} \u2192 ${cell2.title}` : visible ? `${w.form} \u2192 \u8865\u5145\u8BCD\u5F62` : recognized ? `${w.form} \xB7 \u5DF2\u5728\u8BCD\u6761\u4E2D\uFF0C\u6CBF\u7528\u73B0\u6709\u5F62\u5F0F` : `${w.form} \xB7 \u4E0E\u8BCD\u5178\u5F62\u76F8\u540C\uFF0C\u4E0D\u91CD\u590D\u5EFA\u8868`;
     };
-    slot.onchange = updateDescription;
     lemma.oninput = () => {
       if (!lemma.value.trim()) status.value = states[0];
       updateDescription();
     };
-    let original = "", map = /* @__PURE__ */ new Map(), seq = 0, ready = false;
+    let original = "", seq = 0, ready = false;
     let mode = "new";
     const show = (control, visible) => {
       control.parentElement.hidden = !visible;
@@ -2541,8 +2828,9 @@ ${detail}`);
       const id = ++seq;
       ready = false;
       show(description, false);
+      fields.panel.hidden = grid.hidden = route.hidden = true;
       if (existing.selectedIndex < 0) {
-        for (const control of [lemma, status, pos, analysis, slot])
+        for (const control of [lemma, status, pos, analysis])
           show(control, false);
         info.hidden = false;
         info.textContent = "\u8BF7\u9009\u62E9\uFF1A" + exact.join(" / ") + "\uFF0C\u6216\u65B0\u5EFA\u8BCD\u6761\u3002";
@@ -2553,7 +2841,6 @@ ${detail}`);
       const old = existing.selectedIndex > 0;
       for (const field2 of [lemma, status, pos]) show(field2, !old);
       show(analysis, false);
-      show(slot, false);
       const data = old ? await this.v().read(this.file(lex + existing.value + ".md")) : await this.template(
         // 优先使用同名专用模板。没有模板的词性共用基础词条，后续新增模板无需改代码。
         this.v().getAbstractFileByPath(
@@ -2572,7 +2859,26 @@ ${detail}`);
       info.textContent = old ? [entry?.pos, meta(data).\u6027, mode === "known" ? labels[0] : ""].filter(Boolean).join(" \xB7 ") : exact.length > 1 ? "\u8BE5\u5199\u6CD5\u5BF9\u5E94\u591A\u4E2A\u8BCD\u6761\uFF0C\u8BF7\u5148\u9009\u62E9\u5BF9\u5E94\u7684\u8BCD\u6761\u3002" : "";
       info.hidden = !info.textContent;
       analysis.empty();
-      slot.empty();
+      const prior = entry?.occurrences.find(sameOccurrence(row.id, w));
+      priorSense = prior?.sense || "";
+      priorAnalysis = prior?.label || "";
+      recognized = !!entry?.forms.has(formKey(w.form)) || related.some((h) => h.candidateOnly || h.host);
+      fields.load(
+        existing.value,
+        entry?.pos || pos.value,
+        data,
+        meta(data),
+        priorSense,
+        w.target.match(/#\^sense-(\d+)$/)?.[1] || ""
+      );
+      gridSource = gridDraft(data, entry?.pos || pos.value);
+      selectedCell = morphologyGrid(
+        grid,
+        gridSource,
+        w.form,
+        updateDescription
+      );
+      route.hidden = false;
       if (mode === "choose") {
         analysis.createEl("option", { text: "\u6682\u4E0D\u786E\u5B9A", value: "" });
         for (const label of labels)
@@ -2580,22 +2886,8 @@ ${detail}`);
         if (resolved?.entry.name === existing.value && labels.includes(resolved.label))
           analysis.value = resolved.label;
         show(analysis, true);
-      } else if (mode === "add" || mode === "new") {
-        map = slots(original, showDual(slot.ownerDocument));
-        if (labels.length) map.delete(collectOnly);
-        for (const key2 of map.keys())
-          slot.createEl("option", { text: key2, value: key2 });
-        if (labels.length) {
-          const keep = slot.createEl("option", {
-            text: "\u4FDD\u7559\u5DF2\u6709\u5F62\u6001",
-            value: ""
-          });
-          slot.prepend(keep);
-          slot.value = "";
-        }
-        show(slot, true);
       }
-      save.textContent = mode === "new" ? "\u521B\u5EFA\u8BCD\u6761" : mode === "add" ? "\u786E\u8BA4\u6536\u5F55" : "\u786E\u8BA4\u5206\u6790";
+      save.textContent = old ? "\u4FDD\u5B58\u8BCD\u6761\u4E0E\u672C\u6B21\u5173\u8054" : "\u521B\u5EFA\u8BCD\u6761";
       ready = true;
       updateDescription();
     };
@@ -2637,20 +2929,21 @@ ${detail}`);
         throw Error("\u8BE5\u8BCD\u5F62\u5DF2\u88AB\u6536\u5F55\u3002\u8BF7\u9009\u5DF2\u6709\u8BCD\u6761\uFF0C\u6216\u4E3A\u540C\u5F62\u8BCD\u586B\u5199\u4E0D\u540C\u7684\u8BCD\u5934\u3002");
       if (!old && l && !simple.test(l))
         throw Error("lemma \u8BF7\u586B\u4E00\u4E2A\u5E0C\u814A\u8BED\u5355\u8BCD\uFF0C\u6216\u7559\u7A7A");
-      const choice = mode === "new" || mode === "add" ? slot.value : "";
-      const same = formKey(old ? dictionary : l) === formKey(w.form);
-      const knownForm = old && !!parseEntry(name, original, meta(original))?.forms.has(
-        formKey(w.form)
-      );
+      const cell2 = selectedCell(), choice = cell2?.title || collectOnly;
+      const different = formKey(old ? dictionary : l) !== formKey(w.form);
+      const source = `[[${f.basename}#^${row.id}]] \xB7 \u7B2C ${w.ordinal} \u8BCD`;
       let data = original;
-      if (choice === collectOnly) {
-        if (!same && (!knownForm || usage(original, w.form) !== void 0 || description.value.trim()))
-          data = supplement(original, w.form, description.value);
-      } else if (choice) data = record(original, w.form, map.get(choice));
-      const selected = mode === "choose" ? analysis.value : choice === collectOnly ? "" : choice;
-      const changedForm = choice === collectOnly ? !old || !knownForm : data !== original;
-      if (!old || selected || current !== name || mode === "choose")
-        data = remember(data, row.id, w.ordinal, w.form, selected);
+      if (cell2) data = record(gridSource, w.form, cell2.dataset.slot);
+      else if (different && (!recognized || usage(original, w.form) !== void 0)) {
+        data = supplement(data, w.form, description.value);
+        if (!recognized) data = sourceLine(data, `\u8865\u5145\u8BCD\u5F62 ${w.form}`, source);
+      }
+      const changedForm = cell2 ? data !== original : !old || !recognized;
+      const result = fields.apply(data, source, field);
+      data = result.raw;
+      const selected = cell2?.title || (mode === "choose" ? analysis.value : priorAnalysis);
+      if (!old || selected || current !== name || mode === "choose" || result.id !== priorSense)
+        data = remember(data, row.id, w.ordinal, w.form, selected, result.id);
       if (old) {
         const file = this.file(lex + name + ".md");
         if (data !== original)
@@ -2763,8 +3056,16 @@ ${detail}`);
         );
         if (seen && !parseEntry(name, updated, meta(updated))?.forms.has(
           formKey(seen.form)
-        ))
+        )) {
           updated = supplement(updated, seen.form, "");
+          const first = String(meta(s).\u9996\u89C1\u4F8B\u53E5 || "");
+          if (first.endsWith(`#^${seen.id}]]`))
+            updated = sourceLine(
+              updated,
+              `\u8865\u5145\u8BCD\u5F62 ${seen.form}`,
+              `${first} \xB7 \u7B2C ${seen.ordinal} \u8BCD`
+            );
+        }
         return updated.replace("# " + old + "\n", "# " + name + "\n");
       });
       if (dest !== prev)

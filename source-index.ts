@@ -25,6 +25,22 @@ export class SourceIndex {
   repair(raw: string, example: boolean): string | null {
     const head = raw.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/)?.[0];
     if (!head) return raw;
+    // 不同义项、异形可能来自不同课文。每一行单独按稳定句块查找，不能统一套用词条首见单元。
+    if (!example)
+      raw = raw.replace(
+        /^(- (?:义项 \[\[#\^sense-\d+\|\d+\]\]|补充词形 [^\r\n·]+) · \[\[)([^#\]\r\n]+)#\^(lx-[\w-]+)(\]\] · 第 \d+ 词)[ \t]*$/gm,
+        (line, prefix, prev, id, suffix) => {
+          const path = this.blocks.get(id);
+          if (!path || /[#|\[\]"']/.test(path)) return line;
+          const name = key(path).toLowerCase();
+          if (this.readings.get(name) !== 1) return line;
+          const dest =
+            prev.includes("/") || this.counts.get(name) !== 1
+              ? path.slice(0, -3)
+              : path.split("/").pop()!.slice(0, -3);
+          return prefix + dest + "#^" + id + suffix;
+        },
+      );
     const area = example
       ? raw.match(/^## 原文位置[ \t]*\r?\n[\s\S]*?(?=^## |(?![\s\S]))/m)?.[0]
       : head.match(/^首见例句:[^\r\n]*/m)?.[0];

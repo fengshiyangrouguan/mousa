@@ -73,7 +73,13 @@ export function tokens(line: string) {
 export type Entry = {
   name: string;
   // 只在词条侧记录首见位置或人工消歧。词序与原词必须同时吻合，避免改句后错配。
-  occurrences: { id: string; ordinal: number; form: string; label: string }[];
+  occurrences: {
+    id: string;
+    ordinal: number;
+    form: string;
+    label: string;
+    sense?: string;
+  }[];
   firstUnit: string;
   pos: string;
   pending: boolean;
