@@ -202,6 +202,15 @@ body.css-settings-manager:not(.mousa-show-dual) .mousa-dual-cell {
   display: none !important;
 }
 
+/* 检索时展开候选，其余时间使用原有紧凑下拉框。使用说明只需两三行。 */
+.lexis-box select.mousa-entry-list[size]:not([size="1"]) {
+  height: auto;
+  max-height: 10em;
+  padding: 0.25em;
+  background-image: none;
+}
+.lexis-box textarea.mousa-usage { min-height: 4.5em; }
+
 /* 以下由 build-styles.cjs 自动生成，请修改 markers.json 或生成脚本。 */
 /* @settings
 name: Moûsa · 词性荧光笔

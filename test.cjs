@@ -118,7 +118,11 @@ function view(f, a = 0, z = a) {
     },
   };
 }
-const controls = () => [...box.querySelectorAll("input,select,textarea")];
+const controls = () => [
+  ...box.querySelectorAll(
+    "input:not([type=search]),select,textarea:not(.mousa-usage)",
+  ),
+];
 async function ok() {
   const n = notices.length;
   await [...box.querySelectorAll("button")].at(-1).onclick();
@@ -366,7 +370,8 @@ lemma: ἀγρός
   assert(!box.textContent.includes("仅本次关联"));
   let n = plugin.files("02 Lexicon/")[0];
   assert.equal(yaml.parse(n.raw.split("---")[1]).lemma, "ἀγρῷ");
-  assert.match(n.raw, /待确认/);
+  assert.match(n.raw, /已确认/);
+  assert(!n.raw.includes("补充词形"));
   await plugin.status(view(n));
   assert.equal(controls()[0].options.length, 2);
   controls()[0].selectedIndex = 1;
@@ -696,6 +701,64 @@ lemma: ἀγρός
     files.delete(entry.path);
     console.log(
       "PASS: 汇总合并、保留多解、编辑模式修改与精确删除、过期快照保护",
+    );
+  }
+  // 搜索只影响候选列表，不允许宽松检索绕过严格的词形识别。
+  {
+    const lesson = await paste("检索测试", "οὐκ. ἀλλὰ.");
+    const spot = view(lesson, lesson.raw.indexOf("οὐκ"));
+    const entry = await vault.create(
+      "02 Lexicon/οὐ.md",
+      "---\nlemma: οὐ\n词性: 副词\n---\n# οὐ\n",
+    );
+    assert(!(await plugin.index()).resolve("οὐκ"));
+    await plugin.word(spot);
+    const search = box.querySelector('input[type="search"]');
+    search.value = "ou";
+    search.oninput();
+    const select = controls()[0];
+    assert.equal(select.selectedIndex, -1);
+    select.value = "οὐ";
+    await select.onchange();
+    const note = box.querySelector(".mousa-usage");
+    assert(!note.disabled);
+    note.value = "我的使用条件 | 例子";
+    await ok();
+    assert(entry.raw.includes("| 词形 | 使用说明 |"));
+    assert.equal((await plugin.index()).resolve("οὐκ").entry.name, "οὐ");
+    const before = lesson.raw;
+    await plugin.word(spot, true);
+    const lookup = box.querySelector('input[type="search"]');
+    lookup.value = "ouk";
+    lookup.oninput();
+    assert([...controls()[0].options].some((o) => o.value === "οὐ"));
+    controls()[0].value = "οὐ";
+    await controls()[0].onchange();
+    const edit = box.querySelector(".mousa-usage");
+    assert.equal(edit.value, note.value);
+    edit.value = "更新后的说明";
+    await ok();
+    assert.equal(lesson.raw, before);
+    assert.equal(entry.raw.split("| οὐκ |").length, 2);
+    const el = document.createElement("p");
+    document.body.append(el);
+    el.textContent = "οὐκ";
+    plugin.renderReading(el, await plugin.index());
+    await plugin.showPopover(el.firstChild);
+    assert(plugin._popover.textContent.includes("更新后的说明"));
+    assert(!plugin._popover.querySelector(".mousa-hover-analysis"));
+    el.remove();
+    await plugin.word(view(lesson, lesson.raw.indexOf("ἀλλὰ")));
+    controls()[1].value = "ἀλλά";
+    controls()[1].oninput();
+    assert(box.querySelector(".mousa-usage").disabled);
+    await ok();
+    assert(!files.get("02 Lexicon/ἀλλά.md").raw.includes("补充词形"));
+    files.delete("02 Lexicon/ἀλλά.md");
+    files.delete(entry.path);
+    files.delete(lesson.path);
+    console.log(
+      "PASS: 词典形与异形检索、使用说明读写及悬浮、锐重音去重、无重复事件",
     );
   }
   // 直接加载插件入口，测试实际注册的 Markdown 后处理器和 CodeMirror 扩展。

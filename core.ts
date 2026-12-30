@@ -95,6 +95,7 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
   // 只从有明确词形含义的表格中取值，不将说明、义项、例句或搭配误作已学词。
   let section = "",
     head: string[] = [];
+  const supplemental: string[] = [];
   for (const line of raw.split(/\r?\n/)) {
     if (/^#{2,4} /.test(line)) {
       section = line.replace(/^#+ /, "");
@@ -120,7 +121,8 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
     )
       continue;
     if (head[0] == "词形") {
-      add(cells[0], cells[1] || "已确认");
+      if (head[1] === "使用说明") supplemental.push(cells[0]);
+      else add(cells[0], cells[1] || "已确认");
       continue;
     }
     cells
@@ -129,6 +131,9 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
         add(v, [section, cells[0], head[i + 1]].filter(Boolean).join(" · ")),
       );
   }
+  // 说明不能产生额外候选；已填变格或变位时，直接采用格位分析。
+  for (const form of supplemental)
+    if (!forms.has(formKey(form))) add(form, "已确认");
   // 只认词头和手动填写的形态；原文显示形式不会自动进入已学词形库。
   if (typeof meta.lemma === "string" && !forms.has(formKey(meta.lemma)))
     add(meta.lemma, "词头");

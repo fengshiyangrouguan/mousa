@@ -27,6 +27,93 @@ module.exports = __toCommonJS(main_exports);
 var norm = (s) => s.trim().normalize("NFC");
 var formKey = (s) => s.trim().normalize("NFD").toLowerCase().replace(/ς/g, "\u03C3").replace(/\u0300/g, "\u0301").normalize("NFC");
 
+// supplements.ts
+var title = "## \u8865\u5145\u8BCD\u5F62";
+var header = "| \u8BCD\u5F62 | \u4F7F\u7528\u8BF4\u660E |";
+function table(raw) {
+  const lines = raw.split(/\r?\n/);
+  const start2 = lines.findIndex((s) => s.trim() === title);
+  let head = start2 + 1;
+  while (head < lines.length && !lines[head].trim()) head++;
+  if (start2 < 0 || !/^\|\s*词形\s*\|\s*使用说明\s*\|\s*$/.test(lines[head] || "") || !/^\|[\s:|-]+\|$/.test(lines[head + 1] || ""))
+    return;
+  let end2 = head + 2;
+  while (lines[end2]?.startsWith("|")) end2++;
+  const rows2 = lines.slice(head + 2, end2).map((line, i) => {
+    const match = line.match(/^\|([^|]+)\|(.+)\|\s*$/);
+    return {
+      at: head + 2 + i,
+      key: formKey(match?.[1] || ""),
+      note: (match?.[2] || "").trim().replace(/\\\|/g, "|")
+    };
+  });
+  return { lines, start: start2, end: end2, rows: rows2 };
+}
+function usage(raw, form) {
+  return table(raw)?.rows.find((r) => r.key === formKey(form))?.note;
+}
+function supplement(raw, form, note) {
+  const t = table(raw), nl = raw.includes("\r\n") ? "\r\n" : "\n";
+  const matches = t?.rows.filter((r) => r.key === formKey(form)) || [];
+  if (matches.length > 1) throw Error("\u8865\u5145\u8BCD\u5F62\u4E2D\u6709\u91CD\u590D\u884C\uFF0C\u8BF7\u5148\u5728\u8BCD\u6761\u4E2D\u6838\u5BF9");
+  const row = matches[0];
+  if (note === null && (!row || row.note)) return raw;
+  const text = (note || "").trim().replace(/[\r\n]+/g, " ");
+  if (row && note !== null && text === row.note) return raw;
+  const line = `| ${form} | ${text.replace(/\|/g, "\\|")} |`;
+  if (!t) {
+    if (/^## 补充词形\s*$/m.test(raw))
+      throw Error("\u8BF7\u5148\u68C0\u67E5\u8865\u5145\u8BCD\u5F62\u8868\uFF0C\u8868\u5934\u5E94\u4E3A\u300C\u8BCD\u5F62\u3001\u4F7F\u7528\u8BF4\u660E\u300D");
+    const at = raw.search(/^<!-- (?:mousa:word|lex-index:start)/m);
+    const before = at < 0 ? raw : raw.slice(0, at), after = at < 0 ? "" : raw.slice(at);
+    return [
+      before.trimEnd(),
+      "",
+      title,
+      "",
+      header,
+      "|---|---|",
+      line,
+      "",
+      after
+    ].join(nl);
+  }
+  if (!row) t.lines.splice(t.end, 0, line);
+  else if (note !== null) t.lines[row.at] = line;
+  else if (t.rows.length > 1) t.lines.splice(row.at, 1);
+  else t.lines.splice(t.start, t.end - t.start);
+  return t.lines.join(nl);
+}
+var latin = {
+  \u03B1: "a",
+  \u03B2: "b",
+  \u03B3: "g",
+  \u03B4: "d",
+  \u03B5: "e",
+  \u03B6: "z",
+  \u03B7: "e",
+  \u03B8: "th",
+  \u03B9: "i",
+  \u03BA: "k",
+  \u03BB: "l",
+  \u03BC: "m",
+  \u03BD: "n",
+  \u03BE: "x",
+  \u03BF: "o",
+  \u03C0: "p",
+  \u03C1: "r",
+  \u03C3: "s",
+  \u03C4: "t",
+  \u03C5: "u",
+  \u03C6: "ph",
+  \u03C7: "kh",
+  \u03C8: "ps",
+  \u03C9: "o"
+};
+function searchKey(value) {
+  return formKey(value).normalize("NFD").replace(/\p{M}/gu, "").replace(/[α-ω]/g, (c) => latin[c] || c);
+}
+
 // word-records.ts
 function records(raw, kind) {
   const pattern = /^<!-- (lexis:form|mousa:word) (.+) -->(?:\r?\n|$)/gm;
@@ -64,13 +151,13 @@ function showDual(doc) {
 }
 function markDual(root) {
   const tables = root.matches("table") ? [root] : root.querySelectorAll("table");
-  for (const table2 of tables) {
+  for (const table3 of tables) {
     const headers = Array.from(
-      table2.rows[0]?.cells ?? [],
+      table3.rows[0]?.cells ?? [],
       (cell2) => cell2.textContent?.trim()
     );
     const dual = ["\u683C", "\u4EBA\u79F0"].includes(headers[0] || "") ? headers.indexOf("\u53CC\u6570") : -1;
-    for (const row of Array.from(table2.rows)) {
+    for (const row of Array.from(table3.rows)) {
       for (const cell2 of Array.from(row.cells)) {
         const hiddenColumn = cell2.cellIndex === dual;
         if (cell2.classList.contains("mousa-dual-cell") !== hiddenColumn)
@@ -303,6 +390,7 @@ function parseEntry(name, raw, meta2) {
     }
   }
   let section = "", head = [];
+  const supplemental = [];
   for (const line of raw.split(/\r?\n/)) {
     if (/^#{2,4} /.test(line)) {
       section = line.replace(/^#+ /, "");
@@ -321,13 +409,16 @@ function parseEntry(name, raw, meta2) {
     if (!["\u683C", "\u4EBA\u79F0", "\u7CFB\u7EDF", "\u8BCD\u5F62", "\u5F62\u6001"].includes(head[0]) || !cells[0] || /^[-:]+$/.test(cells[0]))
       continue;
     if (head[0] == "\u8BCD\u5F62") {
-      add(cells[0], cells[1] || "\u5DF2\u786E\u8BA4");
+      if (head[1] === "\u4F7F\u7528\u8BF4\u660E") supplemental.push(cells[0]);
+      else add(cells[0], cells[1] || "\u5DF2\u786E\u8BA4");
       continue;
     }
     cells.slice(1).forEach(
       (v, i) => add(v, [section, cells[0], head[i + 1]].filter(Boolean).join(" \xB7 "))
     );
   }
+  for (const form of supplemental)
+    if (!forms.has(formKey(form))) add(form, "\u5DF2\u786E\u8BA4");
   if (typeof meta2.lemma === "string" && !forms.has(formKey(meta2.lemma)))
     add(meta2.lemma, "\u8BCD\u5934");
   return {
@@ -512,7 +603,7 @@ ${end}
 function cell(s) {
   return s.replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ").trim() || "\u2014";
 }
-function table(head, rows2) {
+function table2(head, rows2) {
   return [
     "| " + head.join(" | ") + " |",
     "|" + head.map(() => "---").join("|") + "|",
@@ -575,9 +666,9 @@ function summarize(name, raw, db) {
   });
   const body = [
     "## \u4E8C\u3001\u672C\u8BFE\u751F\u8BCD",
-    table(["\u8BCD\u6761", "\u9996\u89C1\u8BCD\u5F62", "\u91CA\u4E49"], words),
+    table2(["\u8BCD\u6761", "\u9996\u89C1\u8BCD\u5F62", "\u91CA\u4E49"], words),
     "## \u4E09\u3001\u672C\u8BFE\u65B0\u589E\u8BCD\u5F62",
-    table(["\u8BCD\u6761", "\u8BCD\u5F62", "\u5206\u6790", "\u51FA\u5904"], forms),
+    table2(["\u8BCD\u6761", "\u8BCD\u5F62", "\u5206\u6790", "\u51FA\u5904"], forms),
     "## \u56DB\u3001\u672C\u8BFE\u8BED\u6CD5",
     grammar2.join("\n") || "\u6682\u65E0\u5173\u8054\u8BED\u6CD5\u3002",
     "## \u4E94\u3001\u91CD\u70B9\u4F8B\u53E5",
@@ -843,8 +934,8 @@ var SourceIndex = class {
       (_, old, id) => `[[${redirect(old)}#^${id}`
     );
     const body = example ? raw.slice(head.length).replace(area, () => fixed) : raw.slice(head.length);
-    const header = example ? head : head.replace(area, () => fixed);
-    return header.replace(field2, (_, prefix, old) => prefix + redirect(old)) + body;
+    const header2 = example ? head : head.replace(area, () => fixed);
+    return header2.replace(field2, (_, prefix, old) => prefix + redirect(old)) + body;
   }
 };
 
@@ -1316,9 +1407,9 @@ function field(raw, key2, value) {
 }
 var Box = class extends import_obsidian2.Modal {
   busy = false;
-  constructor(app, title) {
+  constructor(app, title2) {
     super(app);
-    this.setTitle(title);
+    this.setTitle(title2);
     this.contentEl.addClass("lexis-box");
   }
   note(text) {
@@ -1364,33 +1455,22 @@ function remember(raw, id, n, form, label) {
   if (!raw.includes(prefix)) return append(raw, line);
   return raw.split("\n").map((x) => x.startsWith(prefix) ? line : x).join("\n");
 }
-function verbTable(title, imperative = false) {
+function verbTable(title2, imperative = false) {
   return `
 
-### ${title}
+### ${title2}
 
 | \u4EBA\u79F0 | \u5355\u6570 | \u590D\u6570 |
 |---|---|---|
 ` + ["\u7B2C\u4E00", "\u7B2C\u4E8C", "\u7B2C\u4E09"].slice(imperative ? 1 : 0).map((v) => `| ${v}\u4EBA\u79F0 |  |  |`).join("\n") + "\n";
 }
 function record(raw, form, slot) {
-  if (slot === collectOnly) {
-    const header = "## \u8865\u5145\u8BCD\u5F62\n\n| \u8BCD\u5F62 | \u5206\u6790 |\n|---|---|";
-    const line = `| ${form} | \u5DF2\u786E\u8BA4 |`;
-    if (parseEntry("", raw, meta(raw))?.forms.has(formKey(form))) return raw;
-    if (raw.includes(header)) return raw.replace(header, header + "\n" + line);
-    return append(raw, header + "\n" + line);
-  }
   const [i, j] = slot.split(":").map(Number), lines = raw.split("\n"), cells = lines[i].split("|");
   if (cells[j].trim() && formKey(cells[j]) === formKey(form)) return raw;
   if (cells[j].trim()) throw Error("\u8BE5\u683C\u5DF2\u6709\u5176\u4ED6\u5185\u5BB9\uFF0C\u8BF7\u624B\u52A8\u6838\u5BF9\u3002");
   cells[j] = " " + form + " ";
   lines[i] = cells.join("|");
-  let supplement = false;
-  return lines.filter((line) => {
-    if (line.startsWith("#")) supplement = line.trim() === "## \u8865\u5145\u8BCD\u5F62";
-    return !supplement || formKey(line) !== `| ${formKey(form)} | \u5DF2\u786E\u8BA4 |`;
-  }).join("\n");
+  return supplement(lines.join("\n"), form, null);
 }
 function analyses(labels) {
   return [...new Set(labels)].filter(
@@ -1399,9 +1479,9 @@ function analyses(labels) {
 }
 function slots(raw, dual) {
   const map = /* @__PURE__ */ new Map([[collectOnly, collectOnly]]);
-  let title = "", head = [];
+  let title2 = "", head = [];
   raw.split("\n").forEach((line, i) => {
-    if (line.startsWith("#")) title = line.replace(/^#+ /, "").trim();
+    if (line.startsWith("#")) title2 = line.replace(/^#+ /, "").trim();
     if (!line.startsWith("|")) {
       head = [];
       return;
@@ -1415,7 +1495,7 @@ function slots(raw, dual) {
       return;
     for (let j = 2; j < c.length - 1; j++)
       if (!c[j] && (dual || head[j] !== "\u53CC\u6570"))
-        map.set(`${title} \xB7 ${c[1]} \xB7 ${head[j]}`, `${i}:${j}`);
+        map.set(`${title2} \xB7 ${c[1]} \xB7 ${head[j]}`, `${i}:${j}`);
   });
   return map;
 }
@@ -1545,16 +1625,16 @@ var Mousa = class extends import_obsidian2.Plugin {
         });
       }
     };
-    const remove = (title, detail, file, snapshot, rec) => {
-      b.button(title, async () => {
-        const confirm = new Box(this.app, title);
+    const remove = (title2, detail, file, snapshot, rec) => {
+      b.button(title2, async () => {
+        const confirm = new Box(this.app, title2);
         confirm.note(`${w.form} \xB7 ${rec.label || "\u4EC5\u6307\u5B9A\u8BCD\u6761"}
 ${detail}`);
         confirm.button("\u53D6\u6D88", async () => {
         });
-        confirm.button("\u786E\u8BA4" + title, async () => {
+        confirm.button("\u786E\u8BA4" + title2, async () => {
           await patch(file, snapshot, rec);
-          new import_obsidian2.Notice(`\u5DF2${title}\uFF0C\u8BCD\u6761\u548C\u8BCD\u5F62\u8868\u672A\u6539\u52A8`);
+          new import_obsidian2.Notice(`\u5DF2${title2}\uFF0C\u8BCD\u6761\u548C\u8BCD\u5F62\u8868\u672A\u6539\u52A8`);
         });
         confirm.open();
       });
@@ -1701,6 +1781,8 @@ ${detail}`);
       if (info) line(info, "mousa-hover-meta");
       if (zh || !en) line(zh || "\uFF08\u5C1A\u672A\u586B\u5199\u91CA\u4E49\uFF09", "mousa-hover-gloss");
       if (en) line(en, "mousa-hover-meta");
+      const explanation = usage(raw, form || "");
+      if (explanation) line("\u4F7F\u7528\u8BF4\u660E\uFF1A" + explanation, "mousa-hover-meta");
       const evidence = matches.filter((h) => h.entry.name === file.basename);
       const labels = analyses(
         evidence.length ? evidence.map((h) => h.label) : parseEntry(file.basename, raw, data)?.forms.get(formKey(form || ""))?.keys() || []
@@ -1862,8 +1944,8 @@ ${detail}`);
   }
   // 派生视图可重建；写入前检查是否有未保存编辑，防止刷新时覆盖正在填写的变位表。
   async syncParadigms() {
-    const table2 = this.v().getAbstractFileByPath(relations);
-    if (!(table2 instanceof import_obsidian2.TFile)) return;
+    const table3 = this.v().getAbstractFileByPath(relations);
+    if (!(table3 instanceof import_obsidian2.TFile)) return;
     const notes = [];
     for (const [dir, kind] of [
       [lex, "verb"],
@@ -1880,7 +1962,7 @@ ${detail}`);
         });
       }
     const views = resolve(
-      await this.v().cachedRead(table2),
+      await this.v().cachedRead(table3),
       notes.map((x) => x.node)
     );
     for (const { f, raw, node } of notes) {
@@ -2235,7 +2317,7 @@ ${detail}`);
     action("scan", "\u91CD\u65B0\u5339\u914D\u5DF2\u586B\u8BCD\u5F62", (v) => this.scan(v));
     action("review", "\u56DE\u987E\u672C\u7BC7\u8BFE\u6587", (v) => this.review(v));
     action("paradigm", "\u9009\u62E9\u53D8\u4F4D\u8303\u5F0F", (v) => this.paradigm(v));
-    action("status", "\u9009\u62E9\u8BCD\u6761\u72B6\u6001", (v) => this.status(v));
+    action("status", "\u8BBE\u7F6E\u8BCD\u5178\u5F62\u786E\u8BA4\u72B6\u6001", (v) => this.status(v));
     action("lemma", "\u8865\u5168\u6216\u4FEE\u6B63 lemma", (v) => this.lemma(v));
     action("table", "\u8FFD\u52A0\u52A8\u8BCD\u53D8\u4F4D\u7A7A\u8868", (v) => this.table(v));
     action("evidence", "\u4E3A\u77E5\u8BC6\u70B9\u9009\u62E9\u4F8B\u53E5\uFF08\u53EF\u591A\u9009\uFF09", (v) => this.evidence(v));
@@ -2280,9 +2362,9 @@ ${detail}`);
       );
       if (h) result = result.replace(/^# .+$/m, () => h[0].trim());
       if (front) {
-        let header = field(front, "\u5355\u5143", code);
-        if (!info.\u5B66\u4E60\u65E5\u671F) header = field(header, "\u5B66\u4E60\u65E5\u671F", date);
-        result = result.replace(/^---\n[\s\S]*?\n---/, () => header);
+        let header2 = field(front, "\u5355\u5143", code);
+        if (!info.\u5B66\u4E60\u65E5\u671F) header2 = field(header2, "\u5B66\u4E60\u65E5\u671F", date);
+        result = result.replace(/^---\n[\s\S]*?\n---/, () => header2);
       }
       result = summarize(f.basename, result, db);
       const check = () => {
@@ -2302,7 +2384,7 @@ ${detail}`);
   }
   importer() {
     const b = new Box(this.app, "\u5BFC\u5165\u53E4\u5E0C\u814A\u8BED\u8BFE\u6587");
-    const unit = b.input("\u5355\u5143\u7F16\u53F7\uFF0C\u5982 ATH-1-01A"), title = b.input("\u9605\u8BFB\u7B14\u8BB0\u6587\u4EF6\u540D\uFF08\u9ED8\u8BA4\u4F7F\u7528\u5355\u5143\u7F16\u53F7\uFF09");
+    const unit = b.input("\u5355\u5143\u7F16\u53F7\uFF0C\u5982 ATH-1-01A"), title2 = b.input("\u9605\u8BFB\u7B14\u8BB0\u6587\u4EF6\u540D\uFF08\u9ED8\u8BA4\u4F7F\u7528\u5355\u5143\u7F16\u53F7\uFF09");
     const source = b.select("\u4ECE\u4ED3\u5E93\u4E2D\u7684 Markdown \u8BFB\u53D6", [
       "\u7C98\u8D34\u6587\u672C",
       ...this.v().getMarkdownFiles().map((f) => f.path)
@@ -2333,7 +2415,7 @@ ${detail}`);
       true
     );
     b.button("\u786E\u8BA4\u5BFC\u5165", async () => {
-      const u = safe(unit.value), t = safe(title.value || u);
+      const u = safe(unit.value), t = safe(title2.value || u);
       const lines = preview ? area.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean) : cut(area.value);
       if (!lines.length) throw Error("\u8BF7\u5148\u653E\u5165\u8BFE\u6587");
       if (this.v().getMarkdownFiles().some((f2) => norm(f2.basename) === norm(t)))
@@ -2350,8 +2432,8 @@ ${detail}`);
     });
     b.open();
   }
-  async template(kind, title) {
-    return (await this.v().read(this.file("90 Templates/" + kind + "\u6A21\u677F.md"))).replaceAll("{{title}}", title).replaceAll("{{date}}", day());
+  async template(kind, title2) {
+    return (await this.v().read(this.file("90 Templates/" + kind + "\u6A21\u677F.md"))).replaceAll("{{title}}", title2).replaceAll("{{date}}", day());
   }
   context(v) {
     const f = v.file, ed = v.editor, raw = ed.getValue(), rows2 = sentences(raw);
@@ -2405,22 +2487,50 @@ ${detail}`);
       return;
     }
     const b = new Box(this.app, `${w.form} \xB7 \u7B2C ${w.ordinal} \u8BCD`);
-    const existing = b.select("\u5173\u8054\u8BCD\u6761", [
+    const search = b.input("\u68C0\u7D22\u8BCD\u6761");
+    search.setAttribute("type", "search");
+    search.placeholder = "\u8F93\u5165\u8BCD\u5178\u5F62\u3001\u5DF2\u5F55\u5165\u8BCD\u5F62\u6216\u62C9\u4E01\u8F6C\u5199";
+    const names = [
       "\u65B0\u5EFA\u8BCD\u6761",
       .../* @__PURE__ */ new Set([
         ...exact,
         ...candidates,
         ...this.files(lex).map((f2) => f2.basename)
       ])
-    ]);
+    ];
+    const existing = b.select("\u5173\u8054\u8BCD\u6761", names);
+    existing.addClass("mousa-entry-list");
+    const keys = new Map(
+      idx.entries.map((e) => [
+        e.name,
+        [e.name, ...e.forms.keys()].map(searchKey)
+      ])
+    );
     if (current) existing.value = current;
     if (!current && exact.length > 1) {
       existing.selectedIndex = -1;
     }
-    const lemma = b.input("\u8BCD\u5178\u5F62 lemma", w.form), status = b.select("\u8BCD\u5934\u72B6\u6001", [...states]), pos = b.select("\u8BCD\u6027", Object.keys(colors));
+    const lemma = b.input("\u8BCD\u5178\u5F62 lemma", w.form), status = b.select("\u8BCD\u5178\u5F62\u786E\u8BA4\u72B6\u6001", [...states]), pos = b.select("\u8BCD\u6027", Object.keys(colors));
     const info = b.note("");
     const analysis = b.select("\u6B64\u5904\u7684\u5F62\u6001", []);
     const slot = b.select("\u8BCD\u5F62\u6536\u5F55", []);
+    const description = b.input("\u8865\u5145\u8BCD\u5F62 \xB7 \u4F7F\u7528\u8BF4\u660E\uFF08\u53EF\u9009\uFF09", "", true);
+    description.placeholder = "\u8BB0\u5F55\u8FD9\u4E2A\u8BCD\u5F62\u5728\u4EC0\u4E48\u6761\u4EF6\u4E0B\u4F7F\u7528";
+    description.addClass("mousa-usage");
+    status.value = states[1];
+    let dictionary = "";
+    const drafts = /* @__PURE__ */ new Map();
+    description.oninput = () => drafts.set(existing.value, description.value);
+    const updateDescription = () => {
+      const head = existing.selectedIndex > 0 ? dictionary : lemma.value;
+      const visible = existing.selectedIndex >= 0 && !slot.disabled && slot.value === collectOnly && formKey(head) !== formKey(w.form);
+      show(description, visible);
+    };
+    slot.onchange = updateDescription;
+    lemma.oninput = () => {
+      if (!lemma.value.trim()) status.value = states[0];
+      updateDescription();
+    };
     let original = "", map = /* @__PURE__ */ new Map(), seq = 0, ready = false;
     let mode = "new";
     const show = (control, visible) => {
@@ -2430,9 +2540,11 @@ ${detail}`);
     const change = async () => {
       const id = ++seq;
       ready = false;
+      show(description, false);
       if (existing.selectedIndex < 0) {
         for (const control of [lemma, status, pos, analysis, slot])
           show(control, false);
+        info.hidden = false;
         info.textContent = "\u8BF7\u9009\u62E9\uFF1A" + exact.join(" / ") + "\uFF0C\u6216\u65B0\u5EFA\u8BCD\u6761\u3002";
         save.disabled = true;
         return;
@@ -2451,6 +2563,8 @@ ${detail}`);
       );
       if (seq !== id) return;
       original = data;
+      dictionary = String(meta(data).lemma || "");
+      description.value = drafts.get(existing.value) ?? usage(data, w.form) ?? "";
       const entry = old ? parseEntry(existing.value, data, meta(data)) : null;
       const related = hits.filter((h) => h.entry.name === existing.value);
       const labels = analyses(related.map((h) => h.label));
@@ -2483,6 +2597,27 @@ ${detail}`);
       }
       save.textContent = mode === "new" ? "\u521B\u5EFA\u8BCD\u6761" : mode === "add" ? "\u786E\u8BA4\u6536\u5F55" : "\u786E\u8BA4\u5206\u6790";
       ready = true;
+      updateDescription();
+    };
+    search.oninput = () => {
+      const query = searchKey(search.value), prior = existing.value;
+      existing.empty();
+      for (const name of names)
+        if (!query || name === names[0] || (keys.get(name) || [searchKey(name)]).some((k) => k.includes(query)))
+          existing.createEl("option", { text: name, value: name });
+      existing.size = query ? Math.min(6, Math.max(2, existing.options.length)) : 1;
+      if (query) existing.selectedIndex = -1;
+      else existing.value = prior || names[0];
+      void change().catch(problem);
+      if (query && existing.options.length === 1)
+        info.textContent = "\u672A\u627E\u5230\u5339\u914D\u7684\u8BCD\u6761\uFF0C\u53EF\u4EE5\u65B0\u5EFA\u3002";
+    };
+    search.onkeydown = (e) => {
+      if (!e.isComposing && e.key === "Enter" && existing.options.length === 2 && search.value.trim()) {
+        e.preventDefault();
+        existing.selectedIndex = 1;
+        void change().catch(problem);
+      }
     };
     existing.onchange = pos.onchange = () => change().catch(problem);
     const save = b.button("\u521B\u5EFA\u8BCD\u6761", async () => {
@@ -2503,9 +2638,17 @@ ${detail}`);
       if (!old && l && !simple.test(l))
         throw Error("lemma \u8BF7\u586B\u4E00\u4E2A\u5E0C\u814A\u8BED\u5355\u8BCD\uFF0C\u6216\u7559\u7A7A");
       const choice = mode === "new" || mode === "add" ? slot.value : "";
-      let data = choice ? record(original, w.form, map.get(choice)) : original;
+      const same = formKey(old ? dictionary : l) === formKey(w.form);
+      const knownForm = old && !!parseEntry(name, original, meta(original))?.forms.has(
+        formKey(w.form)
+      );
+      let data = original;
+      if (choice === collectOnly) {
+        if (!same && (!knownForm || usage(original, w.form) !== void 0 || description.value.trim()))
+          data = supplement(original, w.form, description.value);
+      } else if (choice) data = record(original, w.form, map.get(choice));
       const selected = mode === "choose" ? analysis.value : choice === collectOnly ? "" : choice;
-      const changedForm = data !== original;
+      const changedForm = choice === collectOnly ? !old || !knownForm : data !== original;
       if (!old || selected || current !== name || mode === "choose")
         data = remember(data, row.id, w.ordinal, w.form, selected);
       if (old) {
@@ -2576,7 +2719,7 @@ ${detail}`);
     if (!f?.path.startsWith(lex)) throw Error("\u8BF7\u5728\u8BCD\u6761\u4E2D\u6267\u884C");
     await v.save();
     const raw = await this.v().read(f), info = meta(raw);
-    const b = new Box(this.app, "\u8BCD\u5934\u72B6\u6001 \xB7 " + f.basename), choice = b.select("\u72B6\u6001", [...states]);
+    const b = new Box(this.app, "\u8BCD\u5178\u5F62\u786E\u8BA4\u72B6\u6001 \xB7 " + f.basename), choice = b.select("\u8BCD\u5178\u5F62\u786E\u8BA4\u72B6\u6001", [...states]);
     choice.value = info.\u72B6\u6001 === states[1] ? states[1] : states[0];
     b.button("\u4FDD\u5B58\u72B6\u6001", async () => {
       if (choice.value === states[1] && (!info.lemma || !simple.test(info.lemma)))
@@ -2592,7 +2735,7 @@ ${detail}`);
     const f = v.file;
     if (!f.path.startsWith(lex)) throw Error("\u8BF7\u6253\u5F00\u9700\u8981\u8865\u6B63\u7684\u8BCD\u6761");
     await v.save();
-    const raw = await this.v().read(f), old = f.basename, b = new Box(this.app, "\u8865\u6B63 lemma \xB7 " + old), inbox = b.input("\u65B0\u8BCD\u5934", meta(raw).lemma || ""), choice = b.select("\u4FEE\u6B63\u540E\u72B6\u6001", [...states]);
+    const raw = await this.v().read(f), old = f.basename, b = new Box(this.app, "\u8865\u6B63 lemma \xB7 " + old), inbox = b.input("\u65B0\u8BCD\u5934", meta(raw).lemma || ""), choice = b.select("\u8BCD\u5178\u5F62\u786E\u8BA4\u72B6\u6001", [...states]);
     choice.value = states[1];
     b.note("\u4FDD\u7559\u539F\u6587\u663E\u793A\u3001\u5B66\u4E60\u65E5\u671F\u548C\u6765\u6E90\u3002\u91CD\u540D\u65F6\u505C\u6B62\uFF0C\u4E0D\u5408\u5E76\u8986\u76D6\u3002");
     b.button("\u786E\u8BA4\u8865\u6B63", async () => {
@@ -2608,13 +2751,22 @@ ${detail}`);
         throw Error("\u5B58\u5728\u540C\u540D\u6587\u4EF6\uFF0C\u5148\u6D88\u9664\u6B67\u4E49\u518D\u8865\u6B63\u3002");
       const prev = f.path;
       if (dest !== prev) await this.app.fileManager.renameFile(f, dest);
-      await this.v().process(
-        f,
-        (s) => field(field(s, "lemma", name), "\u72B6\u6001", choice.value).replace(
-          "# " + old + "\n",
-          "# " + name + "\n"
-        )
-      );
+      await this.v().process(f, (s) => {
+        const prior = String(meta(s).lemma || "");
+        const seen = records(s, "mousa:word").find(
+          (r) => prior && formKey(r.form) === formKey(prior)
+        );
+        let updated = supplement(
+          field(field(s, "lemma", name), "\u72B6\u6001", choice.value),
+          name,
+          null
+        );
+        if (seen && !parseEntry(name, updated, meta(updated))?.forms.has(
+          formKey(seen.form)
+        ))
+          updated = supplement(updated, seen.form, "");
+        return updated.replace("# " + old + "\n", "# " + name + "\n");
+      });
       if (dest !== prev)
         for (const note of this.v().getMarkdownFiles().filter((n) => !n.path.startsWith("90 Templates/"))) {
           const patch = (s) => s.replace(
@@ -2643,10 +2795,10 @@ ${detail}`);
     b.button("\u63D2\u5165", async () => {
       if (["\u672A\u5B8C\u6210\u8FC7\u53BB", "\u8FC7\u53BB\u5B8C\u6210"].includes(tense.value) && mood.selectedIndex !== 0 || tense.value.startsWith("\u5C06\u6765") && [1, 3].includes(mood.selectedIndex))
         throw Error("\u8BF7\u6838\u5BF9\u65F6\u6001\u4E0E\u8BED\u6C14\u7684\u7EC4\u5408");
-      const title = [tense.value, voice.value, mood.value].join(" \xB7 "), s = v.editor.getValue();
-      if (s.includes("### " + title)) throw Error("\u5DF2\u6709\u8FD9\u5F20\u8868");
+      const title2 = [tense.value, voice.value, mood.value].join(" \xB7 "), s = v.editor.getValue();
+      if (s.includes("### " + title2)) throw Error("\u5DF2\u6709\u8FD9\u5F20\u8868");
       v.editor.setValue(
-        append(s, verbTable(title, mood.selectedIndex === 3).trim())
+        append(s, verbTable(title2, mood.selectedIndex === 3).trim())
       );
     });
     b.open();

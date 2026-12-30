@@ -1,3 +1,4 @@
+import { usage, supplement, searchKey } from "./supplements";
 import { records, sameOccurrence, type WordRecord } from "./word-records";
 import { collectOnly, markDual, showDual } from "./form-table";
 import { projection, renderBlock } from "./reading-renderer";
@@ -188,14 +189,6 @@ function verbTable(title: string, imperative = false) {
 }
 // 仅写入选定词形格位；已填的另一种形式不得静默覆盖。不变词可直接仅收录，无需指定格位。
 function record(raw: string, form: string, slot: string) {
-  if (slot === collectOnly) {
-    const header = "## 补充词形\n\n| 词形 | 分析 |\n|---|---|";
-    const line = `| ${form} | 已确认 |`;
-    // 只在已经学过的同一词条中去重；不同词条仍保留各自的候选。
-    if (parseEntry("", raw, meta(raw))?.forms.has(formKey(form))) return raw;
-    if (raw.includes(header)) return raw.replace(header, header + "\n" + line);
-    return append(raw, header + "\n" + line);
-  }
   const [i, j] = slot.split(":").map(Number),
     lines = raw.split("\n"),
     cells = lines[i].split("|");
@@ -203,14 +196,7 @@ function record(raw: string, form: string, slot: string) {
   if (cells[j].trim()) throw Error("该格已有其他内容，请手动核对。");
   cells[j] = " " + form + " ";
   lines[i] = cells.join("|");
-  // 补填后只清理插件生成的同形占位行，手写分析、其他词形和表头均保留。
-  let supplement = false;
-  return lines
-    .filter((line) => {
-      if (line.startsWith("#")) supplement = line.trim() === "## 补充词形";
-      return !supplement || formKey(line) !== `| ${formKey(form)} | 已确认 |`;
-    })
-    .join("\n");
+  return supplement(lines.join("\n"), form, null);
 }
 
 // 索引中“词头”和“已确认”是识别依据，不是可供消歧的格位。
@@ -620,6 +606,8 @@ export default class Mousa extends Plugin {
       if (info) line(info, "mousa-hover-meta");
       if (zh || !en) line(zh || "（尚未填写释义）", "mousa-hover-gloss");
       if (en) line(en, "mousa-hover-meta");
+      const explanation = usage(raw, form || "");
+      if (explanation) line("使用说明：" + explanation, "mousa-hover-meta");
       const evidence = matches.filter((h) => h.entry.name === file.basename);
       const labels = analyses(
         evidence.length
@@ -1252,7 +1240,7 @@ export default class Mousa extends Plugin {
     action("scan", "重新匹配已填词形", (v) => this.scan(v));
     action("review", "回顾本篇课文", (v) => this.review(v));
     action("paradigm", "选择变位范式", (v) => this.paradigm(v));
-    action("status", "选择词条状态", (v) => this.status(v));
+    action("status", "设置词典形确认状态", (v) => this.status(v));
     action("lemma", "补全或修正 lemma", (v) => this.lemma(v));
     action("table", "追加动词变位空表", (v) => this.table(v));
     action("evidence", "为知识点选择例句（可多选）", (v) => this.evidence(v));
@@ -1479,25 +1467,59 @@ export default class Mousa extends Plugin {
       return;
     }
     const b = new Box(this.app, `${w.form} · 第 ${w.ordinal} 词`);
-    const existing = b.select("关联词条", [
+    const search = b.input("检索词条");
+    search.setAttribute("type", "search");
+    search.placeholder = "输入词典形、已录入词形或拉丁转写";
+    const names = [
       "新建词条",
       ...new Set([
         ...exact,
         ...candidates,
         ...this.files(lex).map((f) => f.basename),
       ]),
-    ]);
+    ];
+    const existing = b.select("关联词条", names);
+    existing.addClass("mousa-entry-list");
+    const keys = new Map(
+      idx.entries.map((e) => [
+        e.name,
+        [e.name, ...e.forms.keys()].map(searchKey),
+      ]),
+    );
     if (current) existing.value = current;
     if (!current && exact.length > 1) {
       // 未消歧时不要默认提交任何候选，连新建也需要用户亲自选中。
       existing.selectedIndex = -1;
     }
     const lemma = b.input("词典形 lemma", w.form),
-      status = b.select("词头状态", [...states]),
+      status = b.select("词典形确认状态", [...states]),
       pos = b.select("词性", Object.keys(colors));
     const info = b.note("");
     const analysis = b.select("此处的形态", []);
     const slot = b.select("词形收录", []);
+    const description = b.input("补充词形 · 使用说明（可选）", "", true);
+    description.placeholder = "记录这个词形在什么条件下使用";
+    description.addClass("mousa-usage");
+    status.value = states[1];
+    let dictionary = "";
+    // 切换词性或筛选候选时按目标保存草稿，避免说明丢失或串到另一个词条。
+    const drafts = new Map<string, string>();
+    description.oninput = () => drafts.set(existing.value, description.value);
+    const updateDescription = () => {
+      const head = existing.selectedIndex > 0 ? dictionary : lemma.value;
+      const visible =
+        existing.selectedIndex >= 0 &&
+        !slot.disabled &&
+        slot.value === collectOnly &&
+        formKey(head) !== formKey(w.form);
+      show(description, visible);
+    };
+    slot.onchange = updateDescription;
+    lemma.oninput = () => {
+      if (!lemma.value.trim()) status.value = states[0];
+      updateDescription();
+    };
+
     let original = "",
       map = new Map<string, string>(),
       seq = 0,
@@ -1514,9 +1536,11 @@ export default class Mousa extends Plugin {
     const change = async () => {
       const id = ++seq;
       ready = false;
+      show(description, false);
       if (existing.selectedIndex < 0) {
         for (const control of [lemma, status, pos, analysis, slot])
           show(control, false);
+        info.hidden = false;
         info.textContent = "请选择：" + exact.join(" / ") + "，或新建词条。";
         save.disabled = true;
         return;
@@ -1539,6 +1563,9 @@ export default class Mousa extends Plugin {
           );
       if (seq !== id) return;
       original = data;
+      dictionary = String(meta(data).lemma || "");
+      description.value =
+        drafts.get(existing.value) ?? usage(data, w.form) ?? "";
       const entry = old ? parseEntry(existing.value, data, meta(data)) : null;
       const related = hits.filter((h) => h.entry.name === existing.value);
       const labels = analyses(related.map((h) => h.label));
@@ -1591,6 +1618,40 @@ export default class Mousa extends Plugin {
       save.textContent =
         mode === "new" ? "创建词条" : mode === "add" ? "确认收录" : "确认分析";
       ready = true;
+      updateDescription();
+    };
+    // 动态缩小原下拉框的候选范围。检索本身不指定词条，避免同形多解时误存第一项。
+    search.oninput = () => {
+      const query = searchKey(search.value),
+        prior = existing.value;
+      existing.empty();
+      for (const name of names)
+        if (
+          !query ||
+          name === names[0] ||
+          (keys.get(name) || [searchKey(name)]).some((k) => k.includes(query))
+        )
+          existing.createEl("option", { text: name, value: name });
+      existing.size = query
+        ? Math.min(6, Math.max(2, existing.options.length))
+        : 1;
+      if (query) existing.selectedIndex = -1;
+      else existing.value = prior || names[0];
+      void change().catch(problem);
+      if (query && existing.options.length === 1)
+        info.textContent = "未找到匹配的词条，可以新建。";
+    };
+    search.onkeydown = (e) => {
+      if (
+        !e.isComposing &&
+        e.key === "Enter" &&
+        existing.options.length === 2 &&
+        search.value.trim()
+      ) {
+        e.preventDefault();
+        existing.selectedIndex = 1;
+        void change().catch(problem);
+      }
     };
     existing.onchange = pos.onchange = () => change().catch(problem);
     const save = b.button("创建词条", async () => {
@@ -1616,14 +1677,32 @@ export default class Mousa extends Plugin {
       if (!old && l && !simple.test(l))
         throw Error("lemma 请填一个希腊语单词，或留空");
       const choice = mode === "new" || mode === "add" ? slot.value : "";
-      let data = choice ? record(original, w.form, map.get(choice)!) : original;
+      // 新建时模板中的 lemma 还是占位符，必须使用实际输入值比较，不能拿模板去重。
+      const same = formKey(old ? dictionary : l) === formKey(w.form);
+      const knownForm =
+        old &&
+        !!parseEntry(name, original, meta(original))?.forms.has(
+          formKey(w.form),
+        );
+      let data = original;
+      if (choice === collectOnly) {
+        if (
+          !same &&
+          (!knownForm ||
+            usage(original, w.form) !== undefined ||
+            description.value.trim())
+        )
+          data = supplement(original, w.form, description.value);
+      } else if (choice) data = record(original, w.form, map.get(choice)!);
       const selected =
         mode === "choose"
           ? analysis.value
           : choice === collectOnly
             ? ""
             : choice;
-      const changedForm = data !== original;
+      // 修改使用说明不是一次新的学习事件。词典形初次收录依然保留课文中的学习历史。
+      const changedForm =
+        choice === collectOnly ? !old || !knownForm : data !== original;
       if (!old || selected || current !== name || mode === "choose")
         data = remember(data, row.id, w.ordinal, w.form, selected);
       if (old) {
@@ -1708,8 +1787,8 @@ export default class Mousa extends Plugin {
     await v.save();
     const raw = await this.v().read(f),
       info = meta(raw);
-    const b = new Box(this.app, "词头状态 · " + f.basename),
-      choice = b.select("状态", [...states]);
+    const b = new Box(this.app, "词典形确认状态 · " + f.basename),
+      choice = b.select("词典形确认状态", [...states]);
     choice.value = info.状态 === states[1] ? states[1] : states[0];
     b.button("保存状态", async () => {
       if (
@@ -1732,7 +1811,7 @@ export default class Mousa extends Plugin {
       old = f.basename,
       b = new Box(this.app, "补正 lemma · " + old),
       inbox = b.input("新词头", meta(raw).lemma || ""),
-      choice = b.select("修正后状态", [...states]);
+      choice = b.select("词典形确认状态", [...states]);
     choice.value = states[1];
     b.note("保留原文显示、学习日期和来源。重名时停止，不合并覆盖。");
     b.button("确认补正", async () => {
@@ -1754,12 +1833,26 @@ export default class Mousa extends Plugin {
         throw Error("存在同名文件，先消除歧义再补正。");
       const prev = f.path;
       if (dest !== prev) await this.app.fileManager.renameFile(f, dest);
-      await this.v().process(f, (s) =>
-        field(field(s, "lemma", name), "状态", choice.value).replace(
-          "# " + old + "\n",
-          "# " + name + "\n",
-        ),
-      );
+      await this.v().process(f, (s) => {
+        // 占位词典形改正后，保留曾经实际收录的表面形式，但不保留纯粹的错别字。
+        const prior = String(meta(s).lemma || "");
+        const seen = records(s, "mousa:word").find(
+          (r) => prior && formKey(r.form) === formKey(prior),
+        );
+        let updated = supplement(
+          field(field(s, "lemma", name), "状态", choice.value),
+          name,
+          null,
+        );
+        if (
+          seen &&
+          !parseEntry(name, updated, meta(updated))?.forms.has(
+            formKey(seen.form),
+          )
+        )
+          updated = supplement(updated, seen.form, "");
+        return updated.replace("# " + old + "\n", "# " + name + "\n");
+      });
       // 如果用户关闭了自动更新链接，只修复本仓库中仍指向旧词头的明确维基链接，保留原词形和义项锚点。
       if (dest !== prev)
         for (const note of this.v()
