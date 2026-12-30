@@ -1,6 +1,7 @@
 import { SourceIndex } from "./source-index";
 import { editorBridge } from "./editor-bridge";
 import {
+  colors,
   locate,
   renderRow,
   selectedWord,
@@ -1397,7 +1398,7 @@ export default class Mousa extends Plugin {
     }
     const lemma = b.input("词典形 lemma", w.form),
       status = b.select("词头状态", [...states]),
-      pos = b.select("词性", ["名词", "动词", "形容词", "介词", "词条"]);
+      pos = b.select("词性", Object.keys(colors));
     const info = b.note("");
     const analysis = b.select("此处的形态", []);
     const slot = b.select("词形收录", []);
@@ -1431,7 +1432,15 @@ export default class Mousa extends Plugin {
       show(slot, false);
       const data = old
         ? await this.v().read(this.file(lex + existing.value + ".md"))
-        : await this.template(pos.value, "{{title}}");
+        : await this.template(
+            // 优先使用同名专用模板。没有模板的词性共用基础词条，后续新增模板无需改代码。
+            this.v().getAbstractFileByPath(
+              `90 Templates/${pos.value}模板.md`,
+            ) instanceof TFile
+              ? pos.value
+              : "词条",
+            "{{title}}",
+          );
       if (seq !== id) return;
       original = data;
       const entry = old ? parseEntry(existing.value, data, meta(data)) : null;
@@ -1525,6 +1534,7 @@ export default class Mousa extends Plugin {
         data = data.replaceAll("{{title}}", name);
         for (const [k, val] of Object.entries({
           lemma: l,
+          词性: pos.value,
           首见单元: unit,
           首见例句: `[[${f.basename}#^${row.id}]]`,
           学习日期: day(),

@@ -6,18 +6,20 @@ import { key, target, Relations } from "./lesson";
 export type Point = { id: string; line: string; at: number };
 export type PickRange = { source: string; first: Point; last: Point };
 export type Row = ReturnType<typeof sentences>[number];
+// 声明顺序即录入菜单的顺序。菜单与阅读、编辑模式共用同一份词性表。
 export const colors: Record<string, string> = {
   名词: "noun",
   动词: "verb",
   形容词: "adj",
   副词: "adv",
-  介词: "prep",
-  代词: "pron",
   冠词: "article",
+  代词: "pron",
+  介词: "prep",
   连词: "conj",
   小品词: "particle",
   数词: "number",
   感叹词: "interj",
+  未分类: "other",
 };
 export function wordData(
   index: Index,

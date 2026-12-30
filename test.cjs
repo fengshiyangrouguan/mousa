@@ -268,6 +268,32 @@ lemma: ἀγρός
       "PASS: 通用可选组、星号分支、无词头特例、附加锐音、标点边界、歧义人工选择",
     );
   }
+  // 用真实模板逐项模拟新建，验证菜单顺序、通用模板回退与词性持久化。
+  {
+    const kinds =
+      "名词 动词 形容词 副词 冠词 代词 介词 连词 小品词 数词 感叹词 未分类".split(
+        " ",
+      );
+    const lesson = await vault.create("01 Reading/词性.md", "δὲ ^lx-987");
+    for (const kind of kinds) {
+      await plugin.word(view(lesson));
+      const pos = controls()[3];
+      assert.deepEqual(
+        [...pos.options].map((o) => o.value),
+        kinds,
+      );
+      pos.value = kind;
+      pos.onchange();
+      await new Promise((resolve) => setImmediate(resolve));
+      await ok();
+      const item = files.get("02 Lexicon/δὲ.md");
+      assert.equal(yaml.parse(item.raw.split("---")[1]).词性, kind);
+      assert.equal((await plugin.index()).resolve("δὲ").entry.pos, kind);
+      files.delete(item.path);
+    }
+    files.delete(lesson.path);
+    console.log("PASS: 十二项词性菜单、模板选择、属性写入和索引读取");
+  }
   const backups = [];
   plugin.manifest = { dir: "mock" };
   vault.adapter = {

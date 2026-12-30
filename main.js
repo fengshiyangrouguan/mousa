@@ -548,13 +548,14 @@ var colors = {
   \u52A8\u8BCD: "verb",
   \u5F62\u5BB9\u8BCD: "adj",
   \u526F\u8BCD: "adv",
-  \u4ECB\u8BCD: "prep",
-  \u4EE3\u8BCD: "pron",
   \u51A0\u8BCD: "article",
+  \u4EE3\u8BCD: "pron",
+  \u4ECB\u8BCD: "prep",
   \u8FDE\u8BCD: "conj",
   \u5C0F\u54C1\u8BCD: "particle",
   \u6570\u8BCD: "number",
-  \u611F\u53F9\u8BCD: "interj"
+  \u611F\u53F9\u8BCD: "interj",
+  \u672A\u5206\u7C7B: "other"
 };
 function wordData(index, source, id, word) {
   const hit = index.resolveWord(word, id);
@@ -2104,7 +2105,7 @@ var Mousa = class extends import_obsidian2.Plugin {
     if (!current && exact.length > 1) {
       existing.selectedIndex = -1;
     }
-    const lemma = b.input("\u8BCD\u5178\u5F62 lemma", w.form), status = b.select("\u8BCD\u5934\u72B6\u6001", [...states]), pos = b.select("\u8BCD\u6027", ["\u540D\u8BCD", "\u52A8\u8BCD", "\u5F62\u5BB9\u8BCD", "\u4ECB\u8BCD", "\u8BCD\u6761"]);
+    const lemma = b.input("\u8BCD\u5178\u5F62 lemma", w.form), status = b.select("\u8BCD\u5934\u72B6\u6001", [...states]), pos = b.select("\u8BCD\u6027", Object.keys(colors));
     const info = b.note("");
     const analysis = b.select("\u6B64\u5904\u7684\u5F62\u6001", []);
     const slot = b.select("\u8BCD\u5F62\u6536\u5F55", []);
@@ -2129,7 +2130,13 @@ var Mousa = class extends import_obsidian2.Plugin {
       for (const field2 of [lemma, status, pos]) show(field2, !old);
       show(analysis, false);
       show(slot, false);
-      const data = old ? await this.v().read(this.file(lex + existing.value + ".md")) : await this.template(pos.value, "{{title}}");
+      const data = old ? await this.v().read(this.file(lex + existing.value + ".md")) : await this.template(
+        // 优先使用同名专用模板。没有模板的词性共用基础词条，后续新增模板无需改代码。
+        this.v().getAbstractFileByPath(
+          `90 Templates/${pos.value}\u6A21\u677F.md`
+        ) instanceof import_obsidian2.TFile ? pos.value : "\u8BCD\u6761",
+        "{{title}}"
+      );
       if (seq !== id) return;
       original = data;
       const entry = old ? parseEntry(existing.value, data, meta(data)) : null;
@@ -2194,6 +2201,7 @@ var Mousa = class extends import_obsidian2.Plugin {
         data = data.replaceAll("{{title}}", name);
         for (const [k, val] of Object.entries({
           lemma: l,
+          \u8BCD\u6027: pos.value,
           \u9996\u89C1\u5355\u5143: unit,
           \u9996\u89C1\u4F8B\u53E5: `[[${f.basename}#^${row.id}]]`,
           \u5B66\u4E60\u65E5\u671F: day()
