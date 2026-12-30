@@ -1,0 +1,333 @@
+// 在内存仓库中测试命令和写入路径，不向正式仓库写入任何测试资料。
+const assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  yaml = require("yaml");
+const { window } = new (require("jsdom").JSDOM)();
+const document = window.document;
+Object.assign(window.HTMLElement.prototype, {
+  createEl(name, o = {}) {
+    const e = document.createElement(name);
+    Object.assign(e, o.attr);
+    if (o.text) e.textContent = o.text;
+    if (o.value !== undefined) e.value = o.value;
+    this.append(e);
+    return e;
+  },
+  addClass(s) {
+    this.classList.add(s);
+  },
+  appendText(s) {
+    this.append(s);
+  },
+  empty() {
+    this.replaceChildren();
+  },
+});
+let box,
+  notices = [];
+class Modal {
+  constructor() {
+    this.contentEl = document.createElement("div");
+  }
+  setTitle(t) {
+    this.title = t;
+  }
+  open() {
+    box = this.contentEl;
+  }
+  close() {}
+}
+class TFile {
+  constructor(path) {
+    this.path = path;
+  }
+  get basename() {
+    return this.path.split("/").pop().slice(0, -3);
+  }
+}
+const mock = {
+  Modal,
+  TFile,
+  Plugin: class {},
+  Notice: class {
+    constructor(s) {
+      notices.push(s);
+    }
+  },
+  parseYaml: yaml.parse,
+  normalizePath: (s) => s,
+};
+const Module = require("node:module"),
+  load = Module._load;
+Module._load = function (id, ...args) {
+  return id === "obsidian" ? mock : load.call(this, id, ...args);
+};
+const P = require("./main.js").default,
+  plugin = new P(),
+  files = new Map();
+let active;
+const vault = {
+  async create(path, raw) {
+    assert(!files.has(path));
+    const f = new TFile(path);
+    f.raw = raw;
+    files.set(path, f);
+    return f;
+  },
+  getAbstractFileByPath: (p) => files.get(p),
+  getMarkdownFiles: () => [...files.values()],
+  async read(f) {
+    return f.raw;
+  },
+  async cachedRead(f) {
+    return f.raw;
+  },
+  async process(f, fn) {
+    f.raw = fn(f.raw);
+  },
+};
+plugin.app = {
+  vault,
+  fileManager: {
+    async renameFile(f, p) {
+      files.delete(f.path);
+      f.path = p;
+      files.set(p, f);
+    },
+  },
+  workspace: {
+    getLeaf: () => ({
+      openFile(f) {
+        active = f;
+      },
+    }),
+  },
+};
+function view(f, a = 0, z = a) {
+  return {
+    file: f,
+    save: async () => {},
+    editor: {
+      getValue: () => f.raw,
+      getCursor: (k) => (k == "from" ? a : z),
+      posToOffset: (x) => x,
+      offsetToPos: (x) => x,
+      setValue: (x) => (f.raw = x),
+      replaceRange: (s, a, b) =>
+        (f.raw = f.raw.slice(0, a) + s + f.raw.slice(b)),
+    },
+  };
+}
+const controls = () => [...box.querySelectorAll("input,select,textarea")];
+async function ok() {
+  const n = notices.length;
+  await [...box.querySelectorAll("button")].at(-1).onclick();
+  if (notices.length > n && notices.at(-1).startsWith("Lexis ·"))
+    throw Error(notices.at(-1));
+}
+(async () => {
+  for (const name of fs.readdirSync("templates"))
+    await vault.create(
+      "90 Templates/" + name,
+      fs.readFileSync("templates/" + name, "utf8"),
+    );
+  async function paste(unit, text) {
+    plugin.importer();
+    controls()[0].value = unit;
+    controls().at(-1).value = text;
+    await ok();
+    return active;
+  }
+  const backups = [];
+  plugin.manifest = { dir: "mock" };
+  vault.adapter = {
+    exists: async () => true,
+    write: async (path, data) => backups.push(data),
+  };
+  const draft = await vault.create(
+    "01 Reading/练习/原文.md",
+    "---\n作者: 测试\n---\n# 原有标题\nλόγος. ἔστιν;",
+  );
+  const src = draft.raw;
+  const count = files.size;
+  await plugin.convert(view(draft));
+  await ok();
+  assert.equal(files.size, count);
+  assert.equal(backups[0], src);
+  assert(
+    draft.raw.includes("作者: 测试") &&
+      draft.raw.includes("# 原有标题") &&
+      draft.raw.includes("## 六、个人笔记与疑问"),
+  );
+  assert.equal(draft.raw.match(/\^lx-/g).length, 2);
+  await assert.rejects(plugin.convert(view(draft)), /不重复/);
+  const f = await paste(
+    "A1",
+    "---\ntitle: test\n---\nὁ ἀγρῷ· ἄνθρωπος. ἔστιν;",
+  );
+  for (const note of [draft, f]) {
+    assert.equal(note.raw.match(/学习日期/g).length, 1);
+    assert.match(note.raw, /^---[\s\S]*?学习日期: [^\n]+\n---/);
+  }
+  assert.equal(f.raw.match(/\^lx-/g).length, 3);
+  await plugin.word(view(f, f.raw.indexOf("ἀγρῷ")));
+  await ok();
+  let n = plugin.files("02 Lexicon/")[0];
+  assert.equal(yaml.parse(n.raw.split("---")[1]).lemma, "ἀγρῷ");
+  assert.match(n.raw, /待确认/);
+  await plugin.status(view(n));
+  assert.equal(controls()[0].options.length, 2);
+  controls()[0].selectedIndex = 1;
+  await ok();
+  assert.match(n.raw, /已确认/);
+  await plugin.status(view(n));
+  controls()[0].selectedIndex = 0;
+  await ok();
+  assert.match(n.raw, /待确认/);
+  assert.doesNotMatch(n.raw, /初见词形:|首见时间:/);
+  assert.match(n.raw, /A1#\^lx-/);
+  await plugin.lemma(view(n));
+  controls()[0].value = "ἀγρός";
+  await ok();
+  assert.match(f.raw, /\[\[ἀγρός\|ἀγρῷ\]\]/);
+  assert.match(n.raw, /已确认/);
+  assert.doesNotMatch(n.raw, /初见词形:|首见时间:/);
+  const g = await paste("A2", "ἀγρῷ ἀγρός ἀγρόν. λόγος.");
+  assert.equal(g.raw.match(/\[\[ἀγρός/g).length, 1);
+  assert(!g.raw.includes("|ἀγρῷ"));
+  assert(!g.raw.includes("|ἀγρόν"));
+  await plugin.word(view(g, g.raw.indexOf("ἀγρόν")));
+  let [sel] = controls();
+  sel.selectedIndex = 1;
+  await sel.onchange();
+  await new Promise((resolve) => setImmediate(resolve));
+  let slot = controls().at(-1);
+  let option = [...slot.options].find(
+    (x) => x.value.includes("宾格") && x.value.includes("单数"),
+  );
+  assert(option);
+  slot.value = option.value;
+  await ok();
+  assert(n.raw.includes("ἀγρόν"));
+  const h = await paste("A3", "ἀγρόν. ἀγρός.");
+  assert(h.raw.includes("[[ἀγρός|ἀγρόν]]"));
+  await plugin.extract(
+    view(g, g.raw.indexOf("ἀγρῷ"), g.raw.indexOf("λόγος") + 3),
+  );
+  await ok();
+  let ex = plugin.files("07 Corpus/Sentences/")[0];
+  assert.equal(ex.raw.match(/回到原句/g).length, 2);
+  assert.match(ex.raw, /ἀγρῷ .*\[\[ἀγρός\|ἀγρόν\]\]/);
+  assert.match(ex.raw, /λογ|λόγ/);
+  assert(g.path.startsWith("01 Reading/Athenaze/"));
+  assert(!plugin.files("01 Courses/").length);
+  await plugin.related(view(g, g.raw.indexOf("λόγος")));
+  assert.equal(active, ex);
+  active = f;
+  await plugin.related(
+    view(g, g.raw.indexOf("λόγος") + 3, g.raw.indexOf("λόγος") + 5),
+  );
+  assert.equal(active, f);
+  await plugin.related(
+    view(g, g.raw.indexOf("ἀγρῷ"), g.raw.indexOf("λόγος") + 1),
+  );
+  assert.equal(active, ex);
+  g.raw += "我自己的笔记。";
+  n.raw = n.raw.replace("释义：  ", "释义：田地  ");
+  await plugin.refresh();
+  assert(f.raw.includes("[[ἀγρός]] | ἀγρῷ | 田地"));
+  assert(g.raw.includes("| ἀγρόν |"));
+  assert(g.raw.includes("[[" + ex.basename + "]]"));
+  assert(g.raw.endsWith("我自己的笔记。"));
+  const snapshot = g.raw;
+  await plugin.refresh();
+  assert.equal(g.raw, snapshot);
+
+  await plugin.extract(view(f, f.raw.indexOf("ἄνθρωπος")));
+  await ok();
+  const kn = await vault.create("04 Grammar/测试.md", "# 测试");
+  await plugin.evidence(view(kn));
+  controls().forEach((c) => (c.checked = true));
+  await ok();
+  assert.equal(kn.raw.match(/- \[\[/g).length, 2);
+  await plugin.refresh();
+  assert(g.raw.includes("[[测试]]"));
+  await plugin.evidence(view(kn));
+  controls().forEach((c) => (c.checked = false));
+  await ok();
+  assert(!kn.raw.includes("关联例句"));
+  await plugin.refresh();
+  assert(!g.raw.includes("[[测试]]"));
+  files.delete(ex.path);
+  await plugin.refresh();
+  assert(!g.raw.includes(ex.basename));
+  await vault.create(
+    "02 Lexicon/τό.md",
+    "---\nlemma: τό\n---\n| 格 | 单数 |\n|---|---|\n| 主格 | τό |\n| 宾格 | τό |",
+  );
+  const j = await paste("A4", "τό.");
+  assert(!j.raw.includes("[[τό"));
+  await plugin.word(view(j, j.raw.indexOf("τό")));
+  sel = controls()[0];
+  sel.selectedIndex = 1;
+  sel.onchange();
+  await new Promise((resolve) => setImmediate(resolve));
+  controls().at(-2).selectedIndex = 2;
+  await ok();
+  assert(j.raw.includes("宾格"));
+  const before = j.raw;
+  await plugin.scan(view(j));
+  assert.equal(j.raw, before);
+  // 测试同系统继承、显式覆盖、解除覆盖、反向汇总和已学词形边界。
+  const verb = await vault.create(
+    "02 Lexicon/οἰκέω.md",
+    "---\n词性: 动词\nlemma: οἰκέω\n---\n| 人称 | 单数 | 复数 |\n|---|---|---|\n| 第一人称 | οἰκῶ | |\n| 第三人称 | οἰκεῖ | |",
+  );
+  const st = await vault.create(
+    "03 Morphology/Stems/词干.md",
+    "---\n形态系统: 现在系统\n---\n",
+  );
+  const para = await vault.create(
+    "03 Morphology/Paradigms/Verbs/ε-缩约动词.md",
+    "---\n形态系统: 现在系统\n---\nοἰκοῦμεν",
+  );
+  await vault.create(
+    "03 Morphology/Paradigms/Verbs/另一范式.md",
+    "---\n形态系统: 现在系统\n---\n",
+  );
+  const edges = await vault.create(
+    "06 Relations/构词关系.md",
+    "| [[οἰκέω]] | has_stem | [[词干]] | 现在系统 |\n",
+  );
+  await plugin.paradigm(view(st));
+  controls()[1].selectedIndex = 1;
+  await ok();
+  assert(verb.raw.includes("继承自 [[词干]]"));
+  assert(para.raw.includes("[[οἰκέω]]"));
+  await plugin.paradigm(view(verb));
+  controls()[1].selectedIndex = 2;
+  await ok();
+  assert(verb.raw.includes("[[另一范式]]"));
+  assert(!para.raw.includes("[[οἰκέω]]"));
+  await plugin.paradigm(view(verb));
+  controls()[1].selectedIndex = 0;
+  await ok();
+  assert(verb.raw.includes("继承自"));
+  assert.equal(edges.raw.match(/follows_paradigm/g).length, 1);
+  const idx = await plugin.index();
+  for (const f of ["οἰκέω", "οἰκῶ", "οἰκεῖ"])
+    assert.equal(idx.get(f).length, 1);
+  assert.equal(idx.get("οἰκοῦμεν").length, 0);
+  const snapshot2 = verb.raw;
+  await plugin.refresh();
+  assert.equal(verb.raw, snapshot2);
+  console.log("PASS: 范式覆盖、继承、反向查询、仅索引已学形式");
+  console.log(
+    "PASS: 导入、分句、占位、补正、重命名、词形增量、跨句摘录、整句、知识点多选与清空、消歧、重复扫描",
+  );
+})().catch((e) => {
+  console.log(notices);
+  console.error(e);
+  process.exitCode = 1;
+});
+

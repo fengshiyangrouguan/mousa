@@ -1,0 +1,25 @@
+/* 继承仓库配色与字体，只限定本插件的输入区。 */
+.lexis-box label {
+  display: block;
+  margin: 12px 0;
+  color: var(--text-muted);
+}
+.lexis-box :is(select, textarea, input:not([type="checkbox"])) {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  font: inherit;
+  color: var(--text-normal);
+}
+.lexis-box textarea {
+  min-height: 180px;
+  line-height: 1.7;
+  resize: vertical;
+}
+.lexis-box button {
+  margin: 4px;
+  max-width: 100%;
+}
+.lexis-box p {
+  white-space: pre-wrap;
+}

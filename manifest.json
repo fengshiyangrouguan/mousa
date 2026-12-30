@@ -1,0 +1,9 @@
+{
+  "id": "lexis-reader",
+  "name": "Lexis",
+  "version": "0.3.1",
+  "minAppVersion": "1.6.0",
+  "description": "阅读笔记、选区双向查询、词形核对、例句摘录与课内自动汇总。",
+  "author": "Lexis 本地学习工具",
+  "isDesktopOnly": true
+}

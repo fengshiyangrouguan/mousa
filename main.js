@@ -1,0 +1,1261 @@
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __export = (target2, all) => {
+  for (var name in all)
+    __defProp(target2, name, { get: all[name], enumerable: true });
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key2 of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key2) && key2 !== except)
+        __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
+  }
+  return to;
+};
+var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// main.ts
+var main_exports = {};
+__export(main_exports, {
+  default: () => Lexis
+});
+module.exports = __toCommonJS(main_exports);
+
+// core.ts
+var norm = (s) => s.trim().normalize("NFC");
+var greek = /\p{Script=Greek}/u;
+var simple = /^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u;
+var strip = (s) => s.replace(
+  /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g,
+  (_, name, alias) => alias ?? name.split("/").pop()
+);
+function cut(raw) {
+  const clean = strip(
+    raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/^---\n[\s\S]*?\n---(?:\n|$)/, "").replace(/^(```|~~~).*\n[\s\S]*?^\1.*$/gm, "").replace(/<!--[^]*?-->/g, "").replace(/!\[.*?\]\(.*?\)/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+  );
+  const rows2 = [];
+  for (let line of clean.split("\n")) {
+    line = line.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, "").replace(/\s+\^[\w-]+\s*$/, "").replace(/[*_`]/g, "").trim();
+    if (!line) continue;
+    for (const m of line.matchAll(
+      /[^.;;··!?…]+(?:[.;;··!?…]+[”’»\)\]]*)?|[.;;··!?…]+/gu
+    ))
+      if (m[0].trim()) rows2.push(m[0].trim());
+  }
+  return rows2;
+}
+function tokens(line) {
+  const result = [];
+  for (const m of line.matchAll(
+    /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?/gu
+  )) {
+    const form = m[2] ?? (m[1] ? strip(m[0]) : m[0]);
+    if (!greek.test(form)) continue;
+    result.push({
+      start: m.index,
+      end: m.index + m[0].length,
+      form,
+      target: m[1] || "",
+      ordinal: result.length + 1
+    });
+  }
+  return result;
+}
+function parseEntry(name, raw, meta2) {
+  if (/^#结构示例\s*$/m.test(raw) || meta2.\u793A\u4F8B === true) return null;
+  const forms = /* @__PURE__ */ new Map();
+  function add(v, label) {
+    for (const a of v.split(/[,，、/／]/)) {
+      const f = norm(a);
+      if (/\(ν\)$/.test(f)) {
+        add(f.slice(0, -3), label);
+        add(f.slice(0, -3) + "\u03BD", label);
+        continue;
+      }
+      if (!simple.test(f)) continue;
+      if (!forms.has(f)) forms.set(f, /* @__PURE__ */ new Set());
+      forms.get(f).add(label);
+    }
+  }
+  let section = "", head = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (/^#{2,4} /.test(line)) {
+      section = line.replace(/^#+ /, "");
+      head = [];
+      continue;
+    }
+    if (!line.startsWith("|")) {
+      head = [];
+      continue;
+    }
+    const cells = line.split("|").slice(1, -1).map((x) => x.trim());
+    if (!head.length) {
+      head = cells;
+      continue;
+    }
+    if (!["\u683C", "\u4EBA\u79F0", "\u7CFB\u7EDF", "\u8BCD\u5F62", "\u5F62\u6001"].includes(head[0]) || !cells[0] || /^[-:]+$/.test(cells[0]))
+      continue;
+    if (head[0] == "\u8BCD\u5F62") {
+      add(cells[0], cells[1] || "\u5DF2\u786E\u8BA4");
+      continue;
+    }
+    cells.slice(1).forEach(
+      (v, i) => add(v, `${section} ${cells[0]} ${head[i + 1]}`.trim())
+    );
+  }
+  if (typeof meta2.lemma === "string" && !forms.has(norm(meta2.lemma)))
+    add(meta2.lemma, "\u8BCD\u5934");
+  return {
+    name,
+    pos: meta2.\u8BCD\u6027 || "",
+    pending: !meta2.lemma || ["\u5F85\u8865 lemma", "\u5F85\u786E\u8BA4"].includes(meta2.\u72B6\u6001),
+    forms
+  };
+}
+function loose(s) {
+  return s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/ς/g, "\u03C3");
+}
+var Index = class {
+  constructor(entries) {
+    this.entries = entries;
+    for (const e of entries)
+      for (const [form, labels] of e.forms) {
+        if (!this.exact.has(form)) this.exact.set(form, []);
+        for (const label of labels)
+          this.exact.get(form).push({ entry: e, label });
+      }
+  }
+  entries;
+  exact = /* @__PURE__ */ new Map();
+  get(s) {
+    return this.exact.get(norm(s)) || [];
+  }
+  candidates(s) {
+    const q2 = loose(s), hits = /* @__PURE__ */ new Map();
+    for (const [f, items] of this.exact) {
+      const a = loose(f);
+      let n = 0;
+      while (n < Math.min(q2.length, a.length) && q2[n] == a[n]) n++;
+      const score = norm(s) == f ? 100 : a == q2 ? 90 : n >= 3 && Math.max(q2.length, a.length) - n <= 4 ? n : 0;
+      if (score)
+        for (const { entry } of items)
+          hits.set(entry.name, Math.max(score, hits.get(entry.name) || 0));
+    }
+    return [...hits].sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+  }
+  link(line) {
+    for (const w of tokens(line).reverse()) {
+      const a = this.get(w.form);
+      if (w.target || a.length !== 1) continue;
+      line = line.slice(0, w.start) + `[[${a[0].entry.name}|${w.form}]]` + line.slice(w.end);
+    }
+    return line;
+  }
+};
+function sentences(raw) {
+  return [...raw.matchAll(/^(.+?) +\^(lx-[a-z0-9-]+) *$/gm)].map((m) => ({
+    line: m[1],
+    id: m[2],
+    offset: m.index
+  }));
+}
+function excerpt(raw, start2, end2) {
+  const picked = [];
+  for (const { line, id, offset } of sentences(raw)) {
+    const a = Math.max(0, start2 - offset), b = Math.min(end2 - offset, line.length);
+    if (a >= b) continue;
+    const visible = (pos) => {
+      let n = pos;
+      for (const w of tokens(line))
+        if (w.target && pos > w.start) {
+          const prefix = line.slice(w.start, w.end).lastIndexOf("|") + 1 || 2;
+          n -= Math.min(pos, w.end) - w.start - Math.min(w.form.length, Math.max(0, pos - w.start - prefix));
+        }
+      return n;
+    };
+    const from = visible(a), to = visible(b), text = strip(line).slice(from, to);
+    let linked = text;
+    for (const w of tokens(line).reverse())
+      if (w.target) {
+        const left = visible(w.start), right = visible(w.end);
+        if (left >= from && right <= to)
+          linked = linked.slice(0, left - from) + line.slice(w.start, w.end) + linked.slice(right - from);
+      }
+    if (text.trim()) picked.push({ id, text: linked, from, to });
+  }
+  return picked;
+}
+
+// lesson.ts
+function key(path) {
+  return path.trim().split("/").pop().replace(/\.md$/, "").normalize("NFC");
+}
+function target(s) {
+  return key(
+    String(s || "").replace(/^\[\[/, "").split(/[\]#|]/)[0]
+  );
+}
+var Relations = class {
+  constructor(examples2, lex2, grammar2) {
+    this.examples = examples2;
+    this.lex = lex2;
+    this.grammar = grammar2;
+    for (const doc of examples2) {
+      const area = doc.raw.split(/^## 原文位置\s*$/m)[1]?.split(/^## /m)[0] || "";
+      for (const hit of area.matchAll(
+        /\[\[([^#\]\n]+)#\^(lx-[\w-]+)(?:\|[^\]\n]*)?\]\][ \t]*(?:·[ \t]*字符[ \t]*(\d+)[–—-](\d+))?/g
+      )) {
+        const name = key(hit[1]);
+        if (!this.origins.has(name)) this.origins.set(name, []);
+        this.origins.get(name).push({
+          doc,
+          span: {
+            id: hit[2],
+            from: hit[3] ? Number(hit[3]) - 1 : 0,
+            to: hit[4] ? Number(hit[4]) : Infinity
+          }
+        });
+      }
+    }
+  }
+  examples;
+  lex;
+  grammar;
+  origins = /* @__PURE__ */ new Map();
+  // 区间为左闭右开，端点相接不算重叠。同一例句引用多个块只返回一次。
+  find(name, ranges) {
+    const hits = /* @__PURE__ */ new Map();
+    for (const { doc, span: s } of this.origins.get(key(name)) || [])
+      if (!ranges || ranges.some((r) => r.id === s.id && r.from < s.to && r.to > s.from))
+        hits.set(doc.name, doc);
+    return [...hits.values()];
+  }
+};
+var start = "<!-- lexis:lesson -->";
+var end = "<!-- /lexis:lesson -->";
+function heading(id) {
+  const m = id.match(/^ATH-(\d+)-(\d+)([AB])$/i);
+  return m ? `Athenaze ${["", "I", "II"][Number(m[1])] || m[1]} \xB7 ${m[2]}${m[3].toUpperCase() === "A" ? "\u03B1" : "\u03B2"}` : id;
+}
+function page(unit, body, date) {
+  return `---
+\u5355\u5143: ${JSON.stringify(unit)}
+\u5B66\u4E60\u65E5\u671F: ${date}
+---
+
+# ${heading(unit)}
+
+## \u4E00\u3001\u8BFE\u6587
+
+${body}
+
+${start}
+${end}
+
+## \u516D\u3001\u4E2A\u4EBA\u7B14\u8BB0\u4E0E\u7591\u95EE
+
+`;
+}
+function cell(s) {
+  return s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim() || "\u2014";
+}
+function table(head, rows2) {
+  return [
+    "| " + head.join(" | ") + " |",
+    "|" + head.map(() => "---").join("|") + "|",
+    ...rows2.map((r) => "| " + r.map(cell).join(" | ") + " |")
+  ].join("\n");
+}
+function meaning(doc) {
+  return doc.meta.\u91CA\u4E49 || [...doc.raw.matchAll(/^(?!英文).*?释义[：:][ \t]*([^\n]*?)[ \t]*$/gm)].map((m) => m[1].replace(/\^sense-\d+$/, "").trim()).filter(Boolean).join("\uFF1B");
+}
+function links(raw) {
+  return [...raw.matchAll(/\[\[([^\]#|\n]+)/g)].map((m) => key(m[1]));
+}
+function summarize(name, raw, db) {
+  if (raw.split(start).length !== 2 || raw.split(end).length !== 2 || raw.indexOf(end) < raw.indexOf(start) || !raw.slice(raw.indexOf(end)).includes("## \u516D\u3001\u4E2A\u4EBA\u7B14\u8BB0\u4E0E\u7591\u95EE"))
+    return raw;
+  const before = raw.slice(0, raw.indexOf(start)), after = raw.slice(raw.indexOf(end));
+  const rows2 = sentences(before);
+  const order = /* @__PURE__ */ new Map(), first = /* @__PURE__ */ new Map();
+  for (const r of rows2)
+    for (const w of tokens(r.line)) {
+      const k = target(w.target);
+      if (k && !order.has(k)) {
+        order.set(k, order.size);
+        first.set(k, w.form);
+      }
+    }
+  const src = (x) => target(x.meta.\u9996\u89C1\u5355\u5143) === key(name) || target(x.meta.\u9996\u89C1\u4F8B\u53E5) === key(name);
+  const words = db.lex.filter(src).sort(
+    (a, b) => (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity)
+  ).map((x) => [`[[${x.name}]]`, first.get(x.name) || "", meaning(x)]);
+  const forms = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const m of raw.matchAll(/^<!-- lexis:form (.+) -->$/gm)) {
+    try {
+      const [id, i, form, label] = JSON.parse(m[1]);
+      const row = rows2.find((r) => r.id === id);
+      if (!row) continue;
+      const w = tokens(row.line)[i - 1];
+      if (!w || !w.target || w.form !== form) continue;
+      const k = target(w.target);
+      const sig = JSON.stringify([k, form, label]);
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        forms.push([`[[${k}]]`, form, label, `[[#^${id}|\u539F\u53E5]]`]);
+      }
+    } catch {
+    }
+  }
+  const examples2 = db.find(name);
+  const exampleNames = new Set(examples2.map((e) => key(e.name))), byExample = new Set(examples2.flatMap((e) => links(e.raw)));
+  const grammar2 = db.grammar.filter(
+    (g) => src(g) || links(before + after).includes(key(g.name)) || byExample.has(key(g.name)) || links(g.raw).some((k) => exampleNames.has(k))
+  ).map((g) => `- [[${g.name}]]`);
+  const selections = examples2.map((e) => {
+    const quote = strip(
+      (e.raw.split(/^## 原句\s*$/m)[1] || "").split(/^## /m)[0].replace(/<!--[^]*?-->/g, "").trim().replace(/\s+/g, " ")
+    );
+    return `- [[${e.name}]]${quote ? "\u3000" + quote : ""}`;
+  });
+  const body = [
+    "## \u4E8C\u3001\u672C\u8BFE\u751F\u8BCD",
+    table(["\u8BCD\u6761", "\u9996\u89C1\u8BCD\u5F62", "\u91CA\u4E49"], words),
+    "## \u4E09\u3001\u672C\u8BFE\u65B0\u589E\u8BCD\u5F62",
+    table(["\u8BCD\u6761", "\u8BCD\u5F62", "\u5206\u6790", "\u51FA\u5904"], forms),
+    "## \u56DB\u3001\u672C\u8BFE\u8BED\u6CD5",
+    grammar2.join("\n") || "\u6682\u65E0\u5173\u8054\u8BED\u6CD5\u3002",
+    "## \u4E94\u3001\u91CD\u70B9\u4F8B\u53E5",
+    selections.join("\n") || "\u5C1A\u672A\u6458\u5F55\u3002"
+  ].join("\n\n");
+  return before + start + "\n\n" + body + "\n\n" + after;
+}
+
+// paradigm.ts
+var stems = "03 Morphology/Stems/";
+var paradigms = "03 Morphology/Paradigms/Verbs/";
+var relations = "06 Relations/\u6784\u8BCD\u5173\u7CFB.md";
+var systems = [
+  "\u73B0\u5728\u7CFB\u7EDF",
+  "\u5C06\u6765\u7CFB\u7EDF",
+  "\u4E0D\u5B9A\u8FC7\u53BB\u7CFB\u7EDF",
+  "\u5B8C\u6210\u7CFB\u7EDF",
+  "\u5B8C\u6210\u4E2D\u88AB\u52A8\u7CFB\u7EDF",
+  "\u4E0D\u5B9A\u8FC7\u53BB\u88AB\u52A8\u7CFB\u7EDF"
+];
+function rows(raw) {
+  return raw.split(/\r?\n/).map((line) => {
+    const cells = line.trim().split("|").map((s) => s.trim());
+    const links2 = [...line.matchAll(/\[\[([^\]|]+)\]\]/g)].map(
+      (m) => key(m[1])
+    );
+    return {
+      line,
+      from: links2[0],
+      to: links2[1],
+      type: cells[2],
+      system: cells[4]
+    };
+  });
+}
+function setEdge(raw, name, system, dest) {
+  let found = false;
+  const line = `| [[${name}]] | follows_paradigm | [[${dest}]] | ${system} |`;
+  const lines = rows(raw).flatMap((r) => {
+    if (r.from !== name || r.type !== "follows_paradigm" || r.system !== system)
+      return [r.line];
+    if (found) throw Error("\u540C\u7CFB\u7EDF\u91CD\u590D\u6307\u5B9A\u8303\u5F0F\uFF0C\u8BF7\u5148\u68C0\u67E5\u6784\u8BCD\u5173\u7CFB\u8868");
+    found = true;
+    return dest ? [line] : [];
+  });
+  if (!found && dest) {
+    const i = lines.map((s) => s.trim().startsWith("|")).lastIndexOf(true);
+    if (i < 0) throw Error("\u6784\u8BCD\u5173\u7CFB\u7F3A\u5C11\u8868\u683C");
+    lines.splice(i + 1, 0, line);
+  }
+  return lines.join("\n");
+}
+function resolve(raw, nodes) {
+  const types = new Map(nodes.map((n) => [n.name, n]));
+  const data = rows(raw);
+  const views = /* @__PURE__ */ new Map();
+  function put(name, item) {
+    if (!views.has(name)) views.set(name, /* @__PURE__ */ new Set());
+    views.get(name).add(item);
+  }
+  const direct = data.filter((r) => r.type === "follows_paradigm");
+  for (const r of direct) {
+    const n = types.get(r.from), p = types.get(r.to);
+    if (!n || n.kind === "paradigm" || p?.kind !== "paradigm" || !r.system)
+      throw Error("\u68C0\u67E5\u8303\u5F0F\u5173\u7CFB\uFF1A" + r.line);
+    if (p.system && p.system !== r.system || n.kind === "stem" && n.system !== r.system)
+      throw Error("\u8303\u5F0F\u4E0E\u5F62\u6001\u7CFB\u7EDF\u4E0D\u5339\u914D\uFF1A" + r.line);
+  }
+  for (const n of nodes) {
+    if (n.kind === "paradigm") continue;
+    const parents = new Set(
+      data.filter((r) => r.type === "has_stem" && r.from === n.name).map((r) => r.to)
+    );
+    for (const system of new Set(direct.map((d) => d.system))) {
+      const own = direct.filter(
+        (r) => r.from === n.name && r.system === system
+      );
+      if (own.length > 1) throw Error(n.name + " \u7684 " + system + " \u6709\u91CD\u590D\u6307\u5B9A");
+      const chosen = own.length ? own : direct.filter(
+        (r) => parents.has(r.from) && types.get(r.from)?.kind === "stem" && r.system === system
+      );
+      const conflict = new Set(chosen.map((r) => r.to)).size > 1;
+      for (const r of chosen) {
+        const src = own.length ? "\u76F4\u63A5\u6307\u5B9A" : `\u7EE7\u627F\u81EA [[${r.from}]]`;
+        put(
+          n.name,
+          `- ${system}\uFF1A[[${r.to}]]\uFF08${conflict ? "\u5019\u9009\u51B2\u7A81\uFF0C\u5F85\u6307\u5B9A\uFF1B" : ""}${src}\uFF09`
+        );
+        if (!conflict)
+          put(
+            r.to,
+            `- ${n.kind === "stem" ? "\u8BCD\u5E72" : "\u52A8\u8BCD"}\uFF1A[[${n.name}]] \xB7 ${system} \xB7 ${src}`
+          );
+      }
+    }
+  }
+  return views;
+}
+function render(raw, items) {
+  const a = "<!-- lexis:paradigm -->", b = "<!-- /lexis:paradigm -->";
+  const block = items?.size ? [a, "", "## \u53D8\u4F4D\u8303\u5F0F\u5173\u8054", "", ...[...items].sort(), "", b].join("\n") : "";
+  if (!raw.includes(a) && !raw.includes(b))
+    return block ? raw.trimEnd() + "\n\n" + block + "\n" : raw;
+  if (raw.split(a).length !== 2 || raw.split(b).length !== 2 || raw.indexOf(a) > raw.indexOf(b))
+    throw Error("\u8303\u5F0F\u7D22\u5F15\u6807\u8BB0\u4E0D\u5B8C\u6574");
+  return raw.slice(0, raw.indexOf(a)) + block + raw.slice(raw.indexOf(b) + b.length);
+}
+
+// main.ts
+var import_obsidian = require("obsidian");
+var lex = "02 Lexicon/";
+var texts = "01 Reading/";
+var examples = "07 Corpus/Sentences/";
+var courses = "01 Reading/Athenaze/";
+var grammar = "04 Grammar/";
+var day = () => {
+  const t = /* @__PURE__ */ new Date();
+  return new Date(t.valueOf() - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+};
+var uid = () => crypto.randomUUID().slice(0, 12);
+var meta = (raw) => (0, import_obsidian.parseYaml)(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
+var safe = (s) => {
+  s = norm(s);
+  if (!s || /[\\/:*?"<>|#^[\]\r\n]/.test(s) || s.endsWith("."))
+    throw Error("\u8BF7\u4F7F\u7528\u4E0D\u542B\u8DEF\u5F84\u3001\u6362\u884C\u548C\u7279\u6B8A\u7B26\u53F7\u7684\u540D\u79F0");
+  return s;
+};
+var states = ["\u5F85\u786E\u8BA4", "\u5DF2\u786E\u8BA4"];
+var q = JSON.stringify;
+function field(raw, key2, value) {
+  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) throw Error("\u7B14\u8BB0\u7F3A\u5C11 YAML \u5C5E\u6027");
+  const row = key2 + ": " + (value ? q(value) : ""), re = new RegExp("^" + key2 + ":.*$", "m");
+  return (re.test(m[0]) ? m[0].replace(re, () => row) : m[0].replace(/\n---$/, "\n" + row + "\n---")) + raw.slice(m[0].length);
+}
+var Box = class extends import_obsidian.Modal {
+  busy = false;
+  constructor(app, title) {
+    super(app);
+    this.setTitle(title);
+    this.contentEl.addClass("lexis-box");
+  }
+  note(text) {
+    return this.contentEl.createEl("p", { text });
+  }
+  input(label, value = "", multi = false) {
+    const l = this.contentEl.createEl("label", { text: label });
+    const e = multi ? l.createEl("textarea") : l.createEl("input");
+    e.value = value;
+    return e;
+  }
+  select(label, items) {
+    const s = this.contentEl.createEl("label", { text: label }).createEl("select");
+    for (const text of items) s.createEl("option", { text, value: text });
+    return s;
+  }
+  button(label, fn, stay = false) {
+    const b = this.contentEl.createEl("button", {
+      text: label,
+      cls: stay ? "" : "mod-cta"
+    });
+    b.onclick = async () => {
+      if (this.busy) return;
+      this.busy = true;
+      try {
+        await fn();
+        if (!stay) this.close();
+      } catch (e) {
+        problem(e);
+      } finally {
+        this.busy = false;
+      }
+    };
+    return b;
+  }
+};
+function problem(e) {
+  new import_obsidian.Notice("Lexis \xB7 " + (e instanceof Error ? e.message : String(e)), 8e3);
+}
+function rawAnnotation(raw, origin, label, surface) {
+  const prefix = "- " + origin;
+  const items = raw.split("\n");
+  const pos = items.findIndex((x) => x.startsWith(prefix));
+  const line = prefix + surface + " \xB7 " + label;
+  if (pos >= 0) {
+    if (label) items[pos] = line;
+    else items.splice(pos, 1);
+    return items.join("\n");
+  }
+  if (!label) return raw;
+  const header = "### \u8BCD\u5F62\u6D88\u6B67";
+  return raw.includes(header) ? raw.replace(header, header + "\n" + line) : raw.includes(start) ? raw.replace(start, header + "\n" + line + "\n\n" + start) : raw.trimEnd() + "\n\n" + header + "\n" + line + "\n";
+}
+function verbTable(title, imperative = false) {
+  return `
+
+### ${title}
+
+| \u4EBA\u79F0 | \u5355\u6570 | \u590D\u6570 |
+|---|---|---|
+` + ["\u7B2C\u4E00", "\u7B2C\u4E8C", "\u7B2C\u4E09"].slice(imperative ? 1 : 0).map((v) => `| ${v}\u4EBA\u79F0 |  |  |`).join("\n") + "\n";
+}
+function record(raw, form, slot) {
+  if (slot == "\u4EC5\u672C\u6B21\u5173\u8054") return raw;
+  if (slot == "\u5DF2\u786E\u8BA4\u8BCD\u5F62\uFF08\u6682\u4E0D\u5206\u6790\uFF09") {
+    const header = "## \u8865\u5145\u8BCD\u5F62\n\n| \u8BCD\u5F62 | \u5206\u6790 |\n|---|---|";
+    const line = `| ${form} | \u5DF2\u786E\u8BA4 |`;
+    if (raw.includes(line)) return raw;
+    if (raw.includes(header)) return raw.replace(header, header + "\n" + line);
+    return append(raw, header + "\n" + line);
+  }
+  const [i, j] = slot.split(":").map(Number), lines = raw.split("\n"), cells = lines[i].split("|");
+  if (cells[j].trim() && norm(cells[j]) != norm(form))
+    throw Error("\u8BE5\u683C\u5DF2\u6709\u5176\u4ED6\u5185\u5BB9\uFF0C\u8BF7\u624B\u52A8\u6838\u5BF9\u3002");
+  cells[j] = " " + form + " ";
+  lines[i] = cells.join("|");
+  return lines.join("\n");
+}
+function slots(raw) {
+  const map = /* @__PURE__ */ new Map([
+    ["\u4EC5\u672C\u6B21\u5173\u8054", "\u4EC5\u672C\u6B21\u5173\u8054"],
+    ["\u5DF2\u786E\u8BA4\u8BCD\u5F62\uFF08\u6682\u4E0D\u5206\u6790\uFF09", "\u5DF2\u786E\u8BA4\u8BCD\u5F62\uFF08\u6682\u4E0D\u5206\u6790\uFF09"]
+  ]);
+  let title = "", head = [];
+  raw.split("\n").forEach((line, i) => {
+    if (line.startsWith("#")) title = line.replace(/^#+ /, "");
+    if (!line.startsWith("|")) {
+      head = [];
+      return;
+    }
+    const c = line.split("|").map((x) => x.trim());
+    if (!head.length) {
+      head = c;
+      return;
+    }
+    if (!["\u4EBA\u79F0", "\u683C", "\u7CFB\u7EDF"].includes(head[1]) || !c[1] || /^[-:]+$/.test(c[1]))
+      return;
+    for (let j = 2; j < c.length - 1; j++)
+      if (!c[j]) map.set(`${title} \xB7 ${c[1]} \xB7 ${head[j]}`, `${i}:${j}`);
+  });
+  return map;
+}
+function append(raw, s) {
+  const i = raw.indexOf("<!-- lex-index:start -->");
+  return i < 0 ? raw.trimEnd() + "\n\n" + s + "\n" : raw.slice(0, i).trimEnd() + "\n\n" + s + "\n\n" + raw.slice(i);
+}
+var Lexis = class extends import_obsidian.Plugin {
+  v() {
+    return this.app.vault;
+  }
+  file(path) {
+    const f = this.v().getAbstractFileByPath((0, import_obsidian.normalizePath)(path));
+    if (!(f instanceof import_obsidian.TFile)) throw Error("\u672A\u627E\u5230 " + path);
+    return f;
+  }
+  files(prefix) {
+    return this.v().getMarkdownFiles().filter((f) => f.path.startsWith(prefix));
+  }
+  async index() {
+    const entries = [];
+    for (const f of this.files(lex)) {
+      const raw = await this.v().cachedRead(f), e = parseEntry(f.basename, raw, meta(raw));
+      if (e) entries.push(e);
+    }
+    return new Index(entries);
+  }
+  async openFile(f) {
+    await this.app.workspace.getLeaf("tab").openFile(f);
+  }
+  // 所有查询和汇总共用按需构建的关系索引。只访问学习目录，不读取日记或其他仓库。
+  async relations() {
+    const docs = async (dir) => Promise.all(
+      this.files(dir).map(async (f) => {
+        const raw = await this.v().cachedRead(f);
+        return { name: f.basename, raw, meta: meta(raw) };
+      })
+    );
+    return new Relations(
+      await docs(examples),
+      await docs(lex),
+      await docs(grammar)
+    );
+  }
+  timer;
+  running = false;
+  again = false;
+  schedule() {
+    window.clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => this.refresh().catch(problem), 900);
+  }
+  // 派生视图可重建；写入前检查是否有未保存编辑，防止刷新时覆盖正在填写的变位表。
+  async syncParadigms() {
+    const table2 = this.v().getAbstractFileByPath(relations);
+    if (!(table2 instanceof import_obsidian.TFile)) return;
+    const notes = [];
+    for (const [dir, kind] of [
+      [lex, "verb"],
+      [stems, "stem"],
+      [paradigms, "paradigm"]
+    ])
+      for (const f of this.files(dir)) {
+        const raw = await this.v().cachedRead(f), info = meta(raw);
+        if (kind === "verb" && info.\u8BCD\u6027 !== "\u52A8\u8BCD") continue;
+        notes.push({
+          f,
+          raw,
+          node: { name: norm(f.basename), kind, system: info.\u5F62\u6001\u7CFB\u7EDF }
+        });
+      }
+    const views = resolve(
+      await this.v().cachedRead(table2),
+      notes.map((x) => x.node)
+    );
+    for (const { f, raw, node } of notes) {
+      const updated = render(raw, views.get(node.name));
+      if (updated === raw) continue;
+      if (this.app.workspace.getLeavesOfType?.("markdown").some(
+        (l) => l.view instanceof import_obsidian.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
+      ))
+        continue;
+      await this.v().process(
+        f,
+        (current) => current === raw ? updated : current
+      );
+    }
+  }
+  async paradigm(v) {
+    const f = v.file;
+    await v.save();
+    const info = meta(await this.v().read(f));
+    const stem = f.path.startsWith(stems);
+    if (!stem && !(f.path.startsWith(lex) && info.\u8BCD\u6027 === "\u52A8\u8BCD"))
+      throw Error("\u8BF7\u6253\u5F00\u52A8\u8BCD\u6216\u52A8\u8BCD\u8BCD\u5E72");
+    if (stem && !systems.includes(info.\u5F62\u6001\u7CFB\u7EDF))
+      throw Error("\u8BF7\u5148\u5728\u8BCD\u5E72\u7684\u300C\u5F62\u6001\u7CFB\u7EDF\u300D\u586B\u5199\u73B0\u5728\u7CFB\u7EDF\u7B49\u52A8\u8BCD\u7CFB\u7EDF");
+    const file = this.file(relations), old = await this.v().read(file), b = new Box(this.app, "\u53D8\u4F4D\u8303\u5F0F \xB7 " + f.basename);
+    const sys = b.select("\u5F62\u6001\u7CFB\u7EDF", stem ? [info.\u5F62\u6001\u7CFB\u7EDF] : systems), opt = b.select("\u76F4\u63A5\u6307\u5B9A", []);
+    const all = [];
+    for (const p of this.files(paradigms))
+      all.push({
+        name: p.basename,
+        system: meta(await this.v().read(p)).\u5F62\u6001\u7CFB\u7EDF
+      });
+    const fill = () => {
+      opt.empty();
+      opt.createEl("option", {
+        text: stem ? "\u672A\u6307\u5B9A" : "\u7EE7\u627F\u540C\u7CFB\u7EDF\u8BCD\u5E72\uFF08\u65E0\u5219\u7559\u7A7A\uFF09",
+        value: ""
+      });
+      for (const p of all)
+        if (!p.system || p.system === sys.value)
+          opt.createEl("option", { text: p.name, value: p.name });
+      opt.value = rows(old).find(
+        (r) => r.from === norm(f.basename) && r.type === "follows_paradigm" && r.system === sys.value
+      )?.to || "";
+    };
+    sys.onchange = fill;
+    fill();
+    b.note("\u76F4\u63A5\u6307\u5B9A\u4F18\u5148\u3002\u4E0D\u4F1A\u586B\u5145\u53D8\u4F4D\u8868\uFF0C\u4E5F\u4E0D\u4F1A\u5C06\u8303\u5F0F\u4E2D\u7684\u5F62\u5F0F\u5F53\u4F5C\u5DF2\u5B66\u3002");
+    b.button("\u4FDD\u5B58\u8303\u5F0F\u5173\u7CFB", async () => {
+      await this.v().process(file, (s) => {
+        if (s !== old) throw Error("\u5173\u7CFB\u8868\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u8BD5");
+        return setEdge(s, norm(f.basename), sys.value, opt.value);
+      });
+      await this.syncParadigms();
+    });
+    b.open();
+  }
+  async refresh() {
+    if (this.running) {
+      this.again = true;
+      return;
+    }
+    this.running = true;
+    try {
+      await this.syncParadigms();
+      const db = await this.relations();
+      for (const f of this.files(texts)) {
+        const raw = await this.v().cachedRead(f);
+        if (!raw.includes(start)) continue;
+        const updated = summarize(f.basename, raw, db);
+        if (updated === raw) continue;
+        const dirty = this.app.workspace.getLeavesOfType?.("markdown").some(
+          (l) => l.view instanceof import_obsidian.MarkdownView && l.view.file === f && l.view.editor.getValue() !== raw
+        );
+        if (!dirty)
+          await this.v().process(
+            f,
+            (current) => current === raw ? updated : current
+          );
+      }
+    } finally {
+      this.running = false;
+      if (this.again) {
+        this.again = false;
+        this.schedule();
+      }
+    }
+  }
+  async related(v) {
+    const { row, raw, f, a, z } = this.context(v);
+    const ranges = a === z ? row ? [{ id: row.id, from: 0, to: Infinity }] : [] : excerpt(raw, a, z);
+    if (!ranges.length) throw Error("\u8BF7\u5C06\u5149\u6807\u653E\u56DE\u539F\u53E5\u6216\u9009\u62E9\u6B63\u6587\u7247\u6BB5");
+    const matches = (await this.relations()).find(f.basename, ranges);
+    if (!matches.length) {
+      new import_obsidian.Notice("\u6CA1\u6709\u8986\u76D6\u6B64\u5904\u7684\u4F8B\u53E5");
+      return;
+    }
+    if (matches.length === 1)
+      return this.openFile(this.file(examples + matches[0].name + ".md"));
+    const b = new Box(this.app, "\u5173\u8054\u4F8B\u53E5 \xB7 " + matches.length);
+    for (const m of matches)
+      b.button(
+        m.name,
+        () => this.openFile(this.file(examples + m.name + ".md"))
+      );
+    b.open();
+  }
+  async onload() {
+    this.register(() => window.clearTimeout(this.timer));
+    const watch = (f, prev = "") => {
+      if ([texts, lex, grammar, examples, stems, paradigms, relations].some(
+        (d) => f.path.startsWith(d) || prev.startsWith(d)
+      ))
+        this.schedule();
+    };
+    for (const event of ["modify", "delete", "create"])
+      this.registerEvent(this.v().on(event, (file) => watch(file)));
+    this.registerEvent(this.v().on("rename", watch));
+    this.app.workspace.onLayoutReady(() => this.schedule());
+    this.addCommand({
+      id: "refresh-lessons",
+      name: "\u5237\u65B0\u9605\u8BFB\u7B14\u8BB0\u6C47\u603B",
+      callback: () => this.refresh().then(() => new import_obsidian.Notice("\u9605\u8BFB\u6C47\u603B\u5DF2\u68C0\u67E5")).catch(problem)
+    });
+    const action = (id, name, fn) => this.addCommand({
+      id,
+      name,
+      editorCallback: (_, view) => {
+        if (view instanceof import_obsidian.MarkdownView) fn(view).catch(problem);
+      }
+    });
+    this.addCommand({
+      id: "import",
+      name: "\u5BFC\u5165\u8BFE\u6587\uFF08\u7C98\u8D34 / Markdown\uFF09",
+      callback: () => this.importer()
+    });
+    this.addRibbonIcon("book-open", "Lexis \xB7 \u5BFC\u5165\u8BFE\u6587", () => this.importer());
+    action("convert-reading", "\u539F\u5730\u8F6C\u6362\u4E3A\u9605\u8BFB\u7B14\u8BB0", (v) => this.convert(v));
+    action("word", "\u9009\u8BCD\uFF1A\u65B0\u5EFA\u3001\u5360\u4F4D\u6216\u5173\u8054\u5DF2\u6709\u8BCD\u6761", (v) => this.word(v));
+    action("sentence", "\u6458\u5F55\u4F8B\u53E5\uFF1A\u9009\u533A\u6216\u5F53\u524D\u6574\u53E5", (v) => this.extract(v));
+    action("related", "\u67E5\u770B\u5173\u8054\u4F8B\u53E5\uFF08\u5F53\u524D\u53E5\u6216\u9009\u533A\uFF09", (v) => this.related(v));
+    action("scan", "\u91CD\u65B0\u5339\u914D\u5DF2\u586B\u8BCD\u5F62", (v) => this.scan(v));
+    action("review", "\u56DE\u987E\u672C\u7BC7\u8BFE\u6587", (v) => this.review(v));
+    action("paradigm", "\u9009\u62E9\u53D8\u4F4D\u8303\u5F0F", (v) => this.paradigm(v));
+    action("status", "\u9009\u62E9\u8BCD\u6761\u72B6\u6001", (v) => this.status(v));
+    action("lemma", "\u8865\u5168\u6216\u4FEE\u6B63 lemma", (v) => this.lemma(v));
+    action("table", "\u8FFD\u52A0\u52A8\u8BCD\u53D8\u4F4D\u7A7A\u8868", (v) => this.table(v));
+    action("evidence", "\u4E3A\u77E5\u8BC6\u70B9\u9009\u62E9\u4F8B\u53E5\uFF08\u53EF\u591A\u9009\uFF09", (v) => this.evidence(v));
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu, ed, v) => {
+        if (v instanceof import_obsidian.MarkdownView && (v.file?.path.startsWith(stems) || v.file?.path.startsWith(lex) && /^词性: ["']?动词/m.test(ed.getValue())))
+          menu.addItem(
+            (i) => i.setTitle("Lexis \xB7 \u9009\u62E9\u53D8\u4F4D\u8303\u5F0F").onClick(() => {
+              this.paradigm(v).catch(problem);
+            })
+          );
+        if (v instanceof import_obsidian.MarkdownView && v.file?.path.startsWith(lex)) {
+          menu.addItem(
+            (i) => i.setTitle("Lexis \xB7 \u9009\u62E9\u8BCD\u6761\u72B6\u6001").onClick(() => {
+              this.status(v).catch(problem);
+            })
+          );
+          menu.addItem(
+            (i) => i.setTitle("Lexis \xB7 \u8865\u5168\u6216\u4FEE\u6B63 lemma").onClick(() => {
+              this.lemma(v).catch(problem);
+            })
+          );
+          return;
+        }
+        if (!(v instanceof import_obsidian.MarkdownView) || !v.file?.path.startsWith(texts))
+          return;
+        if (!ed.getValue().includes(start)) {
+          menu.addItem(
+            (i) => i.setTitle("Lexis \xB7 \u539F\u5730\u8F6C\u6362\u4E3A\u9605\u8BFB\u7B14\u8BB0").onClick(() => {
+              this.convert(v).catch(problem);
+            })
+          );
+          return;
+        }
+        for (const [title, fn] of [
+          ["\u9009\u8BCD\u4E0E\u5173\u8054", this.word],
+          ["\u6458\u5F55\u9009\u533A\u6216\u6574\u53E5", this.extract],
+          ["\u67E5\u770B\u5173\u8054\u4F8B\u53E5", this.related],
+          ["\u8BFE\u6587\u56DE\u987E", this.review]
+        ])
+          menu.addItem(
+            (i) => i.setTitle("Lexis \xB7 " + title).onClick(() => {
+              fn.call(this, v).catch(problem);
+            })
+          );
+      })
+    );
+  }
+  // 直接转换当前编辑器，不创建第二份阅读文件。仅处理纯文本，复杂 Markdown 交由用户先划分正文。
+  async convert(v) {
+    const f = v.file, ed = v.editor, raw = ed.getValue();
+    if (!f?.path.startsWith(texts))
+      throw Error("\u8BF7\u5148\u5728 01 Reading \u5185\u6253\u5F00\u539F\u6587\u7B14\u8BB0");
+    const path = f.path;
+    if (raw.includes(start) || sentences(raw).length)
+      throw Error("\u5DF2\u6709\u9605\u8BFB\u7ED3\u6784\u6216\u53E5\u5757\uFF0C\u4E0D\u91CD\u590D\u8F6C\u6362");
+    if (this.v().getMarkdownFiles().some((x) => x !== f && norm(x.basename) === norm(f.basename)))
+      throw Error("\u6709\u540C\u540D\u7B14\u8BB0\uFF0C\u8BF7\u5148\u6539\u540D\u4EE5\u514D\u6765\u6E90\u94FE\u63A5\u6B67\u4E49");
+    const front = raw.match(/^---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/)?.[0] || "";
+    if (!front && raw.startsWith("---")) throw Error("\u8BF7\u68C0\u67E5\u6587\u9996\u5C5E\u6027\u533A");
+    const info = meta(raw), body = raw.slice(front.length).trim(), h = body.match(/^# +([^\n]+)(?:\n|$)/);
+    const content = body.slice(h?.[0].length || 0).trim();
+    if (!content) throw Error("\u5148\u7C98\u8D34\u8BFE\u6587\u6B63\u6587");
+    if (/\[\[|```|~~~|<!--|^#{1,6} |\[.*?\]\(|\^[\w-]+\s*$/m.test(content))
+      throw Error(
+        "\u6B63\u6587\u5DF2\u6709\u94FE\u63A5\u3001\u5757\u6807\u8BB0\u6216\u5176\u4ED6\u7AE0\u8282\uFF0C\u8BF7\u4F7F\u7528\u7EAF\u539F\u6587\u7B14\u8BB0\uFF0C\u907F\u514D\u4E22\u5931\u6807\u6CE8"
+      );
+    const b = new Box(this.app, "\u539F\u5730\u8F6C\u6362 \xB7 " + f.basename), unit = b.input("\u5355\u5143\u7F16\u53F7", String(info.\u5355\u5143 || f.basename));
+    const area = b.input(
+      "\u5206\u53E5\u9884\u89C8 \xB7 \u53EF\u5408\u5E76\u6216\u62C6\u884C\uFF0C\u6BCF\u884C\u4E00\u4E2A\u53E5\u5757",
+      cut(content).join("\n"),
+      true
+    );
+    b.note(
+      "\u786E\u8BA4\u540E\u66F4\u65B0\u5F53\u524D\u6587\u4EF6\uFF0C\u539F\u8DEF\u5F84\u3001\u6587\u9996\u5C5E\u6027\u548C\u4E00\u7EA7\u6807\u9898\u4FDD\u7559\u3002\u6B63\u6587\u5C06\u6309\u9884\u89C8\u66FF\u6362\uFF0C\u539F\u7A3F\u53E6\u5B58\u5230\u63D2\u4EF6\u5907\u4EFD\u76EE\u5F55\u3002"
+    );
+    b.button("\u786E\u8BA4\u539F\u5730\u8F6C\u6362", async () => {
+      const lines = area.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (!lines.length) throw Error("\u8BF7\u4FDD\u7559\u6B63\u6587");
+      const code = safe(unit.value), date = String(info.\u5B66\u4E60\u65E5\u671F || day()).slice(0, 10);
+      const idx = await this.index(), db = await this.relations();
+      let result = page(
+        code,
+        lines.map((s) => idx.link(s) + " ^lx-" + uid()).join("\n\n"),
+        date
+      );
+      if (h) result = result.replace(/^# .+$/m, () => h[0].trim());
+      if (front) {
+        let header = field(front, "\u5355\u5143", code);
+        if (!info.\u5B66\u4E60\u65E5\u671F) header = field(header, "\u5B66\u4E60\u65E5\u671F", date);
+        result = result.replace(/^---\n[\s\S]*?\n---/, () => header);
+      }
+      result = summarize(f.basename, result, db);
+      const check = () => {
+        if (v.file !== f || f.path !== path || ed.getValue() !== raw)
+          throw Error("\u9884\u89C8\u671F\u95F4\u539F\u7A3F\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8F6C\u6362");
+      };
+      check();
+      const dir = this.manifest.dir + "/backups", adapter = this.v().adapter;
+      if (!await adapter.exists(dir)) await adapter.mkdir(dir);
+      await adapter.write(dir + "/" + f.basename + "-" + uid() + ".txt", raw);
+      check();
+      ed.replaceRange(result, ed.offsetToPos(0), ed.offsetToPos(raw.length));
+      await v.save();
+      new import_obsidian.Notice(`\u5DF2\u539F\u5730\u8F6C\u6362 ${lines.length} \u4E2A\u53E5\u5757`);
+    });
+    b.open();
+  }
+  importer() {
+    const b = new Box(this.app, "\u5BFC\u5165\u53E4\u5E0C\u814A\u8BED\u8BFE\u6587");
+    const unit = b.input("\u5355\u5143\u7F16\u53F7\uFF0C\u5982 ATH-1-01A"), title = b.input("\u9605\u8BFB\u7B14\u8BB0\u6587\u4EF6\u540D\uFF08\u9ED8\u8BA4\u4F7F\u7528\u5355\u5143\u7F16\u53F7\uFF09");
+    const source = b.select("\u4ECE\u4ED3\u5E93\u4E2D\u7684 Markdown \u8BFB\u53D6", [
+      "\u7C98\u8D34\u6587\u672C",
+      ...this.v().getMarkdownFiles().map((f) => f.path)
+    ]);
+    const pick = b.contentEl.createEl("input", {
+      attr: { type: "file", accept: ".md,.markdown,.txt" }
+    });
+    const area = b.input("\u539F\u6587 \xB7 \u5BFC\u5165\u751F\u6210\u65B0\u526F\u672C\uFF0C\u539F\u6587\u4EF6\u4E0D\u53D8", "", true);
+    pick.onchange = () => {
+      pick.files?.[0]?.text().then((s) => area.value = s).catch(problem);
+    };
+    source.onchange = () => {
+      if (source.selectedIndex)
+        this.v().read(this.file(source.value)).then((s) => area.value = s).catch(problem);
+    };
+    b.note(
+      "\u5BFC\u5165\u7EAF\u6B63\u6587\u3002\u7C97\u5207\u540E\u6BCF\u884C\u4E00\u53E5\uFF0C\u53EF\u624B\u52A8\u5408\u5E76\u6216\u62C6\u5F00\uFF1B\u4E0D\u4F1A\u7ED9\u6574\u7BC7\u8BFE\u6587\u521B\u5EFA\u8BCD\u6761\u6216\u4F8B\u53E5\u3002"
+    );
+    let preview = "";
+    pick.addEventListener("change", () => preview = "");
+    source.addEventListener("change", () => preview = "");
+    b.button(
+      "\u7C97\u5207\u9884\u89C8",
+      async () => {
+        area.value = cut(area.value).join("\n");
+        preview = area.value;
+      },
+      true
+    );
+    b.button("\u786E\u8BA4\u5BFC\u5165", async () => {
+      const u = safe(unit.value), t = safe(title.value || u);
+      const lines = preview ? area.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean) : cut(area.value);
+      if (!lines.length) throw Error("\u8BF7\u5148\u653E\u5165\u8BFE\u6587");
+      if (this.v().getMarkdownFiles().some((f2) => norm(f2.basename) === norm(t)))
+        throw Error("\u540C\u540D\u8BFE\u6587\u5DF2\u5B58\u5728\uFF0C\u4E0D\u4F1A\u8986\u76D6");
+      const idx = await this.index();
+      const body = lines.map((s) => idx.link(s) + " ^lx-" + uid()).join("\n\n");
+      const f = await this.v().create(
+        courses + t + ".md",
+        summarize(t, page(u, body, day()), await this.relations())
+      );
+      await this.openFile(f);
+      new import_obsidian.Notice(
+        `\u5DF2\u5BFC\u5165 ${lines.length} \u4E2A\u53E5\u5757\uFF0C${lines.flatMap(tokens).length} \u4E2A\u5E0C\u814A\u8BED\u8BCD\u6B21\u3002`
+      );
+    });
+    b.open();
+  }
+  async template(kind, title) {
+    return (await this.v().read(this.file("90 Templates/" + kind + "\u6A21\u677F.md"))).replaceAll("{{title}}", title).replaceAll("{{date}}", day());
+  }
+  context(v) {
+    const f = v.file, ed = v.editor, raw = ed.getValue(), rows2 = sentences(raw);
+    if (!f.path.startsWith(texts) || !rows2.length)
+      throw Error("\u8BF7\u5728\u5DF2\u5BFC\u5165\u7684\u8BFE\u6587\u7F16\u8F91\u6A21\u5F0F\u4E2D\u4F7F\u7528");
+    const a = ed.posToOffset(ed.getCursor("from")), z = ed.posToOffset(ed.getCursor("to")), row = rows2.find(
+      (r) => a >= r.offset && a <= r.offset + r.line.length + 16
+    );
+    const check = () => {
+      if (v.file !== f || ed.getValue() != raw)
+        throw Error("\u8BFE\u6587\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+    };
+    return {
+      raw,
+      ed,
+      rows: rows2,
+      row,
+      f,
+      a,
+      z,
+      check,
+      unit: `[[${f.basename}]]`
+    };
+  }
+  async scan(v) {
+    const { ed, raw, rows: rows2, check } = this.context(v), idx = await this.index();
+    let updated = raw;
+    for (const r of rows2.reverse())
+      updated = updated.slice(0, r.offset) + idx.link(r.line) + updated.slice(r.offset + r.line.length);
+    check();
+    if (updated !== raw) ed.setValue(updated);
+    new import_obsidian.Notice("\u5339\u914D\u5B8C\u6210\uFF0C\u5DF2\u4FDD\u7559\u4EBA\u5DE5\u94FE\u63A5\u3002");
+  }
+  async word(v) {
+    const { row, f, a, z, ed, check, unit } = this.context(v);
+    if (!row) throw Error("\u8BF7\u5728\u53E5\u5185\u9009\u8BCD");
+    const words = tokens(row.line);
+    const ws = words.filter(
+      (w2) => z > a ? w2.end > a - row.offset && w2.start < z - row.offset : w2.start <= a - row.offset && w2.end >= a - row.offset
+    );
+    if (ws.length !== 1) throw Error("\u8BF7\u53EA\u9009\u4E00\u4E2A\u8BCD\uFF0C\u6216\u628A\u5149\u6807\u653E\u5728\u8BCD\u5185");
+    const w = ws[0], idx = await this.index(), hits = idx.get(w.form), candidates = idx.candidates(w.form), b = new Box(this.app, `${w.form} \xB7 \u7B2C ${w.ordinal} \u8BCD`);
+    const current = w.target.split("#")[0];
+    if (current && !candidates.includes(current)) candidates.unshift(current);
+    b.note("\u70B9\u51FB\u5DF2\u6709\u8BCD\u6761\u4E0B\u62C9\u6846\u53EF\u67E5\u627E\u5019\u9009\uFF1B\u540C\u5F62\u591A\u89E3\u65F6\u8BF7\u9009\u5B9A\u8BE5\u8BCD\u53CA\u672C\u6B21\u5206\u6790\u3002");
+    b.note(
+      hits.length ? hits.map((h) => h.entry.name + " \xB7 " + h.label).join("\uFF1B") : candidates.length ? "\u4EE5\u4E0B\u662F\u62FC\u5199\u5019\u9009\uFF0C\u4E0D\u662F\u81EA\u52A8\u5F62\u6001\u5206\u6790\u3002" : "\u6CA1\u6709\u5339\u914D\uFF0C\u53EF\u4EE5\u76F4\u63A5\u5360\u4F4D\u3002"
+    );
+    const existing = b.select("\u5DF2\u6709\u8BCD\u6761\uFF08\u4F18\u5148\u5217\u51FA\u5019\u9009\uFF09", [
+      "\u65B0\u5EFA\u8BCD\u6761",
+      .../* @__PURE__ */ new Set([...candidates, ...this.files(lex).map((f2) => f2.basename)])
+    ]);
+    if (current) existing.value = current;
+    else if (hits.length === 1) existing.selectedIndex = 1;
+    const lemma = b.input("\u65B0\u8BCD lemma \xB7 \u9ED8\u8BA4\u9009\u4E2D\u5F62\u5F0F\uFF0C\u53EF\u6539\u4E3A\u8BCD\u5178\u5F62", w.form), status = b.select("\u8BCD\u5934\u72B6\u6001", [...states]), pos = b.select("\u65B0\u8BCD\u8BCD\u6027", ["\u540D\u8BCD", "\u52A8\u8BCD", "\u5F62\u5BB9\u8BCD", "\u4ECB\u8BCD", "\u8BCD\u6761"]);
+    const analysis = b.select("\u672C\u6B21\u8BCD\u5F62\u5206\u6790\uFF08\u53EA\u5F71\u54CD\u8FD9\u4E2A\u4F4D\u7F6E\uFF09", []);
+    const slot = b.select("\u5F62\u6001\u5904\u7406", []);
+    let original = "", map = /* @__PURE__ */ new Map(), seq = 0, ready = false;
+    const change = async () => {
+      const id = ++seq;
+      ready = false;
+      const old = existing.selectedIndex > 0;
+      lemma.disabled = pos.disabled = status.disabled = old;
+      status.parentElement.hidden = old;
+      const data = old ? await this.v().read(this.file(lex + existing.value + ".md")) : await this.template(pos.value, "{{title}}");
+      if (seq !== id) return;
+      original = data;
+      analysis.empty();
+      analysis.createEl("option", { text: "\u4E0D\u6307\u5B9A", value: "" });
+      for (const hit of hits)
+        if (old && hit.entry.name === existing.value)
+          analysis.createEl("option", { text: hit.label, value: hit.label });
+      analysis.parentElement.hidden = analysis.options.length < 2;
+      map = slots(original);
+      slot.empty();
+      for (const key2 of map.keys())
+        slot.createEl("option", { text: key2, value: key2 });
+      ready = true;
+    };
+    existing.onchange = pos.onchange = () => {
+      change().catch(problem);
+    };
+    await change();
+    b.button("\u4FDD\u5B58\u5E76\u8FDE\u63A5", async () => {
+      check();
+      if (!ready) throw Error("\u6B63\u5728\u8BFB\u53D6\u6A21\u677F");
+      const old = existing.selectedIndex > 0, l = norm(lemma.value), name = old ? existing.value : l || "\u5F85\u8865-" + norm(w.form) + "-" + uid().slice(0, 5);
+      safe(name);
+      if (!old && !l && hits.length)
+        throw Error("\u8BE5\u8BCD\u5F62\u5DF2\u88AB\u6536\u5F55\u3002\u8BF7\u9009\u5DF2\u6709\u8BCD\u6761\uFF0C\u6216\u4E3A\u540C\u5F62\u8BCD\u586B\u5199\u4E0D\u540C\u7684\u8BCD\u5934\u3002");
+      if (!old && l && !simple.test(l))
+        throw Error("lemma \u8BF7\u586B\u4E00\u4E2A\u5E0C\u814A\u8BED\u5355\u8BCD\uFF0C\u6216\u7559\u7A7A");
+      let data = record(original, w.form, map.get(slot.value));
+      if (old) {
+        const file = this.file(lex + name + ".md");
+        if (data !== original)
+          await this.v().process(file, (s) => {
+            if (s !== original) throw Error("\u8BCD\u6761\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u8BD5");
+            return data;
+          });
+      } else {
+        if (this.files(lex).some((e) => norm(e.basename) == norm(name)))
+          throw Error("\u8BCD\u6761\u5DF2\u5B58\u5728\uFF0C\u8BF7\u9009\u62E9\u5173\u8054");
+        data = data.replaceAll("{{title}}", name);
+        for (const [k, val] of Object.entries({
+          lemma: l,
+          \u9996\u89C1\u5355\u5143: unit,
+          \u9996\u89C1\u4F8B\u53E5: `[[${f.basename}#^${row.id}]]`,
+          \u5B66\u4E60\u65E5\u671F: day()
+        }))
+          data = field(data, k, val);
+        if (!l && status.value === states[1])
+          throw Error("\u5DF2\u786E\u8BA4\u7684\u8BCD\u6761\u9700\u8981\u586B\u5199 lemma");
+        data = field(data, "\u72B6\u6001", status.value);
+        await this.v().create(lex + name + ".md", data);
+      }
+      check();
+      const origin = `[[#^${row.id}|\u539F\u53E5]] \xB7 \u7B2C ${w.ordinal} \u8BCD \xB7 `;
+      const annotation = analysis.value || (slot.selectedIndex > 1 ? slot.value : "");
+      if (annotation || current !== name) {
+        const note = rawAnnotation(ed.getValue(), origin, annotation, w.form);
+        if (note !== ed.getValue()) ed.setValue(note);
+      }
+      if (current !== name)
+        ed.replaceRange(
+          `[[${name}|${w.form}]]`,
+          ed.offsetToPos(row.offset + w.start),
+          ed.offsetToPos(row.offset + w.end)
+        );
+      if (slot.selectedIndex > 0 && (old ? data !== original : true)) {
+        const now = ed.getValue();
+        const event = "<!-- lexis:form " + JSON.stringify([row.id, w.ordinal, w.form, slot.value]) + " -->";
+        const at = now.indexOf(start);
+        if (at >= 0 && !now.includes(event))
+          ed.replaceRange(event + "\n", ed.offsetToPos(at), ed.offsetToPos(at));
+      }
+      new import_obsidian.Notice("\u5DF2\u5173\u8054 " + name);
+    });
+    b.open();
+  }
+  async extract(v) {
+    const { row, f, a, z, raw, unit, check } = this.context(v);
+    const parts = excerpt(
+      raw,
+      a === z && row ? row.offset : a,
+      a === z && row ? row.offset + row.line.length : z
+    );
+    if (!parts.length) throw Error("\u8BF7\u9009\u53D6\u6B63\u6587\u7247\u6BB5\uFF0C\u6216\u5C06\u5149\u6807\u653E\u5728\u76EE\u6807\u53E5\u5185");
+    const b = new Box(this.app, "\u6458\u5F55\u4F8B\u53E5 \xB7 " + parts.length + " \u4E2A\u53E5\u5757"), name = b.input("\u4F8B\u53E5\u540D", f.basename + "-" + uid().slice(0, 6));
+    b.note(parts.map((p) => p.text).join("\n"));
+    b.button("\u4FDD\u5B58\u4F8B\u53E5", async () => {
+      check();
+      const t = safe(name.value);
+      let data = await this.template("\u4F8B\u53E5", t);
+      data = field(data, "\u6765\u6E90\u5355\u5143", unit);
+      const origins = parts.map(
+        (p) => `- [[${f.basename}#^${p.id}|\u56DE\u5230\u539F\u53E5]] \xB7 \u5B57\u7B26 ${p.from + 1}\u2013${p.to}`
+      ).join("\n");
+      data = data.replace(
+        "## \u539F\u53E5",
+        "## \u539F\u6587\u4F4D\u7F6E\n\n" + origins + "\n\n## \u539F\u53E5\n\n" + parts.map((p) => p.text).join("\n\n")
+      );
+      await this.v().create(examples + t + ".md", data);
+      new import_obsidian.Notice("\u5DF2\u6458\u5F55 " + t + "\uFF0C\u53EF\u7EE7\u7EED\u9605\u8BFB\u3002");
+    });
+    b.open();
+  }
+  async status(v) {
+    const f = v.file;
+    if (!f?.path.startsWith(lex)) throw Error("\u8BF7\u5728\u8BCD\u6761\u4E2D\u6267\u884C");
+    await v.save();
+    const raw = await this.v().read(f), info = meta(raw);
+    const b = new Box(this.app, "\u8BCD\u5934\u72B6\u6001 \xB7 " + f.basename), choice = b.select("\u72B6\u6001", [...states]);
+    choice.value = info.\u72B6\u6001 === states[1] ? states[1] : states[0];
+    b.button("\u4FDD\u5B58\u72B6\u6001", async () => {
+      if (choice.value === states[1] && (!info.lemma || !simple.test(info.lemma)))
+        throw Error("\u8BF7\u5148\u7528\u300C\u8865\u5168\u6216\u4FEE\u6B63 lemma\u300D\u586B\u5199\u5E0C\u814A\u8BED\u8BCD\u5934");
+      await this.v().process(f, (text) => {
+        if (text !== raw) throw Error("\u8BCD\u6761\u5DF2\u4FEE\u6539\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+        return field(text, "\u72B6\u6001", choice.value);
+      });
+    });
+    b.open();
+  }
+  async lemma(v) {
+    const f = v.file;
+    if (!f.path.startsWith(lex)) throw Error("\u8BF7\u6253\u5F00\u9700\u8981\u8865\u6B63\u7684\u8BCD\u6761");
+    await v.save();
+    const raw = await this.v().read(f), old = f.basename, b = new Box(this.app, "\u8865\u6B63 lemma \xB7 " + old), inbox = b.input("\u65B0\u8BCD\u5934", meta(raw).lemma || ""), choice = b.select("\u4FEE\u6B63\u540E\u72B6\u6001", [...states]);
+    choice.value = states[1];
+    b.note("\u4FDD\u7559\u539F\u6587\u663E\u793A\u3001\u5B66\u4E60\u65E5\u671F\u548C\u6765\u6E90\u3002\u91CD\u540D\u65F6\u505C\u6B62\uFF0C\u4E0D\u5408\u5E76\u8986\u76D6\u3002");
+    b.button("\u786E\u8BA4\u8865\u6B63", async () => {
+      const name = safe(inbox.value);
+      if (!simple.test(name)) throw Error("\u8BF7\u586B\u4E00\u4E2A\u5E0C\u814A\u8BED\u8BCD\u5934");
+      const dest = lex + name + ".md";
+      if (f.path !== dest && this.v().getAbstractFileByPath(dest))
+        throw Error("\u5DF2\u6709\u540C\u540D\u8BCD\u6761\uFF0C\u8BF7\u5148\u6838\u5BF9");
+      if (await this.v().read(f) !== raw) throw Error("\u8BCD\u6761\u5DF2\u53D1\u751F\u53D8\u5316");
+      if (this.v().getMarkdownFiles().some(
+        (other) => other !== f && [norm(old), norm(name)].includes(norm(other.basename))
+      ))
+        throw Error("\u5B58\u5728\u540C\u540D\u6587\u4EF6\uFF0C\u5148\u6D88\u9664\u6B67\u4E49\u518D\u8865\u6B63\u3002");
+      const prev = f.path;
+      if (dest !== prev) await this.app.fileManager.renameFile(f, dest);
+      await this.v().process(
+        f,
+        (s) => field(field(s, "lemma", name), "\u72B6\u6001", choice.value).replace(
+          "# " + old + "\n",
+          "# " + name + "\n"
+        )
+      );
+      if (dest !== prev)
+        for (const note of this.v().getMarkdownFiles().filter((n) => !n.path.startsWith("90 Templates/"))) {
+          const patch = (s) => s.replace(
+            /```[^]*?```|`[^`\n]*`|\[\[([^\]#|\n]+)(?=[#|\]])/g,
+            (whole, k) => k === old ? "[[" + name : k === prev.slice(0, -3) ? "[[" + dest.slice(0, -3) : whole
+          );
+          const src = await this.v().read(note);
+          if (patch(src) !== src) await this.v().process(note, patch);
+        }
+      new import_obsidian.Notice("\u5DF2\u66F4\u65B0\u8BCD\u5934\uFF0C\u539F\u6587\u663E\u793A\u5F62\u5F0F\u4FDD\u7559\u3002");
+    });
+    b.open();
+  }
+  async table(v) {
+    if (!v.file?.path.startsWith(lex) || meta(v.editor.getValue()).\u8BCD\u6027 != "\u52A8\u8BCD")
+      throw Error("\u8BF7\u5148\u6253\u5F00\u52A8\u8BCD\u8BCD\u6761");
+    const b = new Box(this.app, "\u8FFD\u52A0\u53D8\u4F4D\u7A7A\u8868"), tense = b.select("\u65F6\u6001", [
+      "\u73B0\u5728",
+      "\u672A\u5B8C\u6210\u8FC7\u53BB",
+      "\u5C06\u6765",
+      "\u4E0D\u5B9A\u8FC7\u53BB",
+      "\u5B8C\u6210",
+      "\u8FC7\u53BB\u5B8C\u6210",
+      "\u5C06\u6765\u5B8C\u6210"
+    ]), voice = b.select("\u8BED\u6001", ["\u4E3B\u52A8", "\u4E2D\u52A8", "\u88AB\u52A8", "\u4E2D\uFF0F\u88AB\u52A8"]), mood = b.select("\u8BED\u6C14", ["\u76F4\u9648\u5F0F", "\u865A\u62DF\u5F0F", "\u7948\u613F\u5F0F", "\u547D\u4EE4\u5F0F"]);
+    b.button("\u63D2\u5165", async () => {
+      if (["\u672A\u5B8C\u6210\u8FC7\u53BB", "\u8FC7\u53BB\u5B8C\u6210"].includes(tense.value) && mood.selectedIndex !== 0 || tense.value.startsWith("\u5C06\u6765") && [1, 3].includes(mood.selectedIndex))
+        throw Error("\u8BF7\u6838\u5BF9\u65F6\u6001\u4E0E\u8BED\u6C14\u7684\u7EC4\u5408");
+      const title = [tense.value, voice.value, mood.value].join(" \xB7 "), s = v.editor.getValue();
+      if (s.includes("### " + title)) throw Error("\u5DF2\u6709\u8FD9\u5F20\u8868");
+      v.editor.setValue(
+        append(s, verbTable(title, mood.selectedIndex === 3).trim())
+      );
+    });
+    b.open();
+  }
+  async evidence(v) {
+    const file = v.file;
+    if (!file.path.startsWith(grammar))
+      throw Error("\u8BF7\u5728 04 Grammar \u7684\u77E5\u8BC6\u70B9\u7B14\u8BB0\u4E2D\u6267\u884C");
+    const b = new Box(this.app, "\u5173\u8054\u4F8B\u53E5 \xB7 " + file.basename), raw = v.editor.getValue();
+    const section = /<!-- lexis:evidence -->[\s\S]*?<!-- \/lexis:evidence -->/, prev = raw.match(section)?.[0] || "";
+    const choices = this.files(examples).map((f) => {
+      const label = b.contentEl.createEl("label");
+      const c = label.createEl("input", { attr: { type: "checkbox" } });
+      c.checked = prev.includes("[[" + f.basename + "]]");
+      label.appendText(f.basename);
+      return { c, f };
+    });
+    if (!choices.length) b.note("\u8FD8\u6CA1\u6709\u4FDD\u5B58\u4F8B\u53E5\u3002\u53EF\u5148\u56DE\u5230\u8BFE\u6587\u6458\u5F55\u3002");
+    b.button("\u4FDD\u5B58\u9009\u62E9", async () => {
+      if (v.editor.getValue() !== raw) throw Error("\u7B14\u8BB0\u5DF2\u6539\u53D8");
+      const refs = choices.filter((x) => x.c.checked).map((x) => "- [[" + x.f.basename + "]]");
+      const block = refs.length ? "<!-- lexis:evidence -->\n\n### \u5173\u8054\u4F8B\u53E5\n\n" + refs.join("\n") + "\n\n<!-- /lexis:evidence -->" : "";
+      v.editor.setValue(
+        prev ? raw.replace(section, () => block) : block ? append(raw, block) : raw
+      );
+    });
+    b.open();
+  }
+  async review(v) {
+    const { rows: rows2, f, ed, check } = this.context(v), idx = await this.index(), b = new Box(this.app, "\u56DE\u987E \xB7 " + f.basename);
+    const all = rows2.flatMap((r) => tokens(r.line).map((w) => ({ w, r }))), unknown = all.filter((x) => !x.w.target);
+    b.note(
+      `${rows2.length} \u4E2A\u53E5\u5757 \xB7 ${all.length} \u8BCD\u6B21 \xB7 ${unknown.length} \u672A\u8FDE\u63A5\uFF08\u542B\u9700\u6D88\u6B67\uFF09`
+    );
+    const jump = (file) => b.button(file.basename, () => this.openFile(file));
+    b.note("\u672C\u7BC7\u521B\u5EFA\u7684\u8BCD\u6761\uFF08\u542B\u5F85\u8865\uFF09");
+    for (const file of this.files(lex)) {
+      const data = meta(await this.v().cachedRead(file));
+      if (String(data.\u9996\u89C1\u4F8B\u53E5).includes("[[" + f.basename + "#")) jump(file);
+    }
+    b.note("\u5DF2\u6458\u5F55\u7684\u4F8B\u53E5");
+    for (const file of this.files(examples))
+      if ((await this.v().cachedRead(file)).includes("[[" + f.basename + "#"))
+        jump(file);
+    b.note("\u5DF2\u8FDE\u63A5\u8BCD\u6761");
+    for (const target2 of new Set(
+      all.map((x) => x.w.target.split("#")[0]).filter(Boolean)
+    )) {
+      const entry = this.files(lex).find((x) => x.basename === target2);
+      if (entry) jump(entry);
+    }
+    b.note("\u672A\u8FDE\u63A5\u8BCD\u6B21 \xB7 \u70B9\u51FB\u5B9A\u4F4D\u5E76\u5904\u7406");
+    for (const { w, r } of unknown) {
+      const hits = idx.get(w.form);
+      b.button(
+        `${rows2.indexOf(r) + 1}.${w.ordinal} ${w.form} \xB7 ${hits.length > 1 ? "\u6D88\u6B67" : hits.length ? "\u5F85\u5339\u914D" : idx.candidates(w.form).length ? "\u6709\u5019\u9009" : "\u672A\u8BC6\u522B"}`,
+        async () => {
+          check();
+          ed.setSelection(
+            ed.offsetToPos(r.offset + w.start),
+            ed.offsetToPos(r.offset + w.end)
+          );
+          ed.scrollIntoView(
+            { from: ed.getCursor("from"), to: ed.getCursor("to") },
+            true
+          );
+          await this.word(v);
+        }
+      );
+    }
+    b.open();
+  }
+};
