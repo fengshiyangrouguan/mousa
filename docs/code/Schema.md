@@ -2,7 +2,7 @@
 
 [源码导读](Main.md) · [实施进度](../plans/Progress.md) · [设计依据](../Morphology-Refactor.md)
 
-这里介绍 P1 已经可以独立运行的部分，不是当前 Obsidian 插件的调用栈。要跟着调试，先从 [features.test.ts](../../tests/unit/features.test.ts) 进入。测试负责读取真实文件，解析器只收字符串，所以无需启动 Obsidian 也不需要访问个人笔记。
+这里介绍 P1 可以独立运行的定义层。[P2 的只读视图](Persistence.md)已经从插件调用这些模块。要跟着调试，先从 [features.test.ts](../../tests/unit/features.test.ts) 进入。测试负责读取真实文件，解析器只收字符串，所以无需启动 Obsidian 也不需要访问个人笔记。
 
 ## 1. 从数据进入领域对象
 

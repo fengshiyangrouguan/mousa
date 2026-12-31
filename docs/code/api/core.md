@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`greek`](../../../src/legacy/core.ts#L5) · [`simple`](../../../src/legacy/core.ts#L6) · [`strip`](../../../src/legacy/core.ts#L7) · [`cut`](../../../src/legacy/core.ts#L12) · [`Word`](../../../src/legacy/core.ts#L40) · [`tokens`](../../../src/legacy/core.ts#L48) · [`Entry`](../../../src/adapters/markdown/legacy-entry.ts#L7) · [`parseEntry`](../../../src/adapters/markdown/legacy-entry.ts#L25) · [`sentences`](../../../src/legacy/core.ts#L72) · [`excerpt`](../../../src/legacy/core.ts#L80)
+[`greek`](../../../src/legacy/core.ts#L5) · [`simple`](../../../src/legacy/core.ts#L6) · [`strip`](../../../src/legacy/core.ts#L7) · [`cut`](../../../src/legacy/core.ts#L12) · [`Word`](../../../src/legacy/core.ts#L40) · [`tokens`](../../../src/legacy/core.ts#L48) · [`Entry`](../../../src/adapters/markdown/legacy-entry.ts#L8) · [`parseEntry`](../../../src/adapters/markdown/legacy-entry.ts#L26) · [`sentences`](../../../src/legacy/core.ts#L72) · [`excerpt`](../../../src/legacy/core.ts#L80)
 
 ## 类型与签名
 
