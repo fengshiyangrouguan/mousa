@@ -367,6 +367,7 @@ function morphologyGrid(root, raw, form, changed) {
   });
   return () => [...selected];
 }
+var hasNominalFields = (kind) => ["\u540D\u8BCD", "\u6570\u8BCD"].includes(kind);
 function cardFields(root, form) {
   const panel = root.createEl("div");
   panel.addClass("mousa-fields");
@@ -413,7 +414,7 @@ function cardFields(root, form) {
     key2 = name;
     prior = "";
     panel.hidden = false;
-    const nominal = ["\u540D\u8BCD", "\u4EE3\u8BCD", "\u6570\u8BCD"].includes(kind);
+    const nominal = hasNominalFields(kind);
     gender.parentElement.hidden = !nominal;
     decl.parentElement.hidden = !nominal;
     fill(gender, ["", "\u9633\u6027", "\u4E2D\u6027", "\u9634\u6027", "\u901A\u6027"], String(meta2.\u6027 || ""));
@@ -2895,8 +2896,7 @@ ${detail}`);
       ) : [];
       const info = [
         data.\u8BCD\u6027,
-        data.\u6027,
-        data.\u53D8\u683C\u6CD5,
+        ...hasNominalFields(data.\u8BCD\u6027) ? [data.\u6027, data.\u53D8\u683C\u6CD5] : [],
         ...new Set(parentNames),
         selectedSense ? `\u4E49\u9879 ${selectedSense.id}` : ""
       ].filter(Boolean).join(" \xB7 ");
@@ -3719,7 +3719,11 @@ ${detail}`);
       const related = hits.filter((h) => h.entry.name === existing.value);
       const labels = analyses(related.map((h) => h.label));
       mode = !old ? "new" : labels.length > 1 ? "choose" : (labels.length || related.some((h) => h.candidateOnly || h.host) || exact.length > 1 && related.length) && !edit ? "known" : "add";
-      info.textContent = old ? [entry?.pos, meta(data).\u6027, mode === "known" ? labels[0] : ""].filter(Boolean).join(" \xB7 ") : exact.length > 1 ? "\u8BE5\u5199\u6CD5\u5BF9\u5E94\u591A\u4E2A\u8BCD\u6761\uFF0C\u8BF7\u5148\u9009\u62E9\u5BF9\u5E94\u7684\u8BCD\u6761\u3002" : "";
+      info.textContent = old ? [
+        entry?.pos,
+        hasNominalFields(entry?.pos || "") ? meta(data).\u6027 : "",
+        mode === "known" ? labels[0] : ""
+      ].filter(Boolean).join(" \xB7 ") : exact.length > 1 ? "\u8BE5\u5199\u6CD5\u5BF9\u5E94\u591A\u4E2A\u8BCD\u6761\uFF0C\u8BF7\u5148\u9009\u62E9\u5BF9\u5E94\u7684\u8BCD\u6761\u3002" : "";
       info.hidden = !info.textContent;
       analysis.empty();
       delete analysis.dataset.manual;

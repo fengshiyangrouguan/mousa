@@ -340,11 +340,13 @@ lemma: εἰμί
       pos.onchange();
       await new Promise((resolve) => setImmediate(resolve));
 
-      if (kind === "形容词") {
+      if (["形容词", "代词"].includes(kind)) {
         for (const field of ["性", "变格法"])
           assert(
             box.querySelector(`[data-field="${field}"]`).parentElement.hidden,
           );
+      }
+      if (kind === "形容词") {
         for (const gender of ["阳性", "中性", "阴性"])
           assert(box.querySelector(`[data-slot][title*="${gender}"]`));
       }
@@ -380,7 +382,8 @@ lemma: εἰμί
       await ok();
       const item = files.get("02 Lexicon/δέ.md");
       assert.equal(yaml.parse(item.raw.split("---")[1]).词性, kind);
-      if (kind === "形容词") assert.doesNotMatch(item.raw, /^(性|变格法):/m);
+      if (["形容词", "代词"].includes(kind))
+        assert.doesNotMatch(item.raw, /^(性|变格法):/m);
 
       assert.equal((await plugin.index()).resolve("δὲ").entry.pos, kind);
       // 逐个验证实际渲染结果，确保菜单新增的类型都有独立的 CSS 颜色。

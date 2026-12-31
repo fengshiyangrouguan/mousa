@@ -174,6 +174,11 @@ export function morphologyGrid(
 
 // 同一张卡片既能新建词条，也能给已有词条增补义项。控件用词性声明驱动，
 // 切换词性时不向新模板写入上一类词的隐藏字段。
+// 录入表单与悬浮卡共用同一个判断。代词与形容词、冠词一样，性只属于具体格位，
+// 不给整个词条指定单一的性或变格法；此处不改变变格表和范式关联。
+export const hasNominalFields = (kind: string) =>
+  ["名词", "数词"].includes(kind);
+
 export function cardFields(root: HTMLElement, form: string) {
   const panel = root.createEl("div");
   panel.addClass("mousa-fields");
@@ -238,8 +243,7 @@ export function cardFields(root: HTMLElement, form: string) {
     key = name;
     prior = "";
     panel.hidden = false;
-    // 形容词的性随具体格位记录，不给整个词条指定单一的性和变格法。
-    const nominal = ["名词", "代词", "数词"].includes(kind);
+    const nominal = hasNominalFields(kind);
     gender.parentElement!.hidden = !nominal;
     decl.parentElement!.hidden = !nominal;
     fill(gender, ["", "阳性", "中性", "阴性", "通性"], String(meta.性 || ""));

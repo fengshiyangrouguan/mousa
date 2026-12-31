@@ -4,7 +4,13 @@ import { GraphStore } from "./relation-graph";
 import { mountRelations, cleanLegacy } from "./relation-bar";
 import { parentPicker, type Parent } from "./parent-picker";
 import { sourceLine } from "./origins";
-import { gridDraft, cardFields, morphologyGrid, senses } from "./word-card";
+import {
+  hasNominalFields,
+  gridDraft,
+  cardFields,
+  morphologyGrid,
+  senses,
+} from "./word-card";
 import { usage, supplement, searchKey } from "./supplements";
 import { records, sameOccurrence, type WordRecord } from "./word-records";
 import { collectOnly, markDual } from "./form-table";
@@ -622,8 +628,7 @@ export default class Mousa extends Plugin {
           : [];
       const info = [
         data.词性,
-        data.性,
-        data.变格法,
+        ...(hasNominalFields(data.词性) ? [data.性, data.变格法] : []),
         ...new Set(parentNames),
         selectedSense ? `义项 ${selectedSense.id}` : "",
       ]
@@ -1647,7 +1652,11 @@ export default class Mousa extends Plugin {
             ? "known"
             : "add";
       info.textContent = old
-        ? [entry?.pos, meta(data).性, mode === "known" ? labels[0] : ""]
+        ? [
+            entry?.pos,
+            hasNominalFields(entry?.pos || "") ? meta(data).性 : "",
+            mode === "known" ? labels[0] : "",
+          ]
             .filter(Boolean)
             .join(" · ")
         : exact.length > 1
