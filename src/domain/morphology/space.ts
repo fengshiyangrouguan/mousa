@@ -1,0 +1,99 @@
+import type { ResolvedTemplate } from "../schema/templates";
+import { checkId } from "../schema/feature";
+
+/** 一条坐标的每个轴只能取一个 ID。通性等属性组合不能作为坐标值传入。 */
+export type Coordinate = Readonly<Record<string, string>>;
+export interface MorphologyCell {
+  readonly coordinate: Coordinate;
+  readonly pattern: string;
+  readonly note?: string;
+}
+
+/** 仅在当前空间内使用。跨词条引用还需带词条 ID 与空间 ID。 */
+function key(at: Coordinate): string {
+  return JSON.stringify(
+    Object.keys(at)
+      .sort()
+      .map((axis) => [axis, at[axis]]),
+  );
+}
+
+/** 空间只保存录入的事实，构造时不会枚举笛卡尔积，也不会按词性猜测词典形的格位。 */
+export class MorphologySpace {
+  private readonly facts = new Map<string, MorphologyCell>();
+  private readonly local = new Map<string, Set<string>>();
+
+  constructor(
+    readonly id: string,
+    readonly template: ResolvedTemplate,
+  ) {
+    if (!id.trim()) throw new Error("空间 ID 不能为空");
+  }
+
+  get cells(): readonly MorphologyCell[] {
+    return [...this.facts.values()];
+  }
+
+  /** 新的开放值只属于本词条的这个空间，不能修改公共定义或给其他词增加一行。 */
+  addValue(axisId: string, value: string) {
+    const axis = this.template.axes.find((a) => a.id === axisId);
+    if (!axis || axis.mode !== "open") throw new Error(`${axisId}：不是开放轴`);
+    checkId(value, axisId);
+    const ids = this.local.get(axisId) ?? new Set<string>();
+    if (axis.values.some((v) => v.id === value) || ids.has(value))
+      throw new Error(`${axisId}.${value}：重复取值`);
+    ids.add(value);
+    this.local.set(axisId, ids);
+  }
+
+  get openValues(): Readonly<Record<string, readonly string[]>> {
+    return Object.fromEntries(
+      [...this.local].map(([axis, ids]) => [axis, [...ids]]),
+    );
+  }
+
+  private validate(at: Coordinate) {
+    if (Object.keys(at).length !== this.template.axes.length)
+      throw new Error(`${this.id}：坐标轴数量不符`);
+    for (const axis of this.template.axes) {
+      const value = at[axis.id];
+      if (
+        !Object.hasOwn(at, axis.id) ||
+        typeof value !== "string" ||
+        !(
+          axis.values.some((v) => v.id === value) ||
+          this.local.get(axis.id)?.has(value)
+        )
+      )
+        throw new Error(`${this.id}.${axis.id}：非法坐标值`);
+    }
+  }
+
+  get(at: Coordinate): MorphologyCell | undefined {
+    this.validate(at);
+    return this.facts.get(key(at));
+  }
+
+  /** 批量选择同形格位时先校验全部输入，最后统一提交，后半段失败不能残留前半段。 */
+  record(cells: readonly MorphologyCell[]) {
+    const pending = new Map<string, MorphologyCell>();
+    for (const { coordinate, pattern, note } of cells) {
+      this.validate(coordinate);
+      if (typeof pattern !== "string" || !pattern.trim())
+        throw new Error("词形表达式不能为空");
+      const address = key(coordinate);
+      if (pending.has(address) || this.facts.has(address))
+        throw new Error(`${this.id}：坐标已填写，拒绝覆盖`);
+      // 原样保存括号、星号和斜杠，不让索引展开结果取代手写形式。
+      pending.set(
+        address,
+        Object.freeze({
+          coordinate: Object.freeze({ ...coordinate }),
+          pattern,
+          ...(note === undefined ? {} : { note }),
+        }),
+      );
+    }
+    for (const [address, cell] of pending) this.facts.set(address, cell);
+  }
+}
