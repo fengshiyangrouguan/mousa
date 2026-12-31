@@ -1,0 +1,44 @@
+gender: { name: 性 }
+gender.masculine: { name: 阳性, short: "阳" }
+gender.feminine: { name: 阴性, short: "阴" }
+gender.neuter: { name: 中性, short: "中" }
+gender.common: { name: 通性, short: "通" }
+case: { name: 格 }
+case.nominative: { name: 主格, short: "主" }
+case.genitive: { name: 属格, short: "属" }
+case.dative: { name: 与格, short: "与" }
+case.accusative: { name: 宾格, short: "宾" }
+case.vocative: { name: 呼格, short: "呼" }
+number: { name: 数 }
+number.singular: { name: 单数, short: "单" }
+number.dual: { name: 双数, short: "双" }
+number.plural: { name: 复数, short: "复" }
+declension: { name: 变格法 }
+declension.first: { name: 第一变格法, short: "一变" }
+declension.second: { name: 第二变格法, short: "二变" }
+declension.third: { name: 第三变格法, short: "三变" }
+declension.indeclinable: { name: 不变格, short: "不变" }
+tense: { name: 时态 }
+tense.present: { name: 现在, short: "现" }
+tense.imperfect: { name: 未完成过去, short: "未完" }
+tense.future: { name: 将来, short: "将" }
+tense.aorist: { name: 不定过去, short: "不定过" }
+tense.perfect: { name: 完成, short: "完" }
+tense.pluperfect: { name: 过去完成, short: "过完" }
+tense.future-perfect: { name: 将来完成, short: "将完" }
+voice: { name: 语态 }
+voice.active: { name: 主动, short: "主" }
+voice.middle: { name: 中动, short: "中" }
+voice.passive: { name: 被动, short: "被" }
+voice.middle-passive: { name: 中／被动, short: "中被" }
+mood: { name: 语气 }
+mood.indicative: { name: 直陈式, short: "直" }
+mood.subjunctive: { name: 虚拟式, short: "虚" }
+mood.optative: { name: 祈愿式, short: "祈" }
+mood.imperative: { name: 命令式, short: "命" }
+person: { name: 人称 }
+person.first: { name: 第一人称, short: "一" }
+person.second: { name: 第二人称, short: "二" }
+person.third: { name: 第三人称, short: "三" }
+variant: { name: 异形 }
+variant.lemma: { name: 原型, short: "原" }

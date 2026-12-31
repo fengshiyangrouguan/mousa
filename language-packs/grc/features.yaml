@@ -1,0 +1,28 @@
+# 仅保存稳定 ID。原型为共享预置值，其余异形 ID 归各自的空间实例。
+- id: gender
+  mode: enum
+  values: [masculine, feminine, neuter, common]
+- id: case
+  mode: enum
+  values: [nominative, genitive, dative, accusative, vocative]
+- id: number
+  mode: enum
+  values: [singular, dual, plural]
+- id: declension
+  mode: enum
+  values: [first, second, third, indeclinable]
+- id: tense
+  mode: enum
+  values: [present, imperfect, future, aorist, perfect, pluperfect, future-perfect]
+- id: voice
+  mode: enum
+  values: [active, middle, passive, middle-passive]
+- id: mood
+  mode: enum
+  values: [indicative, subjunctive, optative, imperative]
+- id: person
+  mode: enum
+  values: [first, second, third]
+- id: variant
+  mode: open
+  values: [lemma]

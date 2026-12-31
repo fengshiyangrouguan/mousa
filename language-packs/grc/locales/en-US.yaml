@@ -1,0 +1,44 @@
+gender: { name: Gender }
+gender.masculine: { name: Masculine, short: "M" }
+gender.feminine: { name: Feminine, short: "F" }
+gender.neuter: { name: Neuter, short: "N" }
+gender.common: { name: Common, short: "Common" }
+case: { name: Case }
+case.nominative: { name: Nominative, short: "Nom." }
+case.genitive: { name: Genitive, short: "Gen." }
+case.dative: { name: Dative, short: "Dat." }
+case.accusative: { name: Accusative, short: "Acc." }
+case.vocative: { name: Vocative, short: "Voc." }
+number: { name: Number }
+number.singular: { name: Singular, short: "Sg." }
+number.dual: { name: Dual, short: "Du." }
+number.plural: { name: Plural, short: "Pl." }
+declension: { name: Declension }
+declension.first: { name: First, short: "I" }
+declension.second: { name: Second, short: "II" }
+declension.third: { name: Third, short: "III" }
+declension.indeclinable: { name: Indeclinable, short: "Indecl." }
+tense: { name: Tense }
+tense.present: { name: Present, short: "Pres." }
+tense.imperfect: { name: Imperfect, short: "Impf." }
+tense.future: { name: Future, short: "Fut." }
+tense.aorist: { name: Aorist, short: "Aor." }
+tense.perfect: { name: Perfect, short: "Perf." }
+tense.pluperfect: { name: Pluperfect, short: "Plup." }
+tense.future-perfect: { name: Future perfect, short: "FutPerf." }
+voice: { name: Voice }
+voice.active: { name: Active, short: "Act." }
+voice.middle: { name: Middle, short: "Mid." }
+voice.passive: { name: Passive, short: "Pass." }
+voice.middle-passive: { name: Middle passive, short: "MP" }
+mood: { name: Mood }
+mood.indicative: { name: Indicative, short: "Ind." }
+mood.subjunctive: { name: Subjunctive, short: "Subj." }
+mood.optative: { name: Optative, short: "Opt." }
+mood.imperative: { name: Imperative, short: "Impv." }
+person: { name: Person }
+person.first: { name: First, short: "1st" }
+person.second: { name: Second, short: "2nd" }
+person.third: { name: Third, short: "3rd" }
+variant: { name: Variant }
+variant.lemma: { name: Lemma, short: "Base" }
