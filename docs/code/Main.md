@@ -1,6 +1,6 @@
 # 01 · 先读 `Mousa.onload()`，不要从第一行开始
 
-[首页](../../README.md) · [main.ts 源码](../../main.ts) · [主类签名](api/main.md) · [下一章：上下文](Context.md)
+[首页](../../README.md) · [main.ts 源码](../../src/main.ts) · [主类签名](api/main.md) · [下一章：上下文](Context.md)
 
 ## 第一遍只回答一个问题：谁把这些函数接起来？
 
@@ -25,7 +25,7 @@ Mousa.onload()
 
 ## 第二遍沿三条事件线读
 
-**命令线。** `onload` 末尾的局部函数 `action(id, name, fn)` 用 `editorCallback` 注册需要 `MarkdownView` 的命令，确认视图类型后把 `view` 交给 `fn`。例如 `action("word", …, v => this.word(v))` 最终到 `wordAt(this.context(v), false)`。`edit-form` 经过同一个入口，只多传一个 `true`。相比之下，导入、刷新等使用 `callback`，不靠选区。工作区的 `convert-reading` 也改为 `callback`，自己取当前视图；发布基线仍走 `action`。两条路径的差异可以用 `git diff -- main.ts` 看见。
+**命令线。** `onload` 末尾的局部函数 `action(id, name, fn)` 用 `editorCallback` 注册需要 `MarkdownView` 的命令，确认视图类型后把 `view` 交给 `fn`。例如 `action("word", …, v => this.word(v))` 最终到 `wordAt(this.context(v), false)`。`edit-form` 经过同一个入口，只多传一个 `true`。相比之下，导入、刷新等使用 `callback`，不靠选区。工作区的 `convert-reading` 也改为 `callback`，自己取当前视图；发布基线仍走 `action`。两条路径的差异可以用 `git diff 45f4196 pre-morphology-v03 -- main.ts` 看见。
 
 **文件线。** 找 `const watch`。一次词条保存先通知 `updateGraph`，再按路径决定是否排队 `loadReading()` 与 `refresh()`。前者维护内存和屏幕，后者可能修改磁盘。语法目录的修改需要汇总，不必重绘每个词；重命名则要检查旧路径和新路径，因为移出一个目录也会使旧索引失效。不要在 `watch()` 中再直接调用一遍 `onload()`，那会重复安装监听器。[第六章](Refresh.md)会拆开看并发机制。
 

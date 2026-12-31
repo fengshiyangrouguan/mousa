@@ -1,8 +1,8 @@
 # 06 · 为什么屏幕已经亮了，课末表还没变？
 
-[上一章：视图](Views.md) · [lesson.ts](../../lesson.ts) · [Relations API](api/lesson.md) · [下一章：构词图](Graph.md)
+[上一章：视图](Views.md) · [lesson.ts](../../src/legacy/lesson.ts) · [Relations API](api/lesson.md) · [下一章：构词图](Graph.md)
 
-把断点放在 [main.ts](../../main.ts) 的 `loadReading()` 和 `refresh()`，然后保存一个词条。前者把新快照交给视图，后者尝试把新汇总写回课文。它们都调用 `relations()`，却不是前一个完成后再调用后一个。调试时要先知道你等的是哪一个结果。
+把断点放在 [main.ts](../../src/main.ts) 的 `loadReading()` 和 `refresh()`，然后保存一个词条。前者把新快照交给视图，后者尝试把新汇总写回课文。它们都调用 `relations()`，却不是前一个完成后再调用后一个。调试时要先知道你等的是哪一个结果。
 
 ## 先画出一次读取的边界
 

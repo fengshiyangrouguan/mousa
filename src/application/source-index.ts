@@ -1,6 +1,6 @@
-import { encodeOrigin, parseOrigin } from "./origins";
-import { sentences } from "./core";
-import { key, start } from "./lesson";
+import { encodeOrigin, parseOrigin } from "../adapters/markdown/origins";
+import { sentences } from "../legacy/core";
+import { key, start } from "../legacy/lesson";
 
 // 文件名只是可变的显示地址。先收集所有课文块，再反查来源；复制课文造成的重复编号必须视为歧义。
 export class SourceIndex {

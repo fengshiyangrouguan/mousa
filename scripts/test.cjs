@@ -27,11 +27,11 @@ try {
   }
   buildSync({
     ...options,
-    entryPoints: ["main.ts"],
+    entryPoints: ["src/main.ts"],
     outfile: bundle,
     external: ["obsidian", "@codemirror/*"],
   });
-  run("test.cjs", { MOUSA_TEST_BUNDLE: bundle });
+  run("tests/integration/plugin.cjs", { MOUSA_TEST_BUNDLE: bundle });
 } finally {
   // 只清理本次执行创建的单个构建产物，不递归删除任何目录。
   if (fs.existsSync(bundle)) fs.unlinkSync(bundle);

@@ -9,10 +9,10 @@
 ```js
 const assert = require('node:assert/strict');
 const esbuild = require('esbuild');
-// 入口放在仓库根目录，使相对导入与 main.ts 一致。
+// 入口放在仓库根目录，从仓库根目录引用 src 内的实际实现。
 const bundle = esbuild.buildSync({
-  stdin: { contents: `export * from './core'; export * from './lesson';
-                     export * from './reading-renderer';`,
+  stdin: { contents: `export * from './src/legacy/core'; export * from './src/legacy/lesson';
+                     export * from './src/ui/reading/reading-renderer';`,
            resolveDir: process.cwd(), loader: 'ts' },
   bundle: true, platform: 'node', format: 'cjs', write: false,
 });
@@ -51,7 +51,7 @@ console.log(updated);
 
 ## 实验二：加一个只报告当前句命中数的命令
 
-这是练习补丁，**当前插件并未注册这个命令**。在 [main.ts](../../main.ts) 的 `onload()` 里找到局部函数 `const action = ...`，放在它定义结束以后、同一作用域内。`Notice` 和 `tokens` 已被入口使用。不要把它放进 `wordAt`，否则可能每打开一次词条框就注册一次命令。
+这是练习补丁，**当前插件并未注册这个命令**。在 [main.ts](../../src/main.ts) 的 `onload()` 里找到局部函数 `const action = ...`，放在它定义结束以后、同一作用域内。`Notice` 和 `tokens` 已被入口使用。不要把它放进 `wordAt`，否则可能每打开一次词条框就注册一次命令。
 
 ```ts
 action('inspect-sentence', '检查当前句的词条命中数', async (v) => {
@@ -70,11 +70,6 @@ action('inspect-sentence', '检查当前句的词条命中数', async (v) => {
 
 ## 改完怎样验证
 
-在仓库根目录用 PowerShell 执行下面的检查。类型检查不会生成文件。直接跑测试不会先重打包，因此凡是加载 `main.js` 的用例看到的是已有产物；修改入口后请在开发仓库执行 `npm test`，它会重建样式和 `main.js`，但不等于部署到 Obsidian。
+在仓库根目录用 `npm run typecheck` 做严格检查，或用 `npm test` 运行类型检查、单元测试和从当前源码隔离构建的集成测试。后者不覆盖仓库里的发布包，样式断言读取当前 `styles.css`。修改样式生成器后先执行 `npm run build`。`node test.cjs` 则只检验已有发布包。
 
-```powershell
-& ./node_modules/.bin/tsc --noEmit --target es2022 --moduleResolution bundler --module esnext --skipLibCheck --strict main.ts
-node test.cjs
-```
-
-读 [test.cjs](../../test.cjs) 时先找 `esbuild`、`obsidian` 和 `jsdom`，确认哪些行为来自真实源码、哪些由测试替身提供。调试表单保存，至少设三个断点：打开时的 `wordAt`，用户确认的按钮回调，以及最终 `process` 的比较函数。用测试库在弹窗打开期间修改一次源文档，核对旧快照是否被拒绝。测试替身不能证明真实窗口的选择、输入法、浮层位置或主题样式正确；这些应在独立测试库里手动验证，并在前后比较 Markdown 差异。
+读 [隔离构建入口](../../scripts/test.cjs) 和 [集成测试](../../tests/integration/plugin.cjs) 时先找 `esbuild`、`obsidian` 和 `jsdom`，确认哪些行为来自真实源码、哪些由测试替身提供。调试表单保存，至少设三个断点：打开时的 `wordAt`，用户确认的按钮回调，以及最终 `process` 的比较函数。用测试库在弹窗打开期间修改一次源文档，核对旧快照是否被拒绝。测试替身不能证明真实窗口的选择、输入法、浮层位置或主题样式正确；这些应在独立测试库里手动验证，并在前后比较 Markdown 差异。

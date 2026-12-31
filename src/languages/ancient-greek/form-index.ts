@@ -1,4 +1,4 @@
-import type { Entry, Word } from "../core";
+import type { Entry, Word } from "../../legacy/core";
 import type { Variant } from "./pattern-compiler";
 import { formKey } from "./normalization";
 import { hostForm } from "./context-resolver";

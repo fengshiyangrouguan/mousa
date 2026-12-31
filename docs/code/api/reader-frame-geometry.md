@@ -1,6 +1,6 @@
 # `reader-frame-geometry.ts` · 跨窗口坐标
 
-[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../reader-frame-geometry.ts)
+[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../src/ui/reading/reader-frame-geometry.ts)
 
 先用 `overlayDocumentFor` 看浮层属于哪份文档，再看 `overlayAnchorFor` 选择的锚点。`readerRectInDocument` 负责将矩形换到目标文档的坐标系。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`overlayAnchorFor`](../../../reader-frame-geometry.ts#L6) · [`overlayDocumentFor`](../../../reader-frame-geometry.ts#L14) · [`readerRectInDocument`](../../../reader-frame-geometry.ts#L19) · [`frameBelongsToDocument`](../../../reader-frame-geometry.ts#L37)
+[`overlayAnchorFor`](../../../src/ui/reading/reader-frame-geometry.ts#L6) · [`overlayDocumentFor`](../../../src/ui/reading/reader-frame-geometry.ts#L14) · [`readerRectInDocument`](../../../src/ui/reading/reader-frame-geometry.ts#L19) · [`frameBelongsToDocument`](../../../src/ui/reading/reader-frame-geometry.ts#L37)
 
 ## 类型与签名
 

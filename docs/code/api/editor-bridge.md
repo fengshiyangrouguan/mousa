@@ -1,6 +1,6 @@
 # `editor-bridge.ts` · 把计划接入 CodeMirror
 
-[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../editor-bridge.ts)
+[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../src/adapters/obsidian/editor-bridge.ts)
 
 `editorBridge` 的参数是由入口提供的回调集合。`db()` 延迟读取快照；`hover` 和 `selection` 把当前 Markdown 文件信息交回主类，`jump` 处理跳转。不要在装配时捕获永远不变的旧索引。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`editorBridge`](../../../editor-bridge.ts#L58)
+[`editorBridge`](../../../src/adapters/obsidian/editor-bridge.ts#L58)
 
 ## 类型与签名
 

@@ -1,6 +1,6 @@
 # `lesson.ts` · 反向来源与本课汇总
 
-[API 索引](../API.md) · [调用链导读](../Refresh.md) · [打开源码](../../../lesson.ts)
+[API 索引](../API.md) · [调用链导读](../Refresh.md) · [打开源码](../../../src/legacy/lesson.ts)
 
 `Relations` 保存词条索引和例句来源。`find` 查重叠；`lessonForms` 返回本课事件键集合；`declaredForm` 与 `occurrenceSense` 确定词形及义项；`isLessonWord` 决定是否纳入。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`Doc`](../../../lesson.ts#L17) · [`Span`](../../../lesson.ts#L18) · [`key`](../../../lesson.ts#L19) · [`target`](../../../lesson.ts#L22) · [`lessonFormKey`](../../../lesson.ts#L31) · [`declaredForm`](../../../lesson.ts#L35) · [`occurrenceSense`](../../../lesson.ts#L62) · [`isLessonWord`](../../../lesson.ts#L70) · [`lessonForms`](../../../lesson.ts#L105) · [`Relations`](../../../lesson.ts#L108) · [`start`](../../../lesson.ts#L152) · [`heading`](../../../lesson.ts#L154) · [`page`](../../../lesson.ts#L160) · [`meaning`](../../../lesson.ts#L181) · [`summarize`](../../../lesson.ts#L318)
+[`Doc`](../../../src/legacy/lesson.ts#L17) · [`Span`](../../../src/legacy/lesson.ts#L18) · [`key`](../../../src/legacy/lesson.ts#L19) · [`target`](../../../src/legacy/lesson.ts#L22) · [`lessonFormKey`](../../../src/legacy/lesson.ts#L31) · [`declaredForm`](../../../src/legacy/lesson.ts#L35) · [`occurrenceSense`](../../../src/legacy/lesson.ts#L62) · [`isLessonWord`](../../../src/legacy/lesson.ts#L70) · [`lessonForms`](../../../src/legacy/lesson.ts#L105) · [`Relations`](../../../src/legacy/lesson.ts#L108) · [`start`](../../../src/legacy/lesson.ts#L152) · [`heading`](../../../src/legacy/lesson.ts#L154) · [`page`](../../../src/legacy/lesson.ts#L160) · [`meaning`](../../../src/legacy/lesson.ts#L181) · [`summarize`](../../../src/legacy/lesson.ts#L318)
 
 ## 类型与签名
 

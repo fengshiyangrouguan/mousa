@@ -1,9 +1,9 @@
-import { parseOrigin } from "./origins";
-import { records } from "./word-records";
-import { formKey } from "./morphology/normalization";
-import { compile, type Variant } from "./morphology/pattern-compiler";
-export { norm, formKey } from "./morphology/normalization";
-export { Index } from "./morphology/form-index";
+import { parseOrigin } from "../adapters/markdown/origins";
+import { records } from "../adapters/markdown/word-records";
+import { formKey } from "../languages/ancient-greek/normalization";
+import { compile, type Variant } from "../languages/ancient-greek/pattern-compiler";
+export { norm, formKey } from "../languages/ancient-greek/normalization";
+export { Index } from "../languages/ancient-greek/form-index";
 export const greek = /\p{Script=Greek}/u;
 export const simple = /^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u;
 export const strip = (s: string) =>

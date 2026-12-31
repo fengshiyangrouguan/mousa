@@ -1,4 +1,4 @@
-import { formKey } from "./morphology/normalization";
+import { formKey } from "../../languages/ancient-greek/normalization";
 // 首见与词次绑定互相独立。只保存稳定锚点和原始词序，不把链接写进可见正文。
 export type Origin = ["sense" | "form", string, string, string, number];
 export function encodeOrigin(data: Origin) {

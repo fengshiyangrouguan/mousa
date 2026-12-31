@@ -4,9 +4,11 @@ Moûsa 是一款为 Obsidian 设计的古希腊语精读插件。它要解决的
 
 这里是开发仓库的 Wiki 首页。**当前发布基线为 0.13.4**，对应代码提交 `cce8b58`。如果只想开始阅读，照下面的流程走一遍即可。准备修改代码时，请先看[开发进度与验收条件](docs/Status.md)，它区分了插件已经提供的行为、工作区中尚未发布的修改和设计提案。
 
+[形态架构 v0.3](docs/Morphology-Refactor.md) · [实施记录与源码地图](docs/plans/Progress.md) · [为什么这样设计](docs/decisions/README.md)
+
 ## 开发者入口：从 main.ts 读源码
 
-这条路线写给想自己修改插件的人。先打开 [main.ts](main.ts)，搜索 `export default class Mousa`，然后**跳到 `async onload()`**。文件开头的工具函数在启动时大多只是被定义，按行从头读很容易错过是谁在什么时候调用它们。建议把源码和下面的章节并排打开。
+这条路线写给想自己修改插件的人。先打开 [main.ts](src/main.ts)，搜索 `export default class Mousa`，然后**跳到 `async onload()`**。文件开头的工具函数在启动时大多只是被定义，按行从头读很容易错过是谁在什么时候调用它们。建议把源码和下面的章节并排打开。
 
 | 顺序 | 从哪里开始 | 读完应该能独立回答的问题 |
 |---|---|---|
@@ -21,7 +23,7 @@ Moûsa 是一款为 Obsidian 设计的古希腊语精读插件。它要解决的
 
 **查签名时用 [25 个 TypeScript 文件的 API 索引](docs/code/API.md)**。每个模块有独立的速查页，列出导出类型、参数、返回结构、上下游和容易误用的地方。`main.ts` 的私有方法和内嵌回调则由各章按执行顺序拆解。这里的 API 是仓库内部契约，不是向其他插件承诺稳定的 SDK。
 
-源码导读按当前工作区编写。`convert-reading` 的阅读模式分支尚未进入 `0.13.4` 正式包；遇到不同实现，先比较 `git diff -- main.ts`。下面原有章节仍是[使用流程与功能说明](docs/Reading.md)，不要求读者理解 TypeScript。
+源码导读按当前工作区编写。`convert-reading` 的阅读模式分支尚未进入 `0.13.4` 正式包；遇到不同实现，先比较 `git diff 45f4196 pre-morphology-v03 -- main.ts`。下面原有章节仍是[使用流程与功能说明](docs/Reading.md)，不要求读者理解 TypeScript。
 
 ## 第一次使用：从一段原文到一张复习表
 

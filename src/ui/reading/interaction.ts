@@ -1,5 +1,5 @@
-import catalog from "./markers.json";
-import { Index, sentences, tokens } from "./core";
+import catalog from "../../../markers.json";
+import { Index, sentences, tokens } from "../../legacy/core";
 import {
   key,
   target,
@@ -7,7 +7,7 @@ import {
   occurrenceSense,
   isLessonWord,
   declaredForm,
-} from "./lesson";
+} from "../../legacy/lesson";
 
 // 阅读模式来自 DOM Range，编辑模式来自 CodeMirror。两者在此处以后只传句块和 UTF-16 范围。
 // 不保存屏幕坐标或全篇词序；同一句前面插入段落不影响定位。文本变化后停止写入。

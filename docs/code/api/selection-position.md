@@ -1,6 +1,6 @@
 # `selection-position.ts` · 选区工具栏位置
 
-[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../selection-position.ts)
+[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../src/ui/reading/selection-position.ts)
 
 两个函数只消费几何数据并返回 `left/top`，不创建 DOM。`positionSelectionPill` 接受简化锚点，`positionBrowserSelectionPill` 还拿到选区顶部和宽度。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`PillOffset`](../../../selection-position.ts#L15) · [`positionSelectionPill`](../../../selection-position.ts#L20) · [`positionBrowserSelectionPill`](../../../selection-position.ts#L34)
+[`PillOffset`](../../../src/ui/reading/selection-position.ts#L15) · [`positionSelectionPill`](../../../src/ui/reading/selection-position.ts#L20) · [`positionBrowserSelectionPill`](../../../src/ui/reading/selection-position.ts#L34)
 
 ## 类型与签名
 

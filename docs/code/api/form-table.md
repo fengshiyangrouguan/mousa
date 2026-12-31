@@ -1,6 +1,6 @@
 # `form-table.ts` · 双数显示与收录标签
 
-[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../form-table.ts)
+[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../src/ui/lexicon/form-table.ts)
 
 `showDual(doc)` 从当前文档读取显示状态，`markDual(root)` 在给定区域处理表格标记。这些操作服务于展示，不代表可以删除 Markdown 的双数格位。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`collectOnly`](../../../form-table.ts#L2) · [`showDual`](../../../form-table.ts#L5) · [`markDual`](../../../form-table.ts#L14)
+[`collectOnly`](../../../src/ui/lexicon/form-table.ts#L2) · [`showDual`](../../../src/ui/lexicon/form-table.ts#L5) · [`markDual`](../../../src/ui/lexicon/form-table.ts#L14)
 
 ## 类型与签名
 

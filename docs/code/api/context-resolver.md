@@ -1,6 +1,6 @@
 # `morphology/context-resolver.ts` · 宿主额外重音的候选恢复
 
-[API 索引](../API.md) · [调用链导读](../Index.md) · [打开源码](../../../morphology/context-resolver.ts)
+[API 索引](../API.md) · [调用链导读](../Index.md) · [打开源码](../../../src/languages/ancient-greek/context-resolver.ts)
 
 `hostForm` 是字符串函数。它要求有两处重音并检查末尾锐音和前一重音，满足条件时返回移去额外锐音后的比较键，否则为 `undefined`。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`hostForm`](../../../morphology/context-resolver.ts#L4)
+[`hostForm`](../../../src/languages/ancient-greek/context-resolver.ts#L4)
 
 ## 类型与签名
 

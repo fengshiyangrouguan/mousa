@@ -1,6 +1,6 @@
 # `core.ts` · 切句、词次与词条解析
 
-[API 索引](../API.md) · [调用链导读](../Context.md) · [打开源码](../../../core.ts)
+[API 索引](../API.md) · [调用链导读](../Context.md) · [打开源码](../../../src/legacy/core.ts)
 
 `cut` 处理原稿，`sentences` 处理带 ID 的 Markdown。`tokens` 给出行内偏移和从 1 起算的词序，`excerpt` 却接收整篇源码的起止偏移。传值前先加上行的 `offset`，不要对已归一化的副本算位置。
 
@@ -8,14 +8,14 @@
 
 ## 定位实现
 
-[`greek`](../../../core.ts#L7) · [`simple`](../../../core.ts#L8) · [`strip`](../../../core.ts#L9) · [`cut`](../../../core.ts#L14) · [`Word`](../../../core.ts#L42) · [`tokens`](../../../core.ts#L50) · [`Entry`](../../../core.ts#L74) · [`parseEntry`](../../../core.ts#L92) · [`sentences`](../../../core.ts#L174) · [`excerpt`](../../../core.ts#L182)
+[`greek`](../../../src/legacy/core.ts#L7) · [`simple`](../../../src/legacy/core.ts#L8) · [`strip`](../../../src/legacy/core.ts#L9) · [`cut`](../../../src/legacy/core.ts#L14) · [`Word`](../../../src/legacy/core.ts#L42) · [`tokens`](../../../src/legacy/core.ts#L50) · [`Entry`](../../../src/legacy/core.ts#L74) · [`parseEntry`](../../../src/legacy/core.ts#L92) · [`sentences`](../../../src/legacy/core.ts#L174) · [`excerpt`](../../../src/legacy/core.ts#L182)
 
 ## 类型与签名
 
 ```ts
-import { type Variant } from "./morphology/pattern-compiler";
-export { norm, formKey } from "./morphology/normalization";
-export { Index } from "./morphology/form-index";
+import { type Variant } from "../languages/ancient-greek/pattern-compiler";
+export { norm, formKey } from "../languages/ancient-greek/normalization";
+export { Index } from "../languages/ancient-greek/form-index";
 export declare const greek: RegExp;
 export declare const simple: RegExp;
 export declare const strip: (s: string) => string;

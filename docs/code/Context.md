@@ -4,7 +4,7 @@
 
 ## 第一步：找到创建地址的代码
 
-在 [main.ts](../../main.ts) 搜索 `lines.map`，会看到两个入口都给确认后的每行追加 ` ^lx-` 与 `uid()`，再用空行连接。`importer(): void` 打开导入框，最终在 `courses` 下 `vault.create`；`convert(v: MarkdownView): Promise<void>` 保留当前文件，预览、备份并替换正文。后一条路径先排除已含生成区或句块的文件，所以它不是增量扫描。`page(unit,body,date)` 只负责生成字符串骨架，`summarize` 填充汇总，持久化由调用方负责。
+在 [main.ts](../../src/main.ts) 搜索 `lines.map`，会看到两个入口都给确认后的每行追加 ` ^lx-` 与 `uid()`，再用空行连接。`importer(): void` 打开导入框，最终在 `courses` 下 `vault.create`；`convert(v: MarkdownView): Promise<void>` 保留当前文件，预览、备份并替换正文。后一条路径先排除已含生成区或句块的文件，所以它不是增量扫描。`page(unit,body,date)` 只负责生成字符串骨架，`summarize` 填充汇总，持久化由调用方负责。
 
 `cut(raw)` 与 `sentences(raw)` 虽然都涉及句子，返回类型却说明了两者在不同阶段工作。前者接收原稿，清理标记，识别句读，得到可人工校订的 `string[]`。后者不再做语言切分，只找带合法块标记的行，得到 `{line,id,offset}[]`。`line` 没有尾部块标记，`offset` 却是该行在完整 Markdown 字符串中的起点。不要在已转换正文上再次调用 `cut()` 来恢复 ID：它恰好会移除块标记。
 
@@ -12,7 +12,7 @@
 
 ## 第二步：手算四种坐标
 
-打开 [core.ts](../../core.ts) 的 `tokens()` 和 [reading-renderer.ts](../../reading-renderer.ts) 的 `projection()`。给定一行 `ὁ [[ἀγρός|ἀγρῷ]]`，显示出来是 `ὁ ἀγρῷ`。第二个词的 `ordinal` 为 2；`Word.start` 指向第一个 `[`，不是别名的首字母。`plan()` 为它计算 `raw` 指向别名首字母，`start` 则是可见文本中这个字母的位置。下面的代码可以在[实验环境](Lab.md)里重做：
+打开 [core.ts](../../src/legacy/core.ts) 的 `tokens()` 和 [reading-renderer.ts](../../src/ui/reading/reading-renderer.ts) 的 `projection()`。给定一行 `ὁ [[ἀγρός|ἀγρῷ]]`，显示出来是 `ὁ ἀγρῷ`。第二个词的 `ordinal` 为 2；`Word.start` 指向第一个 `[`，不是别名的首字母。`plan()` 为它计算 `raw` 指向别名首字母，`start` 则是可见文本中这个字母的位置。下面的代码可以在[实验环境](Lab.md)里重做：
 
 ```ts
 const line = 'ὁ [[ἀγρός|ἀγρῷ]]';

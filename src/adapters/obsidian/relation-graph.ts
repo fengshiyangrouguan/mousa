@@ -1,5 +1,5 @@
 import { App, TFile, parseYaml, MarkdownView } from "obsidian";
-import { key, meaning } from "./lesson";
+import { key, meaning } from "../../legacy/lesson";
 import {
   roots,
   stems,
@@ -12,7 +12,7 @@ import {
   same,
   routes,
   type Edge,
-} from "./paradigm";
+} from "../../legacy/paradigm";
 
 // 文件路径决定节点类别，只有显示名用词干形式等属性；写边始终使用原始文件名。
 export const dirs = {

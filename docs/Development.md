@@ -21,10 +21,10 @@ node -v
 npm -v
 ```
 
-`main.ts` 是插件入口。`npm run build` 先调用 `build-styles.cjs`，再用 esbuild 将入口打包为 `main.js`，Obsidian 和 CodeMirror 由宿主提供。`styles.css` 同时含手写区和生成区；调整词性颜色和示例优先改 `markers.json`，调整生成规则改脚本。生成边界以后的手工修改会在下次构建时消失。
+`src/main.ts` 是插件入口。`npm run build` 先调用 `build-styles.cjs`，再用 esbuild 将入口打包为 `main.js`，Obsidian 和 CodeMirror 由宿主提供。`styles.css` 同时含手写区和生成区；调整词性颜色和示例优先改 `markers.json`，调整生成规则改脚本。生成边界以后的手工修改会在下次构建时消失。
 
 ```powershell
-& .\node_modules\.bin\tsc --noEmit --target es2022 --moduleResolution bundler --module esnext --skipLibCheck --strict main.ts
+npm run typecheck
 if ($LASTEXITCODE) { throw '类型检查失败' }
 npm test
 if ($LASTEXITCODE) { throw '构建或测试失败' }
@@ -32,7 +32,7 @@ git diff --check
 git status -sb
 ```
 
-`npm test` 会重新构建，因而可能改变被跟踪的 `main.js`、`styles.css`。只想验证当前已有的 bundle，使用 `node test.cjs`，但它不能证明磁盘上的 TypeScript 已被编译。迁移时刻意选择后者配合单独类型检查，使原有工作区字节保持不变。若有其他人尚未完成的修改，不要把工作区生成物当成正式发布物。
+`npm test` 隔离编译当前源码再运行集成测试，不重写 `main.js` 或 `styles.css`。仅测试已有产物用 `node test.cjs`。需要发布时先显式运行 `npm run build`，然后验证生成物。
 
 ## 如何只验证一个提交
 
@@ -60,7 +60,7 @@ try {
 
 ## 测试通过后仍要亲手看的内容
 
-`test.cjs` 使用内存仓库、模拟的 Obsidian API、DOM 和编辑器测试交互。它适合验证规则、并发保护和 Markdown 写入边界，不能替代真实主题中的视觉检查。建议在独立库做一次从原稿到例句的闭环：导入两句，创建一个词条，给第二个形式补格，切换全部关联，跨句摘录并反查，再在另一个分栏修改释义。保存后核对表格、原文、个人笔记和光标。关闭插件，原文应仍可阅读，临时界面应消失。
+`tests/integration/plugin.cjs` 使用内存仓库、模拟的 Obsidian API、DOM 和编辑器测试交互。它适合验证规则、并发保护和 Markdown 写入边界，不能替代真实主题中的视觉检查。建议在独立库做一次从原稿到例句的闭环：导入两句，创建一个词条，给第二个形式补格，切换全部关联，跨句摘录并反查，再在另一个分栏修改释义。保存后核对表格、原文、个人笔记和光标。关闭插件，原文应仍可阅读，临时界面应消失。
 
 发布前核对版本号、代码差异和生成物来源。先将正式插件目录备份到库外，再仅替换同一发布构建的三件文件，核对 SHA-256 后重新启用。出现异常先禁用插件，恢复备份中的对应文件。若发布包含数据迁移，回滚插件不等于回滚笔记，必须另有数据备份和还原步骤。
 

@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { formKey, parseEntry } from "../../core";
+import { formKey, parseEntry } from "../../src/legacy/core";
 import { legacyCases } from "../fixtures/legacy";
 
 // 锁定原始表头、旧标签与拼写展开结果。迁移后的显示可以改变，不能丢掉原始证据。

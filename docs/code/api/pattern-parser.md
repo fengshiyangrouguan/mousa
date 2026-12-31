@@ -1,6 +1,6 @@
 # `morphology/pattern-parser.ts` · 从单元格提取描述
 
-[API 索引](../API.md) · [调用链导读](../Index.md) · [打开源码](../../../morphology/pattern-parser.ts)
+[API 索引](../API.md) · [调用链导读](../Index.md) · [打开源码](../../../src/languages/ancient-greek/pattern-parser.ts)
 
 `patterns` 是惰性生成器。`[...patterns(cell)]` 可以一次看清各分支。每个分支保留原声明、必选与可选片段以及末尾后附标志，不生成实际拼写。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`Pattern`](../../../morphology/pattern-parser.ts#L2) · [`patterns`](../../../morphology/pattern-parser.ts#L7)
+[`Pattern`](../../../src/languages/ancient-greek/pattern-parser.ts#L2) · [`patterns`](../../../src/languages/ancient-greek/pattern-parser.ts#L7)
 
 ## 类型与签名
 

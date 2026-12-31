@@ -1,6 +1,6 @@
 # 04 · 拆开 `wordAt`：从一次选词到三处写入
 
-[上一章](Index.md) · [main.ts](../../main.ts) · [表单与义项 API](api/word-card.md) · [下一章](Views.md)
+[上一章](Index.md) · [main.ts](../../src/main.ts) · [表单与义项 API](api/word-card.md) · [下一章](Views.md)
 
 ## 先画出时间线，再读局部变量
 

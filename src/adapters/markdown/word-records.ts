@@ -1,4 +1,4 @@
-import { formKey } from "./morphology/normalization";
+import { formKey } from "../../languages/ancient-greek/normalization";
 
 // 课文保存学习事件，词条保存人工定位。数据格式相同，但两者的作用域和撤销操作独立。
 // 使用原始 UTF-16 区间做局部删除，不重新序列化其余记录，也不改变原文换行符。

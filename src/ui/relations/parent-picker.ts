@@ -1,4 +1,4 @@
-import { parents, editEdge, setEdge } from "./paradigm";
+import { parents, editEdge, setEdge } from "../../legacy/paradigm";
 export type Parent = { name: string; system?: string };
 export function parentPicker(
   panel: HTMLElement,

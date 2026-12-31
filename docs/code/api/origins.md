@@ -1,6 +1,6 @@
 # `origins.ts` · 首见的五元组
 
-[API 索引](../API.md) · [调用链导读](../Write.md) · [打开源码](../../../origins.ts)
+[API 索引](../API.md) · [调用链导读](../Write.md) · [打开源码](../../../src/adapters/markdown/origins.ts)
 
 `Origin` 依次为种类、义项号或形式、来源、块 ID、正整数词序。`encodeOrigin` 输出完整注释，`parseOrigin` 要的是注释内部 JSON；无法识别时返回 `undefined`。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`Origin`](../../../origins.ts#L3) · [`encodeOrigin`](../../../origins.ts#L4) · [`parseOrigin`](../../../origins.ts#L7) · [`sourceLine`](../../../origins.ts#L23)
+[`Origin`](../../../src/adapters/markdown/origins.ts#L3) · [`encodeOrigin`](../../../src/adapters/markdown/origins.ts#L4) · [`parseOrigin`](../../../src/adapters/markdown/origins.ts#L7) · [`sourceLine`](../../../src/adapters/markdown/origins.ts#L23)
 
 ## 类型与签名
 

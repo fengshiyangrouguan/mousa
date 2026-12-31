@@ -1,22 +1,22 @@
-import { mountCoverage } from "./coverage";
-import { patterns } from "./morphology/pattern-parser";
-import { GraphStore } from "./relation-graph";
-import { mountRelations, cleanLegacy } from "./relation-bar";
-import { parentPicker, type Parent } from "./parent-picker";
-import { sourceLine } from "./origins";
+import { mountCoverage } from "./ui/reading/coverage";
+import { patterns } from "./languages/ancient-greek/pattern-parser";
+import { GraphStore } from "./adapters/obsidian/relation-graph";
+import { mountRelations, cleanLegacy } from "./ui/relations/relation-bar";
+import { parentPicker, type Parent } from "./ui/relations/parent-picker";
+import { sourceLine } from "./adapters/markdown/origins";
 import {
   hasNominalFields,
   gridDraft,
   cardFields,
   morphologyGrid,
   senses,
-} from "./word-card";
-import { usage, supplement, searchKey } from "./supplements";
-import { records, sameOccurrence, type WordRecord } from "./word-records";
-import { collectOnly, markDual } from "./form-table";
-import { projection, renderBlock } from "./reading-renderer";
-import { SourceIndex } from "./source-index";
-import { editorBridge } from "./editor-bridge";
+} from "./ui/lexicon/word-card";
+import { usage, supplement, searchKey } from "./adapters/markdown/supplements";
+import { records, sameOccurrence, type WordRecord } from "./adapters/markdown/word-records";
+import { collectOnly, markDual } from "./ui/lexicon/form-table";
+import { projection, renderBlock } from "./ui/reading/reading-renderer";
+import { SourceIndex } from "./application/source-index";
+import { editorBridge } from "./adapters/obsidian/editor-bridge";
 import {
   colors,
   markers,
@@ -25,10 +25,10 @@ import {
   selectionFromDOM,
   type Row,
   type PickRange,
-} from "./interaction";
-import { positionBrowserSelectionPill } from "./selection-position";
+} from "./ui/reading/interaction";
+import { positionBrowserSelectionPill } from "./ui/reading/selection-position";
 import type { MarkdownFileInfo } from "obsidian";
-import type { Word } from "./core";
+import type { Word } from "./legacy/core";
 type Intent = { pick: PickRange; editor?: MarkdownFileInfo };
 type TaskContext = {
   raw: string;
@@ -40,11 +40,11 @@ type TaskContext = {
   check: () => void | Promise<void>;
   addEvent: (event: string) => void | Promise<void>;
 };
-import { ReaderHover } from "./reader-hover";
+import { ReaderHover } from "./ui/reading/reader-hover";
 import {
   overlayDocumentFor,
   readerRectInDocument,
-} from "./reader-frame-geometry";
+} from "./ui/reading/reader-frame-geometry";
 import {
   stems,
   paradigms,
@@ -54,7 +54,7 @@ import {
   rows,
   features,
   parents,
-} from "./paradigm";
+} from "./legacy/paradigm";
 import {
   key,
   lessonForms,
@@ -66,7 +66,7 @@ import {
   page,
   summarize,
   start,
-} from "./lesson";
+} from "./legacy/lesson";
 import {
   App,
   Plugin,
@@ -91,7 +91,7 @@ import {
   formKey,
   strip,
   Entry,
-} from "./core";
+} from "./legacy/core";
 const lex = "02 Lexicon/",
   texts = "01 Reading/",
   examples = "07 Corpus/Sentences/",

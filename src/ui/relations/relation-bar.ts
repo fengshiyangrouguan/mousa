@@ -9,10 +9,10 @@ import {
   type Draft,
   type Graph,
   type Slot,
-} from "./relation-graph";
-import { systems, relations, stripIndexes, type Edge } from "./paradigm";
-import { key } from "./lesson";
-import { searchKey } from "./supplements";
+} from "../../adapters/obsidian/relation-graph";
+import { systems, relations, stripIndexes, type Edge } from "../../legacy/paradigm";
+import { key } from "../../legacy/lesson";
+import { searchKey } from "../../adapters/markdown/supplements";
 
 const fail = (err: unknown) =>
   new Notice(

@@ -1,6 +1,6 @@
 # `source-index.ts` · 按块修复地址
 
-[API 索引](../API.md) · [调用链导读](../Refresh.md) · [打开源码](../../../source-index.ts)
+[API 索引](../API.md) · [调用链导读](../Refresh.md) · [打开源码](../../../src/application/source-index.ts)
 
 先向构造器传全库路径，再逐篇 `add` 阅读文件，最后对待修复文件调用 `repair`。未收集完就开始修，会漏掉稍后才发现的同名文件或重复块。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`SourceIndex`](../../../source-index.ts#L6) · [`constructor`](../../../source-index.ts#L10) · [`add`](../../../source-index.ts#L16) · [`repair`](../../../source-index.ts#L26)
+[`SourceIndex`](../../../src/application/source-index.ts#L6) · [`constructor`](../../../src/application/source-index.ts#L10) · [`add`](../../../src/application/source-index.ts#L16) · [`repair`](../../../src/application/source-index.ts#L26)
 
 ## 类型与签名
 

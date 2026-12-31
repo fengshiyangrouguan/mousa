@@ -1,4 +1,4 @@
-import { tokens, strip, simple, type Index } from "./core";
+import { tokens, strip, simple, type Index } from "../../legacy/core";
 import {
   wordData,
   waves,
@@ -6,7 +6,7 @@ import {
   type PickRange,
   pickWord,
 } from "./interaction";
-import type { Relations } from "./lesson";
+import type { Relations } from "../../legacy/lesson";
 
 // 双链的源码偏移与屏幕偏移不同。所有选区、词形消歧使用原文位置，例句范围使用可见字符。
 // 把换算集中在一处，避免每遇到一个别名，后面所有词和波浪线就错位。

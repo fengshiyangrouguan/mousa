@@ -1,4 +1,4 @@
-import { markDual } from "./form-table";
+import { markDual } from "../../ui/lexicon/form-table";
 import {
   Decoration,
   EditorView,
@@ -7,10 +7,10 @@ import {
 } from "@codemirror/view";
 import { StateEffect, type Range, type Text } from "@codemirror/state";
 import { editorInfoField, type MarkdownFileInfo } from "obsidian";
-import { sentences } from "./core";
-import { plan } from "./reading-renderer";
-import { pickWord, type PickRange } from "./interaction";
-import { lessonForms, type Relations } from "./lesson";
+import { sentences } from "../../legacy/core";
+import { plan } from "../../ui/reading/reading-renderer";
+import { pickWord, type PickRange } from "../../ui/reading/interaction";
+import { lessonForms, type Relations } from "../../legacy/lesson";
 
 // 课文和例句共享装饰计划，源码只标记链接的显示部分。编辑器的 DOM 由 CodeMirror 管理，不能用阅读模式的替换节点操作。
 function readLine(doc: Text, at: number, corpus = false) {

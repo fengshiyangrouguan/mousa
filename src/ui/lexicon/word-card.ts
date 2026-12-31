@@ -1,5 +1,5 @@
-import { sourceLine } from "./origins";
-import { formKey } from "./morphology/normalization";
+import { sourceLine } from "../../adapters/markdown/origins";
+import { formKey } from "../../languages/ancient-greek/normalization";
 import { showDual } from "./form-table";
 
 // 义项的身份只由稳定块号决定，不能依赖译文、排序或当前下拉框序号。

@@ -1,8 +1,8 @@
 # 07 · 从词条上的一个父节点追到关系表
 
-[上一章：课文汇总](Refresh.md) · [paradigm.ts](../../paradigm.ts) · [relation-graph.ts](../../relation-graph.ts) · [下一章：动手实验](Lab.md)
+[上一章：课文汇总](Refresh.md) · [paradigm.ts](../../src/legacy/paradigm.ts) · [relation-graph.ts](../../src/adapters/obsidian/relation-graph.ts) · [下一章：动手实验](Lab.md)
 
-先在 [main.ts](../../main.ts) 搜索 `paradigm(v`、`changedEdges` 和 `mountRelations`。三处都可能让词条多出一个父节点，但表单和关系栏的提交时机不同。理解这部分代码的关键，是分清**用户写下的边、计算出来的路径、允许在界面上执行的操作**。当前版本仍读写关系表，并没有把任意自然语言描述编译成边。
+先在 [main.ts](../../src/main.ts) 搜索 `paradigm(v`、`changedEdges` 和 `mountRelations`。三处都可能让词条多出一个父节点，但表单和关系栏的提交时机不同。理解这部分代码的关键，是分清**用户写下的边、计算出来的路径、允许在界面上执行的操作**。当前版本仍读写关系表，并没有把任意自然语言描述编译成边。
 
 ## 在内存里走一遍继承
 

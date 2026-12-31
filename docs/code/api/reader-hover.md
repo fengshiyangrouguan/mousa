@@ -1,6 +1,6 @@
 # `reader-hover.ts` · 悬浮延迟与退出
 
-[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../reader-hover.ts)
+[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../src/ui/reading/reader-hover.ts)
 
 `ReaderHover` 依赖一个很小的 `HoverHost` 和可替换时钟。`enter` 安排打开，`leave`、`move` 和 `keepOpen` 协调从目标进入卡片；真正创建和移除内容仍调用宿主。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`showPopover`](../../../reader-hover.ts#L10) · [`removePopover`](../../../reader-hover.ts#L11) · [`ReaderHover`](../../../reader-hover.ts#L15) · [`constructor`](../../../reader-hover.ts#L21) · [`enter`](../../../reader-hover.ts#L27) · [`leave`](../../../reader-hover.ts#L48) · [`move`](../../../reader-hover.ts#L59) · [`keepOpen`](../../../reader-hover.ts#L69) · [`scheduleHide`](../../../reader-hover.ts#L74) · [`cancelOpen`](../../../reader-hover.ts#L91) · [`dispose`](../../../reader-hover.ts#L97)
+[`showPopover`](../../../src/ui/reading/reader-hover.ts#L10) · [`removePopover`](../../../src/ui/reading/reader-hover.ts#L11) · [`ReaderHover`](../../../src/ui/reading/reader-hover.ts#L15) · [`constructor`](../../../src/ui/reading/reader-hover.ts#L21) · [`enter`](../../../src/ui/reading/reader-hover.ts#L27) · [`leave`](../../../src/ui/reading/reader-hover.ts#L48) · [`move`](../../../src/ui/reading/reader-hover.ts#L59) · [`keepOpen`](../../../src/ui/reading/reader-hover.ts#L69) · [`scheduleHide`](../../../src/ui/reading/reader-hover.ts#L74) · [`cancelOpen`](../../../src/ui/reading/reader-hover.ts#L91) · [`dispose`](../../../src/ui/reading/reader-hover.ts#L97)
 
 ## 类型与签名
 

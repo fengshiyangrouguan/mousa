@@ -1,6 +1,6 @@
 # `word-records.ts` · 人工绑定与学习事件的定位
 
-[API 索引](../API.md) · [调用链导读](../Write.md) · [打开源码](../../../word-records.ts)
+[API 索引](../API.md) · [调用链导读](../Write.md) · [打开源码](../../../src/adapters/markdown/word-records.ts)
 
 `records(raw, kind)` 分别解析词条的 `mousa:word` 与课文的 `lexis:form`。同一个词次可能两边都有记录，`from/to` 只适用于生成它的那份字符串快照。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`records`](../../../word-records.ts#L5) · [`WordRecord`](../../../word-records.ts#L51) · [`sameOccurrence`](../../../word-records.ts#L52)
+[`records`](../../../src/adapters/markdown/word-records.ts#L5) · [`WordRecord`](../../../src/adapters/markdown/word-records.ts#L51) · [`sameOccurrence`](../../../src/adapters/markdown/word-records.ts#L52)
 
 ## 类型与签名
 

@@ -4,7 +4,7 @@
 
 ## 先找共用计算，再读两套界面
 
-假设你想给所有「待确认」词条加一个特殊标记。最不理想的做法是在阅读 DOM 和编辑器的 `mouseover` 各查一遍词典。两条路径本来就共享 [plan()](../../reading-renderer.ts)。先在 [wordData()](../../interaction.ts) 检查 `entry?.pending`，生成稳定的 `data-` 属性，再让两套适配器带到界面。这样不用在 CSS 里猜测一个中文提示的含义，也不需要为标记改正文。
+假设你想给所有「待确认」词条加一个特殊标记。最不理想的做法是在阅读 DOM 和编辑器的 `mouseover` 各查一遍词典。两条路径本来就共享 [plan()](../../src/ui/reading/reading-renderer.ts)。先在 [wordData()](../../src/ui/reading/interaction.ts) 检查 `entry?.pending`，生成稳定的 `data-` 属性，再让两套适配器带到界面。这样不用在 CSS 里猜测一个中文提示的含义，也不需要为标记改正文。
 
 `plan(index,source,row,db?,learned?)` 返回 `{text,positions,words,spans}`。它先做 `projection`，过滤代码与无效写法，再为每个可显示词生成 `word/start/end/raw/attrs`。`start/end` 属于可见文本，`raw` 属于该行源码。`attrs` 包括词条路径、原词、句块、位置、分析与样式；`spans` 是 `waves` 合并后的可见例句范围。这里没有创建 DOM，也不会打开文件。一个画面问题若能在 `plan()` 的输出复现，就不必先启动 Obsidian 调试。
 

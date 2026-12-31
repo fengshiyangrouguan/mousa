@@ -1,4 +1,4 @@
-import { formKey } from "./morphology/normalization";
+import { formKey } from "../../languages/ancient-greek/normalization";
 
 // 使用条件是对词形的解释，不是消歧标签。只处理专用表格，绝不改动手写的其他分析表。
 const title = "## 补充词形";

@@ -1,8 +1,8 @@
-import { hostForm } from "./morphology/context-resolver";
-import catalog from "./markers.json";
-import { senses } from "./word-card";
-import { records, sameOccurrence } from "./word-records";
-import { collectOnly } from "./form-table";
+import { hostForm } from "../languages/ancient-greek/context-resolver";
+import catalog from "../../markers.json";
+import { senses } from "../ui/lexicon/word-card";
+import { records, sameOccurrence } from "../adapters/markdown/word-records";
+import { collectOnly } from "../ui/lexicon/form-table";
 import {
   type Entry,
   type Word,

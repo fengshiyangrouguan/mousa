@@ -1,6 +1,6 @@
 # `morphology/form-index.ts` · 候选、人工选择与唯一解析
 
-[API 索引](../API.md) · [调用链导读](../Index.md) · [打开源码](../../../morphology/form-index.ts)
+[API 索引](../API.md) · [调用链导读](../Index.md) · [打开源码](../../../src/languages/ancient-greek/form-index.ts)
 
 `new Index(entries)` 先建索引。`get` 按拼写查，`candidates` 供表单建议；`matches` 带入词序、块和右邻。检查 `Hit.candidateOnly`，不要用第一个候选替代自动解析。
 
@@ -8,12 +8,12 @@
 
 ## 定位实现
 
-[`Hit`](../../../morphology/form-index.ts#L5) · [`Index`](../../../morphology/form-index.ts#L19) · [`constructor`](../../../morphology/form-index.ts#L25) · [`get`](../../../morphology/form-index.ts#L66) · [`candidates`](../../../morphology/form-index.ts#L69) · [`picks`](../../../morphology/form-index.ts#L93) · [`matches`](../../../morphology/form-index.ts#L106) · [`resolveWord`](../../../morphology/form-index.ts#L139) · [`resolve`](../../../morphology/form-index.ts#L151)
+[`Hit`](../../../src/languages/ancient-greek/form-index.ts#L5) · [`Index`](../../../src/languages/ancient-greek/form-index.ts#L19) · [`constructor`](../../../src/languages/ancient-greek/form-index.ts#L25) · [`get`](../../../src/languages/ancient-greek/form-index.ts#L66) · [`candidates`](../../../src/languages/ancient-greek/form-index.ts#L69) · [`picks`](../../../src/languages/ancient-greek/form-index.ts#L93) · [`matches`](../../../src/languages/ancient-greek/form-index.ts#L106) · [`resolveWord`](../../../src/languages/ancient-greek/form-index.ts#L139) · [`resolve`](../../../src/languages/ancient-greek/form-index.ts#L151)
 
 ## 类型与签名
 
 ```ts
-import type { Entry, Word } from "../core";
+import type { Entry, Word } from "../../legacy/core";
 import type { Variant } from "./pattern-compiler";
 export type Hit = {
     entry: Entry;

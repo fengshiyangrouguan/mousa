@@ -1,6 +1,6 @@
 # `coverage.ts` · 视图级的高亮开关
 
-[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../coverage.ts)
+[API 索引](../API.md) · [调用链导读](../Views.md) · [打开源码](../../../src/ui/reading/coverage.ts)
 
 `mountCoverage(plugin,prefix)` 在匹配目录的 MarkdownView 上维护按钮。按钮切换该视图的 `mousa-show-linked`，通过已有的 `data-mousa-file` 显示已识别词，不会写回学习记录。
 
@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`mountCoverage`](../../../coverage.ts#L5)
+[`mountCoverage`](../../../src/ui/reading/coverage.ts#L5)
 
 ## 类型与签名
 

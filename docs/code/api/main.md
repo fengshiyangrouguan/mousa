@@ -1,6 +1,6 @@
 # `main.ts` · 宿主入口与命令路由
 
-[API 索引](../API.md) · [调用链导读](../Main.md) · [打开源码](../../../main.ts)
+[API 索引](../API.md) · [调用链导读](../Main.md) · [打开源码](../../../src/main.ts)
 
 把 `Mousa` 实例视作持有 Vault、视图与异步任务的对象。`v` 返回 Vault，`files` 按目录前缀筛文件，`file` 要求找到真实 TFile；`index` 仅构造词条索引，`relations` 还读取例句和语法。只想做词形查询时不必触发 `refresh`，它可能写入多篇课文。
 
@@ -8,21 +8,21 @@
 
 ## 定位实现
 
-[`constructor`](../../../main.ts#L132) · [`note`](../../../main.ts#L137) · [`input`](../../../main.ts#L140) · [`select`](../../../main.ts#L146) · [`button`](../../../main.ts#L153) · [`Mousa`](../../../main.ts#L236) · [`loadReading`](../../../main.ts#L257) · [`enterWord`](../../../main.ts#L275) · [`selectTools`](../../../main.ts#L284) · [`intentContext`](../../../main.ts#L310) · [`insertEvent`](../../../main.ts#L347) · [`runTool`](../../../main.ts#L353) · [`manageWord`](../../../main.ts#L363) · [`showPopover`](../../../main.ts#L488) · [`removePopover`](../../../main.ts#L705) · [`bindWord`](../../../main.ts#L712) · [`renderReading`](../../../main.ts#L745) · [`v`](../../../main.ts#L780) · [`file`](../../../main.ts#L783) · [`files`](../../../main.ts#L788) · [`index`](../../../main.ts#L793) · [`openFile`](../../../main.ts#L802) · [`relations`](../../../main.ts#L806) · [`hasPendingEdits`](../../../main.ts#L823) · [`schedule`](../../../main.ts#L843) · [`paradigm`](../../../main.ts#L847) · [`repairSources`](../../../main.ts#L898) · [`refresh`](../../../main.ts#L939) · [`related`](../../../main.ts#L972) · [`relatedAt`](../../../main.ts#L975) · [`onload`](../../../main.ts#L997) · [`convert`](../../../main.ts#L1258) · [`importer`](../../../main.ts#L1348) · [`template`](../../../main.ts#L1417) · [`context`](../../../main.ts#L1422) · [`scan`](../../../main.ts#L1449) · [`word`](../../../main.ts#L1459) · [`wordAt`](../../../main.ts#L1462) · [`extract`](../../../main.ts#L1900) · [`extractAt`](../../../main.ts#L1903) · [`status`](../../../main.ts#L1937) · [`lemma`](../../../main.ts#L1959) · [`table`](../../../main.ts#L2040) · [`evidence`](../../../main.ts#L2074) · [`review`](../../../main.ts#L2110)
+[`constructor`](../../../src/main.ts#L132) · [`note`](../../../src/main.ts#L137) · [`input`](../../../src/main.ts#L140) · [`select`](../../../src/main.ts#L146) · [`button`](../../../src/main.ts#L153) · [`Mousa`](../../../src/main.ts#L236) · [`loadReading`](../../../src/main.ts#L257) · [`enterWord`](../../../src/main.ts#L275) · [`selectTools`](../../../src/main.ts#L284) · [`intentContext`](../../../src/main.ts#L310) · [`insertEvent`](../../../src/main.ts#L347) · [`runTool`](../../../src/main.ts#L353) · [`manageWord`](../../../src/main.ts#L363) · [`showPopover`](../../../src/main.ts#L488) · [`removePopover`](../../../src/main.ts#L705) · [`bindWord`](../../../src/main.ts#L712) · [`renderReading`](../../../src/main.ts#L745) · [`v`](../../../src/main.ts#L780) · [`file`](../../../src/main.ts#L783) · [`files`](../../../src/main.ts#L788) · [`index`](../../../src/main.ts#L793) · [`openFile`](../../../src/main.ts#L802) · [`relations`](../../../src/main.ts#L806) · [`hasPendingEdits`](../../../src/main.ts#L823) · [`schedule`](../../../src/main.ts#L843) · [`paradigm`](../../../src/main.ts#L847) · [`repairSources`](../../../src/main.ts#L898) · [`refresh`](../../../src/main.ts#L939) · [`related`](../../../src/main.ts#L972) · [`relatedAt`](../../../src/main.ts#L975) · [`onload`](../../../src/main.ts#L997) · [`convert`](../../../src/main.ts#L1258) · [`importer`](../../../src/main.ts#L1348) · [`template`](../../../src/main.ts#L1417) · [`context`](../../../src/main.ts#L1422) · [`scan`](../../../src/main.ts#L1449) · [`word`](../../../src/main.ts#L1459) · [`wordAt`](../../../src/main.ts#L1462) · [`extract`](../../../src/main.ts#L1900) · [`extractAt`](../../../src/main.ts#L1903) · [`status`](../../../src/main.ts#L1937) · [`lemma`](../../../src/main.ts#L1959) · [`table`](../../../src/main.ts#L2040) · [`evidence`](../../../src/main.ts#L2074) · [`review`](../../../src/main.ts#L2110)
 
 ## 类型与签名
 
 ```ts
-import { type PickRange } from "./interaction";
+import { type PickRange } from "./ui/reading/interaction";
 import type { MarkdownFileInfo } from "obsidian";
-import type { Word } from "./core";
+import type { Word } from "./legacy/core";
 type Intent = {
     pick: PickRange;
     editor?: MarkdownFileInfo;
 };
-import { Relations } from "./lesson";
+import { Relations } from "./legacy/lesson";
 import { Plugin, TFile, MarkdownView, Editor } from "obsidian";
-import { Index } from "./core";
+import { Index } from "./legacy/core";
 export default class Mousa extends Plugin {
     _popover: HTMLElement | null;
     private hover;

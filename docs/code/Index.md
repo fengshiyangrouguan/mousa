@@ -4,7 +4,7 @@
 
 ## 从调用者倒着读
 
-在 `main.ts` 搜索 `async wordAt`。代码为一个 `Word` 取三份不同的结果：`idx.matches(w,row.id)` 供界面列候选；`idx.candidates(w.form)` 供查找拼写近似的词条；`idx.resolveWord(w,row.id)` 决定现在有没有唯一去向。看起来像重复查询，实际对应三个不同的问题。现在从这里跳到 [core.ts](../../core.ts)，会发现 `Index` 只是转导出，实现要沿 `export { Index }` 进入 [form-index.ts](../../morphology/form-index.ts)。
+在 `main.ts` 搜索 `async wordAt`。代码为一个 `Word` 取三份不同的结果：`idx.matches(w,row.id)` 供界面列候选；`idx.candidates(w.form)` 供查找拼写近似的词条；`idx.resolveWord(w,row.id)` 决定现在有没有唯一去向。看起来像重复查询，实际对应三个不同的问题。现在从这里跳到 [core.ts](../../src/legacy/core.ts)，会发现 `Index` 只是转导出，实现要沿 `export { Index }` 进入 [form-index.ts](../../src/languages/ancient-greek/form-index.ts)。
 
 ## `parseEntry` 负责解释文档，不负责看句子
 
