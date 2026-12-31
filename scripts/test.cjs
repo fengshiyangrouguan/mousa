@@ -14,7 +14,12 @@ const run = (file, env = {}) =>
     env: { ...process.env, ...env },
   });
 try {
-  const options = { bundle: true, platform: "node", format: "cjs" };
+  const options = {
+    loader: { ".yaml": "text" },
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+  };
   for (const file of fs.readdirSync("tests/unit").sort()) {
     if (!file.endsWith(".test.ts")) continue;
     buildSync({

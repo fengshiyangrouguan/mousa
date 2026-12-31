@@ -1157,6 +1157,10 @@ lemma: λόγος
       if (cmd.id === "preview-markers") plugin.preview = cmd.callback;
     },
     registerEditorExtension: (ext) => (plugin.cmExt = ext),
+    registerMarkdownCodeBlockProcessor: (lang, fn) => {
+      assert.equal(lang, "mousa-morphology");
+      plugin.renderForms = fn;
+    },
     registerMarkdownPostProcessor: (fn) => (plugin.processSection = fn),
     registerDomEvent: (el, name, fn, options) => {
       el.addEventListener(name, fn, options);
@@ -1175,6 +1179,55 @@ lemma: λόγος
   };
   plugin.app.workspace.onLayoutReady = noop;
   await plugin.onload();
+  // 走实际注册入口，验证内嵌的语言包、双数显示钩子、纯文本输出和出错时的可恢复性。
+  {
+    const el = document.createElement("div");
+    const source = `schema: 1
+spaces:
+  - id: noun
+    templateId: nominal
+    templateVersion: "1"
+    cells:
+      - coordinate: {case: dative, number: plural}
+        pattern: ἀγροῖς
+        note: "<b>说明</b>"`;
+    const fence = "```mousa-morphology\n" + source + "\n```";
+    plugin.renderForms(source, el, {getSectionInfo: () => ({text: fence})});
+    assert.equal(el.querySelector("tbody tr:nth-child(3) td:last-child").textContent, "ἀγροῖς");
+    assert.equal(el.querySelector(".mousa-dual-cell").textContent, "双数");
+    assert.equal(el.querySelector("td[title]").title, "<b>说明</b>");
+    assert.equal(el.querySelector("b"), null);
+    plugin.renderForms(source + `
+views:
+  摘录:
+    - spaceId: noun
+      coordinate: {case: dative, number: plural}
+    - spaceId: noun
+      coordinate: {case: nominative, number: singular}`, el, {});
+    const summary = el.querySelector("table");
+    assert.equal(summary.caption.textContent, "摘录");
+    assert.equal(summary.rows[1].cells[1].textContent, "ἀγροῖς");
+    assert.equal(summary.rows[2].cells[1].textContent, "");
+    plugin.renderForms(`schema: 1
+spaces:
+  - id: words
+    templateId: variant
+    templateVersion: "1"
+    openValues: {variant: [v-1]}
+    cells:
+      - {coordinate: {variant: lemma}, pattern: οὐ}
+      - {coordinate: {variant: v-1}, pattern: οὐκ, note: 我的说明}`, el, {});
+    assert.equal(el.querySelector("table").rows[2].cells[2].textContent, "我的说明");
+    plugin.renderForms(source, el, {frontmatter: {languagePack: "other"}});
+    assert.match(el.textContent, /未加载语言包/);
+    plugin.renderForms(source, el, {getSectionInfo: () => ({text: fence + "\n" + fence})});
+    assert.match(el.querySelector("[role=alert]").textContent, /多个形态块/);
+    plugin.renderForms("<b>坏数据</b>", el, {});
+    assert.equal(el.querySelector("pre").textContent, "<b>坏数据</b>");
+    assert.equal(el.querySelector("b"), null);
+    await assert.rejects(plugin.table({file:{path:"02 Lexicon/test.md"}, editor:{getValue:()=>"---\n词性: 动词\n---\n"+fence}}), /只读/);
+    console.log("PASS 结构化词形只读投影、重复块保护与旧命令隔离");
+  }
   // 模拟阅读模式完全没有编辑器：打开预览不写入，外部更改必须阻止提交。
   {
     const draft = await vault.create(

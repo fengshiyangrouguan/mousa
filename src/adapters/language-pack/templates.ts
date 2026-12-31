@@ -1,3 +1,4 @@
+import { object, list } from "../yaml-fields";
 import { parse } from "yaml";
 import {
   checkId,
@@ -11,21 +12,6 @@ import {
 import { loadFeatures } from "./features";
 
 // 先检查 YAML 容器，再检查跨文件引用。位置包含源文件与下标，拼错字段不能被当成默认值。
-function object(
-  value: unknown,
-  path: string,
-  keys: string[],
-): Record<string, unknown> {
-  if (typeof value !== "object" || !value || Array.isArray(value))
-    throw new Error(`${path}：需要映射`);
-  for (const key of Object.keys(value))
-    if (!keys.includes(key)) throw new Error(`${path}.${key}：未知字段`);
-  return value as Record<string, unknown>;
-}
-function list(value: unknown, path: string): unknown[] {
-  if (!Array.isArray(value)) throw new Error(`${path}：需要列表`);
-  return value;
-}
 function id(value: unknown, path: string): string {
   checkId(value, path);
   return value;

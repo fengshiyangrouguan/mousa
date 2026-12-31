@@ -1,4 +1,5 @@
 // 兼容层：只有旧笔记需要反推表头和中文标签。新形态空间不消费这些字符串。
+import { skipLegacyProcessing } from "./morphology-block";
 import { parseOrigin } from "./origins";
 import { records } from "./word-records";
 import { formKey } from "../../languages/ancient-greek/normalization";
@@ -24,6 +25,9 @@ export type Entry = {
 };
 export function parseEntry(name: string, raw: string, meta: any): Entry | null {
   if (/^#结构示例\s*$/m.test(raw) || meta.示例 === true) return null;
+  // P4 前不把新格式当成只有 lemma 的旧词条。损坏的围栏由代码块视图报告，
+  // 单篇笔记的问题不能让其余旧词条的索引一起失效。
+  if (skipLegacyProcessing(raw)) return null;
   // 同一表面形式可有不同格位；同格位的多条推导保留证据但只展示一次。
   const forms: Entry["forms"] = new Map();
   const formOrder = new Map<string, number>();

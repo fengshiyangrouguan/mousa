@@ -1,3 +1,5 @@
+import { registerMorphology } from "./adapters/obsidian/morphology";
+import { assertLegacyWritable, skipLegacyProcessing } from "./adapters/markdown/morphology-block";
 import { Box, problem } from "./ui/components/box";
 import { field, remember, verbTable, record, append } from "./adapters/markdown/legacy-writer";
 import { mountCoverage } from "./ui/reading/coverage";
@@ -796,6 +798,7 @@ export default class Mousa extends Plugin {
     const skipped: string[] = [];
     for (const file of [...this.files(lex), ...this.files(examples)]) {
       const raw = await vault.cachedRead(file);
+      if (skipLegacyProcessing(raw)) continue;
       const updated = index.repair(raw, file.path.startsWith(examples));
       if (updated === raw) continue;
       if (updated === null || this.hasPendingEdits(file, raw)) {
@@ -882,6 +885,7 @@ export default class Mousa extends Plugin {
     b.open();
   }
   async onload() {
+    registerMorphology(this);
     this.readingStopped = false;
     // 设置完全由 Style Settings 保存。预览复用课文的样式，不写入词条或插件数据。
     this.addCommand({
@@ -1547,6 +1551,7 @@ export default class Mousa extends Plugin {
             "{{title}}",
           );
       if (seq !== id) return;
+      assertLegacyWritable(data);
       original = data;
       dictionary = String(meta(data).lemma || "");
       description.value =
@@ -1847,8 +1852,9 @@ export default class Mousa extends Plugin {
     const f = v.file!;
     if (!f.path.startsWith(lex)) throw Error("请打开需要补正的词条");
     await v.save();
-    const raw = await this.v().read(f),
-      old = f.basename,
+    const raw = await this.v().read(f);
+    assertLegacyWritable(raw);
+    const old = f.basename,
       b = new Box(this.app, "补正 lemma · " + old),
       inbox = b.input("新词头", meta(raw).lemma || ""),
       choice = b.select("词典形确认状态", [...states]);
@@ -1930,6 +1936,7 @@ export default class Mousa extends Plugin {
       meta(v.editor.getValue()).词性 != "动词"
     )
       throw Error("请先打开动词词条");
+    assertLegacyWritable(v.editor.getValue());
     const b = new Box(this.app, "追加变位空表"),
       tense = b.select("时态", [
         "现在",
@@ -1951,6 +1958,7 @@ export default class Mousa extends Plugin {
         throw Error("请核对时态与语气的组合");
       const title = [tense.value, voice.value, mood.value].join(" · "),
         s = v.editor.getValue();
+      assertLegacyWritable(s);
       if (s.includes("### " + title)) throw Error("已有这张表");
       v.editor.setValue(
         append(s, verbTable(title, mood.selectedIndex === 3).trim()),

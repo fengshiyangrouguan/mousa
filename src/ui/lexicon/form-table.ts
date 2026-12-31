@@ -16,6 +16,8 @@ export function markDual(root: HTMLElement) {
     ? [root as HTMLTableElement]
     : root.querySelectorAll("table");
   for (const table of tables) {
+    // 新视图按稳定坐标标记，旧表才需要读取中文列头。
+    if (table.dataset.mousaProjection) continue;
     const headers = Array.from(table.rows[0]?.cells ?? [], (cell) =>
       cell.textContent?.trim(),
     );
