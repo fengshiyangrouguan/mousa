@@ -31,7 +31,6 @@ voice: { name: Voice }
 voice.active: { name: Active, short: "Act." }
 voice.middle: { name: Middle, short: "Mid." }
 voice.passive: { name: Passive, short: "Pass." }
-voice.middle-passive: { name: Middle passive, short: "MP" }
 mood: { name: Mood }
 mood.indicative: { name: Indicative, short: "Ind." }
 mood.subjunctive: { name: Subjunctive, short: "Subj." }

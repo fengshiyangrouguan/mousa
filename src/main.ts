@@ -1940,7 +1940,7 @@ export default class Mousa extends Plugin {
         "过去完成",
         "将来完成",
       ]),
-      voice = b.select("语态", ["主动", "中动", "被动", "中／被动"]),
+      voice = b.select("语态", ["主动", "中动", "被动"]),
       mood = b.select("语气", ["直陈式", "虚拟式", "祈愿式", "命令式"]);
     b.button("插入", async () => {
       if (

@@ -12,7 +12,7 @@
 
 ## 2. 同一份定义有两种用途
 
-`registry.get("gender")` 读取完整公共定义，词条属性可引用它。`registry.resolveAxis({feature: "gender", allowedValues: ["masculine", "neuter", "feminine"]})` 则把可用值限制在三性表内，保留公共顺序。限制值必须来自已注册枚举，限制不会反向删除名词能使用的通性。`open` 允许每个空间追加自己的局部 ID，而不是随录入修改公共列表；当前阶段尚未实现实例追加。
+`registry.get("gender")` 只返回阳、中、阴三个值。名词的 [pos.yaml](../../language-packs/grc/pos.yaml) 在 `gender.options` 最后增加一项 `[masculine, feminine]`。这个列表是一个可选的组合，而不是打开任意多选。变格表直接引用 `gender`，不需要排除第四个值。局部限制仍适用于其他情形：例如 `gendered-four-case` 引用 `case` 时用 `allowedValues` 选择四个格，不改变名词共享的五格定义。
 
 ## 3. 显示名称不参与检索键
 
@@ -28,3 +28,15 @@ featureLabel(en, zh, axis.id, value, true); // Dat.
 ```
 
 尝试只在测试中复制一份特征表，给 `case` 增加重复值，观察异常中包含的包、特征和取值 ID。再试着仅更改中文短名，观察英文及坐标断言仍然独立。这两个实验分别验证结构校验和显示解耦；都不应修改正式词条。
+
+## 4. 一次单选如何保存两个值
+
+从 [loadTemplates](../../src/adapters/language-pack/templates.ts) 读起。它把 YAML 中的简写展开，再把定义交给 [TemplateRegistry](../../src/domain/schema/templates.ts)。构造函数依次检查各轴、布局、描述顺序和词性引用。`registry.part("noun").properties` 返回已编译的选项；没有显式选项的变格法属性使用全部单值。恢复已有空间要调用 `resolveSaved` 核对语言及版本，不能用新词条的默认值替换旧定义。
+
+[resolveProperty](../../src/domain/schema/property.ts) 检查组合只含合法且不重复的值。[bindPropertySelect](../../src/ui/lexicon/property-select.ts) 建立选项键与真实值的映射，返回一个读取函数。选择「通性」读到两个 ID，反序数组也能选中同一项。清空读到 `undefined`，保存时省略该属性。[normalizeProperties](../../src/domain/lexicon/properties.ts) 再次校验白名单，不接受未声明的组合。界面译名来自 `gender.masculine+feminine`，不是数据库中的第四个值。可运行[单选往返测试](../../tests/unit/templates.test.ts)。
+
+## 5. 从词条到稀疏坐标
+
+[createLexeme](../../src/domain/lexicon/lexeme.ts) 只在新建时按词性绑定默认空间。只有模板明确要求时才初始化词头。进入 [MorphologySpace](../../src/domain/morphology/space.ts)，`record` 会先逐个校验批次内的坐标，全部通过后才写入；`get` 按轴名规范排序查找，缺少合法坐标上的事实时返回 `undefined`。`addValue` 只增加当前空间自己的开放轴取值。整个过程没有生成完整表格。
+
+对照[空间测试](../../tests/unit/space.test.ts)与[插件集成测试](../../tests/integration/plugin.cjs)中的 `λύεται`：词条可以把同一拼写录在两个坐标，但同一词次不能因拼写相同而同时确认两种语态。新核心校验坐标，现行插件仍由旧表解析器和已有词次选择器处理消歧。两条路径分别验证，并未切换持久化格式。

@@ -16,7 +16,7 @@
   values: [present, imperfect, future, aorist, perfect, pluperfect, future-perfect]
 - id: voice
   mode: enum
-  values: [active, middle, passive, middle-passive]
+  values: [active, middle, passive]
 - id: mood
   mode: enum
   values: [indicative, subjunctive, optative, imperative]

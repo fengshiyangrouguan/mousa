@@ -31,7 +31,6 @@ voice: { name: 语态 }
 voice.active: { name: 主动, short: "主" }
 voice.middle: { name: 中动, short: "中" }
 voice.passive: { name: 被动, short: "被" }
-voice.middle-passive: { name: 中／被动, short: "中被" }
 mood: { name: 语气 }
 mood.indicative: { name: 直陈式, short: "直" }
 mood.subjunctive: { name: 虚拟式, short: "虚" }

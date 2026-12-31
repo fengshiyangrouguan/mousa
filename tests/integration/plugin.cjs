@@ -446,6 +446,43 @@ lemma: εἰμί
     files.delete(item.path);
   }
   console.log("PASS: 三性表展开、钝音转锐音、跨表多选和独立词次消歧");
+  // 与中性主宾同形一样，同一词条的两个变位是两个候选，语态选择仅约束当前词次。
+  {
+    const verb = await vault.create("02 Lexicon/λύω.md", "---\nlemma: λύω\n词性: 动词\n---\n## 变位\n");
+    for (const voice of ["中动", "被动"]) {
+      await plugin.table(view(verb));
+      const menu = controls()[1];
+      assert.deepEqual(Array.from(menu.options, opt => opt.value), ["主动", "中动", "被动"]);
+      menu.value = voice;
+      await ok();
+    }
+    const lesson = await vault.create("01 Reading/语态测试.md", "λύεται λύεται λύεται. ^lx-904");
+    await plugin.word(view(lesson, 0));
+    const entry = controls()[0];
+    entry.value = "λύω";
+    await entry.onchange();
+    const slots = [...box.querySelectorAll("[data-slot]")].filter(b => b.title.includes("第三人称 · 单数"));
+    assert.equal(slots.length, 2);
+    const [middle, passive] = slots.map(b => b.title);
+    assert(middle.includes("中动") && passive.includes("被动"));
+    for (const slot of slots) slot.click();
+    controls()[4].value = middle;
+    await ok();
+    await plugin.word(view(lesson, lesson.raw.indexOf("λύεται", 1)));
+    const analysis = controls()[4];
+    assert.deepEqual(Array.from(analysis.options,o=>o.value), ["", middle, passive]);
+    assert.equal(analysis.value, "");
+    analysis.value = passive;
+    await ok();
+    const db = await plugin.index();
+    assert.equal(db.get("λύεται").length,2);
+    assert.equal(db.resolve("λύεται", "lx-904", 1)?.label, middle);
+    assert.equal(db.resolve("λύεται", "lx-904", 2)?.label, passive);
+    assert.equal(db.resolve("λύεται", "lx-904", 3)?.label, "");
+    files.delete(lesson.path);
+    files.delete(verb.path);
+    console.log("PASS: 中被同形跨表录入、逐词次独立确认、未确认位置保留两解");
+  }
   const backups = [];
   plugin.manifest = { dir: "mock" };
   vault.adapter = {

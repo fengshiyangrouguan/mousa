@@ -122,3 +122,27 @@ space.record([
 ]);
 assert.equal(space.cells.length, 1);
 console.log("PASS: 模板实例化、稀疏坐标、批量写入冲突保护、开放值隔离和混合轴");
+
+// 同形不等于一个多值坐标。只写中动不推导被动，明确记录后两者才能同时存在。
+const finite = createLexeme(registry, {
+  id: "lx-6",
+  lemma: "λύω",
+  partOfSpeech: "verb",
+}).morphology[0];
+const at = (voice: string) => ({
+  tense: "present",
+  voice,
+  mood: "indicative",
+  person: "third",
+  number: "singular",
+});
+assert.deepEqual(
+  registry.features.get("voice").values.map((v) => v.id),
+  ["active", "middle", "passive"],
+);
+finite.record([{ coordinate: at("middle"), pattern: "λύεται" }]);
+assert.equal(finite.get(at("passive")), undefined);
+finite.record([{ coordinate: at("passive"), pattern: "λύεται" }]);
+assert.equal(finite.cells.length, 2);
+assert.throws(() => finite.get(at("middle-passive")), /非法坐标/);
+console.log("PASS: 语态仅三值，未录入的同形语态不能被自动推导");

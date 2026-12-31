@@ -223,12 +223,15 @@ interface DimensionDefinition {
 interface PropertyDefinition {
   feature: string;              // 同一特征也可以用作词条属性
   required?: boolean;
+  options?: (string | string[])[]; // 每个单选项可以映射到一个已确认的值组合
 }
 ```
 
 在同一语言包内写 `case: genitive` 即可；跨语言查询必须带 `grc`、`lat` 等包 ID。即使翻译相同，不同包内的值也不自动等价。运行时语言上下文持有包 ID、兼容版本和三个注册表，不使用全局可变的当前语言。
 
 枚举与开放轴可以共存。例如 `case × number × variant` 的前两轴是枚举，第三轴允许追加局部 ID。仅拼写有差别时用 `/`，需要独立说明或学习记录时才用独立值。第一版 UI 可以只支持一维追加，但核心不能将整个词条标成 open。`allowedValues` 限制合法取值，隐藏双数只改变显示，绝不能借此删除或拒绝已存的双数。
+
+**固有属性与同形坐标不是一回事。** 名词的「通性」是一次单选保存两个值，译名按完整集合匹配，未填写不保存键。形态轴则每个坐标只允许一个值。`voice` 仅含 `active`、`middle`、`passive`。词形同形时允许将相同表达式分别记录在中动和被动两个坐标，课文中逐词次选择一个或暂不确认，不从一者补出另一者。旧笔记的合并语态不能证明两者都已学习，迁移时应保留原文并列入待核对；主要形式和词干系统的名称不属于语态枚举。
 
 ### 5.2 MorphologyTemplate
 
@@ -313,7 +316,7 @@ interface Lexeme {
   languagePack: string;       // 语言包稳定 ID
   lemma: string;
   partOfSpeech: string;
-  properties: Record<string, string>;
+  properties: Record<string, string | string[]>;
   senses: Sense[];
   morphology: MorphologySpace[];
 }
@@ -401,7 +404,8 @@ language-packs/grc/
 ```yaml
 id: noun
 properties:
-  - gender
+  - feature: gender
+    options: [masculine, neuter, feminine, [masculine, feminine]]
   - declension
 morphology:
   - nominal
@@ -443,8 +447,7 @@ analysisOrder:
 ```yaml
 id: gendered-nominal
 dimensions:
-  - feature: gender
-    allowedValues: [masculine, neuter, feminine]
+  - gender
   - case
   - number
 layout:
@@ -645,6 +648,7 @@ tense=present, voice=active, mood=indicative, person=third, number=singular
   - `variant`
   - `nominal`
   - `gendered-nominal`
+  - `gendered-four-case`（代词、数词沿用旧布局）
   - `finite-verb`
   - `infinitive`
   - `participle`
