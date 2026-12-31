@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`Doc`](../../../src/legacy/lesson.ts#L17) · [`Span`](../../../src/legacy/lesson.ts#L18) · [`key`](../../../src/legacy/lesson.ts#L19) · [`target`](../../../src/legacy/lesson.ts#L22) · [`lessonFormKey`](../../../src/legacy/lesson.ts#L31) · [`declaredForm`](../../../src/legacy/lesson.ts#L35) · [`occurrenceSense`](../../../src/legacy/lesson.ts#L62) · [`isLessonWord`](../../../src/legacy/lesson.ts#L70) · [`lessonForms`](../../../src/legacy/lesson.ts#L105) · [`Relations`](../../../src/legacy/lesson.ts#L108) · [`start`](../../../src/legacy/lesson.ts#L152) · [`heading`](../../../src/legacy/lesson.ts#L154) · [`page`](../../../src/legacy/lesson.ts#L160) · [`meaning`](../../../src/legacy/lesson.ts#L181) · [`summarize`](../../../src/legacy/lesson.ts#L318)
+[`Doc`](../../../src/legacy/lesson.ts#L19) · [`Span`](../../../src/legacy/lesson.ts#L20) · [`key`](../../../src/adapters/markdown/links.ts#L3) · [`target`](../../../src/adapters/markdown/links.ts#L6) · [`lessonFormKey`](../../../src/legacy/lesson.ts#L23) · [`declaredForm`](../../../src/legacy/lesson.ts#L27) · [`occurrenceSense`](../../../src/legacy/lesson.ts#L54) · [`isLessonWord`](../../../src/legacy/lesson.ts#L62) · [`lessonForms`](../../../src/legacy/lesson.ts#L97) · [`Relations`](../../../src/legacy/lesson.ts#L100) · [`start`](../../../src/legacy/lesson.ts#L144) · [`heading`](../../../src/legacy/lesson.ts#L146) · [`page`](../../../src/legacy/lesson.ts#L152) · [`meaning`](../../../src/legacy/lesson.ts#L173) · [`summarize`](../../../src/legacy/lesson.ts#L310)
 
 ## 类型与签名
 

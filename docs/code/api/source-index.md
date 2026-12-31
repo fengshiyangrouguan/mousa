@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`SourceIndex`](../../../src/application/source-index.ts#L6) · [`constructor`](../../../src/application/source-index.ts#L10) · [`add`](../../../src/application/source-index.ts#L16) · [`repair`](../../../src/application/source-index.ts#L26)
+[`SourceIndex`](../../../src/application/source-index.ts#L7) · [`constructor`](../../../src/application/source-index.ts#L11) · [`add`](../../../src/application/source-index.ts#L17) · [`repair`](../../../src/application/source-index.ts#L27)
 
 ## 类型与签名
 

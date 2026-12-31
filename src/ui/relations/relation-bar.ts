@@ -11,7 +11,7 @@ import {
   type Slot,
 } from "../../adapters/obsidian/relation-graph";
 import { systems, relations, stripIndexes, type Edge } from "../../legacy/paradigm";
-import { key } from "../../legacy/lesson";
+import { key } from "../../adapters/markdown/links";
 import { searchKey } from "../../adapters/markdown/supplements";
 
 const fail = (err: unknown) =>

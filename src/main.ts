@@ -1,3 +1,5 @@
+import { Box, problem } from "./ui/components/box";
+import { field, remember, verbTable, record, append } from "./adapters/markdown/legacy-writer";
 import { mountCoverage } from "./ui/reading/coverage";
 import { patterns } from "./languages/ancient-greek/pattern-parser";
 import { GraphStore } from "./adapters/obsidian/relation-graph";
@@ -68,9 +70,7 @@ import {
   start,
 } from "./legacy/lesson";
 import {
-  App,
   Plugin,
-  Modal,
   Notice,
   TFile,
   MarkdownRenderChild,
@@ -114,124 +114,11 @@ const safe = (s: string) => {
 };
 // 状态仅表示词头核对进度，不代表记忆熟练度。旧版占位和未填写状态按待确认显示。
 const states = ["待确认", "已确认"] as const;
-const q = JSON.stringify;
-function field(raw: string, key: string, value: string) {
-  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!m) throw Error("笔记缺少 YAML 属性");
-  const row = key + ": " + (value ? q(value) : ""),
-    re = new RegExp("^" + key + ":.*$", "m");
-  return (
-    (re.test(m[0])
-      ? m[0].replace(re, () => row)
-      : m[0].replace(/\n---$/, "\n" + row + "\n---")) + raw.slice(m[0].length)
-  );
-}
-// 只使用 Obsidian 自带对话框；不启动后台服务，不接触其他仓库。
-class Box extends Modal {
-  busy = false;
-  constructor(app: App, title: string) {
-    super(app);
-    this.setTitle(title);
-    this.contentEl.addClass("lexis-box");
-  }
-  note(text: string) {
-    return this.contentEl.createEl("p", { text });
-  }
-  input(label: string, value = "", multi = false) {
-    const l = this.contentEl.createEl("label", { text: label });
-    const e = multi ? l.createEl("textarea") : l.createEl("input");
-    e.value = value;
-    return e;
-  }
-  select(label: string, items: string[]) {
-    const s = this.contentEl
-      .createEl("label", { text: label })
-      .createEl("select");
-    for (const text of items) s.createEl("option", { text, value: text });
-    return s;
-  }
-  button(label: string, fn: () => Promise<any>, stay = false) {
-    const b = this.contentEl.createEl("button", {
-      text: label,
-      cls: stay ? "" : "mod-cta",
-    });
-    b.onclick = async () => {
-      if (this.busy) return;
-      this.busy = true;
-      try {
-        await fn();
-        if (!stay) this.close();
-      } catch (e) {
-        problem(e);
-      } finally {
-        this.busy = false;
-      }
-    };
-    return b;
-  }
-}
-function problem(e: unknown) {
-  new Notice("Moûsa · " + (e instanceof Error ? e.message : String(e)), 8000);
-}
-// 定位记录只属于词条，不将词条链接插入课文。手工纠正同一词次时原位替换。
-function remember(
-  raw: string,
-  id: string,
-  n: number,
-  form: string,
-  label: string,
-  sense = "",
-) {
-  const prefix =
-    "<!-- mousa:word " + JSON.stringify([id, n]).slice(0, -1) + ",";
-  const line =
-    "<!-- mousa:word " +
-    JSON.stringify([id, n, form, label, ...(sense ? [sense] : [])]) +
-    " -->";
-  if (!raw.includes(prefix)) return append(raw, line);
-  return raw
-    .split("\n")
-    .map((x) => (x.startsWith(prefix) ? line : x))
-    .join("\n");
-}
-function verbTable(title: string, imperative = false) {
-  return (
-    `\n\n### ${title}\n\n| 人称 | 单数 | 复数 |\n|---|---|---|\n` +
-    ["第一", "第二", "第三"]
-      .slice(imperative ? 1 : 0)
-      .map((v) => `| ${v}人称 |  |  |`)
-      .join("\n") +
-    "\n"
-  );
-}
-// 仅写入选定词形格位；已填的另一种形式不得静默覆盖。不变词可直接仅收录，无需指定格位。
-// 在同一份快照上一次写入所有格位，最后才整理补充词形，避免删行导致后续格位偏移。
-function record(raw: string, form: string, slots: string[]) {
-  const lines = raw.split(/\r?\n/);
-  for (const slot of slots) {
-    const [i, j] = slot.split(":").map(Number),
-      cells = lines[i]?.split("|");
-    if (!cells || !j || j >= cells.length - 1 || cells[j].trim())
-      throw Error("格位已变化，请重新选择");
-    cells[j] = " " + form + " ";
-    lines[i] = cells.join("|");
-  }
-  const filled = lines.join(raw.includes("\r\n") ? "\r\n" : "\n");
-  // 只在实际收录形式能覆盖旧词形时清理，不能因手工改写而误删另一种写法。
-  return supplement(filled, form, null);
-}
-
 // 索引中“词头”和“已确认”是识别依据，不是可供消歧的格位。
 function analyses(labels: Iterable<string>) {
   return [...new Set(labels)].filter(
     (label) => !["词头", "已确认", collectOnly].includes(label),
   );
-}
-function append(raw: string, s: string) {
-  const i = raw.indexOf("<!-- lex-index:start -->");
-  return i < 0
-    ? raw.trimEnd() + "\n\n" + s + "\n"
-    : raw.slice(0, i).trimEnd() + "\n\n" + s + "\n\n" + raw.slice(i);
 }
 export default class Mousa extends Plugin {
   // 阅读模式中只添加临时 DOM 装饰，不写回课文 Markdown。

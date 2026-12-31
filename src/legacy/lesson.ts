@@ -1,3 +1,5 @@
+import { key, target } from "../adapters/markdown/links";
+export { key, target };
 import { hostForm } from "../languages/ancient-greek/context-resolver";
 import catalog from "../../markers.json";
 import { senses } from "../ui/lexicon/word-card";
@@ -16,16 +18,6 @@ import {
 // 统一的来源索引：由例句保存的「文件 + 块 ID + 字符区间」推导反向边，不在课文里插入第二份来源数据。
 export type Doc = { name: string; raw: string; meta: any };
 export type Span = { id: string; from: number; to: number };
-export function key(path: string) {
-  return path.trim().split("/").pop()!.replace(/\.md$/, "").normalize("NFC");
-}
-export function target(s: any) {
-  return key(
-    String(s || "")
-      .replace(/^\[\[/, "")
-      .split(/[\]#|]/)[0],
-  );
-}
 // 词条首见与新增词形是两种独立事实。用词条名和规范化拼写联合定位，
 // 既让全课重复词次共享荧光，也避免同形异义词或同词条的其他格位被误标。
 export const lessonFormKey = (name: string, form: string) =>

@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`constructor`](../../../src/main.ts#L132) · [`note`](../../../src/main.ts#L137) · [`input`](../../../src/main.ts#L140) · [`select`](../../../src/main.ts#L146) · [`button`](../../../src/main.ts#L153) · [`Mousa`](../../../src/main.ts#L236) · [`loadReading`](../../../src/main.ts#L257) · [`enterWord`](../../../src/main.ts#L275) · [`selectTools`](../../../src/main.ts#L284) · [`intentContext`](../../../src/main.ts#L310) · [`insertEvent`](../../../src/main.ts#L347) · [`runTool`](../../../src/main.ts#L353) · [`manageWord`](../../../src/main.ts#L363) · [`showPopover`](../../../src/main.ts#L488) · [`removePopover`](../../../src/main.ts#L705) · [`bindWord`](../../../src/main.ts#L712) · [`renderReading`](../../../src/main.ts#L745) · [`v`](../../../src/main.ts#L780) · [`file`](../../../src/main.ts#L783) · [`files`](../../../src/main.ts#L788) · [`index`](../../../src/main.ts#L793) · [`openFile`](../../../src/main.ts#L802) · [`relations`](../../../src/main.ts#L806) · [`hasPendingEdits`](../../../src/main.ts#L823) · [`schedule`](../../../src/main.ts#L843) · [`paradigm`](../../../src/main.ts#L847) · [`repairSources`](../../../src/main.ts#L898) · [`refresh`](../../../src/main.ts#L939) · [`related`](../../../src/main.ts#L972) · [`relatedAt`](../../../src/main.ts#L975) · [`onload`](../../../src/main.ts#L997) · [`convert`](../../../src/main.ts#L1258) · [`importer`](../../../src/main.ts#L1348) · [`template`](../../../src/main.ts#L1417) · [`context`](../../../src/main.ts#L1422) · [`scan`](../../../src/main.ts#L1449) · [`word`](../../../src/main.ts#L1459) · [`wordAt`](../../../src/main.ts#L1462) · [`extract`](../../../src/main.ts#L1900) · [`extractAt`](../../../src/main.ts#L1903) · [`status`](../../../src/main.ts#L1937) · [`lemma`](../../../src/main.ts#L1959) · [`table`](../../../src/main.ts#L2040) · [`evidence`](../../../src/main.ts#L2074) · [`review`](../../../src/main.ts#L2110)
+[`constructor`](../../../src/ui/components/box.ts#L6) · [`note`](../../../src/ui/components/box.ts#L11) · [`input`](../../../src/ui/components/box.ts#L14) · [`select`](../../../src/ui/components/box.ts#L20) · [`button`](../../../src/ui/components/box.ts#L27) · [`Mousa`](../../../src/main.ts#L123) · [`loadReading`](../../../src/main.ts#L144) · [`enterWord`](../../../src/main.ts#L162) · [`selectTools`](../../../src/main.ts#L171) · [`intentContext`](../../../src/main.ts#L197) · [`insertEvent`](../../../src/main.ts#L234) · [`runTool`](../../../src/main.ts#L240) · [`manageWord`](../../../src/main.ts#L250) · [`showPopover`](../../../src/main.ts#L375) · [`removePopover`](../../../src/main.ts#L592) · [`bindWord`](../../../src/main.ts#L599) · [`renderReading`](../../../src/main.ts#L632) · [`v`](../../../src/main.ts#L667) · [`file`](../../../src/main.ts#L670) · [`files`](../../../src/main.ts#L675) · [`index`](../../../src/main.ts#L680) · [`openFile`](../../../src/main.ts#L689) · [`relations`](../../../src/main.ts#L693) · [`hasPendingEdits`](../../../src/main.ts#L710) · [`schedule`](../../../src/main.ts#L730) · [`paradigm`](../../../src/main.ts#L734) · [`repairSources`](../../../src/main.ts#L785) · [`refresh`](../../../src/main.ts#L826) · [`related`](../../../src/main.ts#L859) · [`relatedAt`](../../../src/main.ts#L862) · [`onload`](../../../src/main.ts#L884) · [`convert`](../../../src/main.ts#L1145) · [`importer`](../../../src/main.ts#L1235) · [`template`](../../../src/main.ts#L1304) · [`context`](../../../src/main.ts#L1309) · [`scan`](../../../src/main.ts#L1336) · [`word`](../../../src/main.ts#L1346) · [`wordAt`](../../../src/main.ts#L1349) · [`extract`](../../../src/main.ts#L1787) · [`extractAt`](../../../src/main.ts#L1790) · [`status`](../../../src/main.ts#L1824) · [`lemma`](../../../src/main.ts#L1846) · [`table`](../../../src/main.ts#L1927) · [`evidence`](../../../src/main.ts#L1961) · [`review`](../../../src/main.ts#L1997)
 
 ## 类型与签名
 
@@ -106,7 +106,7 @@ export {};
 
 ## 私有方法：谁调用，等到什么时候
 
-以下是按调用端整理的简写，`TaskContext` 代表两条入口都能消费的上下文，不是另一个插件可以导入的类。上面的 `constructor`、`note`、`input`、`select`、`button` 属于文件内的 `Box extends Modal`，不是 `Mousa` 的方法。
+以下是按调用端整理的简写，`TaskContext` 代表两条入口都能消费的上下文，不是另一个插件可以导入的类。上面的 `constructor`、`note`、`input`、`select`、`button` 属于 [Box 弹窗](../../../src/ui/components/box.ts)，不是 `Mousa` 的方法。
 
 | 方法或函数属性 | 结果与副作用 |
 |---|---|
@@ -128,7 +128,7 @@ export {};
 
 ## 文件级函数：哪些可以脱离宿主读
 
-`meta(raw)` 解析开头的 YAML，`field(raw,key,value)` 更新或追加一行属性并返回完整文本，缺少属性区时抛错。`safe(s)` 校验文件名，不负责检查库中是否重名。`problem(e)` 则依赖宿主，用 `Notice` 展示错误。把 `field` 提取到独立模块时要带走序列化约定，不要连通知窗口一起搬过去。
+`meta(raw)` 解析开头的 YAML，`field(raw,key,value)` 更新或追加一行属性并返回完整文本，缺少属性区时抛错。`safe(s)` 校验文件名，不负责检查库中是否重名。`problem(e)` 则依赖宿主，用 `Notice` 展示错误。`field`、`remember`、`record`、`verbTable` 和 `append` 已提取至[旧格式写入器](../../../src/adapters/markdown/legacy-writer.ts)，它们不依赖宿主。
 
 `remember(raw,id,n,form,label,sense = "")` 按句块与词序写入或替换人工记录。`record(raw,form,slots)` 接受形如 `行号:列号` 的数组，按原表的分隔符切片，只允许写空格；所有格位处理完后才清理空补充行。两个函数都返回新字符串，前者改变一个位置的解释，后者改变后续所有课文可识别的形式。`analyses(labels)` 对标签去重并去除非格位标志。`verbTable(title,imperative)` 生成空表，命令式略去第一人称。`append(raw,s)` 保证新增内容尽量排在旧反向索引前。
 

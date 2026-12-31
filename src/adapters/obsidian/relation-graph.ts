@@ -1,5 +1,6 @@
 import { App, TFile, parseYaml, MarkdownView } from "obsidian";
-import { key, meaning } from "../../legacy/lesson";
+import { key } from "../../adapters/markdown/links";
+import { meaning } from "../../legacy/lesson";
 import {
   roots,
   stems,

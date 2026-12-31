@@ -2,6 +2,8 @@
 
 [上一章](Index.md) · [main.ts](../../src/main.ts) · [表单与义项 API](api/word-card.md) · [下一章](Views.md)
 
+读写边界：[旧词条读取](../../src/adapters/markdown/legacy-entry.ts) · [字段、词次和格位写入](../../src/adapters/markdown/legacy-writer.ts) · [弹窗](../../src/ui/components/box.ts)。
+
 ## 先画出时间线，再读局部变量
 
 `Mousa.wordAt(ctx,edit=false)` 是主类中最值得拆读的方法之一。它没有返回一个代表最终词条的对象，而是在一次调用中构造一组互相引用的闭包。搜索下面五个符号作为路标。最后一行 `await change(); b.open()` 发生在用户点击保存**之前**，虽然文本顺序上它位于保存函数的后面。

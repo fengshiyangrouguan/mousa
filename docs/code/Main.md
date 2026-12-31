@@ -55,7 +55,7 @@ Mousa.onload()
 
 ## `Box` 的回调是读懂主类的关键
 
-`Box extends Modal` 是本文件内部的轻量包装。`note(text)` 放说明，`input(label,value,multi)` 创建可读写的输入控件，`select(label,items)` 返回下拉框，`button(label,fn,stay)` 返回按钮节点。`button` 装配异步 `onclick`，用 `busy` 防双击，等待 `fn()` 成功后才在 `stay` 为假时关闭；异常经 `problem` 提示，`finally` 复位 `busy`。导入窗口的粗切预览用 `stay=true`，因此用户能继续调整。
+[Box extends Modal](../../src/ui/components/box.ts) 是独立的轻量弹窗包装。`note(text)` 放说明，`input(label,value,multi)` 创建可读写的输入控件，`select(label,items)` 返回下拉框，`button(label,fn,stay)` 返回按钮节点。`button` 装配异步 `onclick`，用 `busy` 防双击，等待 `fn()` 成功后才在 `stay` 为假时关闭；异常经 `problem` 提示，`finally` 复位 `busy`。导入窗口的粗切预览用 `stay=true`，因此用户能继续调整。
 
 这导致一个常见误读：`await this.word(v)` 可以只意味着「已准备并打开窗口」，不代表用户按下确认。`convert`、`lemma`、`extractAt` 也有类似的时间分界。若想增加保存后的回调，把它放到确认回调成功路径，而不是 `await this.word(v)` 的下一行。测试里也是先打开，再模拟点击 `ok()`。
 
