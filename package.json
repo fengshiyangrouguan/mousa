@@ -12,6 +12,7 @@
   },
   "scripts": {
     "build": "node build-styles.cjs && esbuild main.ts --bundle --external:obsidian --external:@codemirror/* --platform=node --format=cjs --outfile=main.js",
-    "test": "npm run build && node test.cjs"
+    "test": "npm run typecheck && node scripts/test.cjs",
+    "typecheck": "tsc -p tsconfig.json"
   }
 }

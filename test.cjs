@@ -62,7 +62,7 @@ const Module = require("node:module"),
 Module._load = function (id, ...args) {
   return id === "obsidian" ? mock : load.call(this, id, ...args);
 };
-const P = require("./main.js").default,
+const P = require(process.env.MOUSA_TEST_BUNDLE || "./main.js").default,
   plugin = new P(),
   files = new Map();
 let active;
