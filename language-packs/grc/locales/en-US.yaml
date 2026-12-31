@@ -2,7 +2,8 @@ gender: { name: Gender }
 gender.masculine: { name: Masculine, short: "M" }
 gender.feminine: { name: Feminine, short: "F" }
 gender.neuter: { name: Neuter, short: "N" }
-gender.common: { name: Common, short: "Common" }
+# 组合译名只影响展示，值的书写顺序不影响匹配。
+gender.masculine+feminine: { name: Common, short: "Common" }
 case: { name: Case }
 case.nominative: { name: Nominative, short: "Nom." }
 case.genitive: { name: Genitive, short: "Gen." }

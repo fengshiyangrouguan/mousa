@@ -1,0 +1,44 @@
+# 轴定义合法取值；layout 是投影方式；analysisOrder 是描述顺序。三者均不产生未学答案。
+- id: variant
+  dimensions: [variant]
+  initialization: { axis: variant, value: lemma, source: lemma }
+  layout: { rows: variant }
+  analysisOrder: [variant]
+
+- id: nominal
+  dimensions: [case, number]
+  layout: { rows: case, columns: number }
+  analysisOrder: [case, number]
+
+# 性轴始终单选。通性是词条属性的两个值，不是第四种格位。
+- id: gendered-nominal
+  dimensions:
+    - gender
+    - case
+    - number
+  layout: { sections: [gender], rows: case, columns: number }
+  analysisOrder: [gender, case, number]
+
+- id: gendered-four-case
+  dimensions:
+    - gender
+    - { feature: case, allowedValues: [nominative, genitive, dative, accusative] }
+    - number
+  layout: { sections: [gender], rows: case, columns: number }
+  analysisOrder: [gender, case, number]
+
+# 有限动词按前三轴切片。不定式与分词是另两个空间，不用虚构“无人称”占位值。
+- id: finite-verb
+  dimensions: [tense, voice, mood, person, number]
+  layout: { slices: [tense, voice, mood], rows: person, columns: number }
+  analysisOrder: [tense, voice, mood, person, number]
+
+- id: infinitive
+  dimensions: [tense, voice]
+  layout: { rows: tense, columns: voice }
+  analysisOrder: [tense, voice]
+
+- id: participle
+  dimensions: [tense, voice, gender, case, number]
+  layout: { slices: [tense, voice], sections: [gender], rows: case, columns: number }
+  analysisOrder: [tense, voice, gender, case, number]

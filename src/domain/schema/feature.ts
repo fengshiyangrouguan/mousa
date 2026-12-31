@@ -14,9 +14,12 @@ export interface DimensionDefinition {
   readonly feature: string;
   readonly allowedValues?: readonly string[];
 }
+export type PropertyValue = string | readonly string[];
 export interface PropertyDefinition {
   readonly feature: string;
   readonly required?: boolean;
+  // 仅词条固有属性可声明多值。表格中的一个格位始终每轴一个值。
+  readonly options?: readonly PropertyValue[];
 }
 
 /** 只校验机器 ID，不对用户录入的词形、说明或翻译应用这些限制。 */

@@ -1,0 +1,38 @@
+# 选择词性时，按这里的顺序启用默认空间。marker 只映射旧样式，不参与语法分析。
+- id: noun
+  # 每项对应一个单选按钮或下拉项。最后一项是一对同时成立的值，不是两个待选答案。
+  properties:
+    - feature: gender
+      options: [masculine, neuter, feminine, [masculine, feminine]]
+    - declension
+  morphology: [nominal]
+- id: verb
+  morphology: [finite-verb, infinitive, participle]
+- id: adjective
+  marker: adj
+  morphology: [gendered-nominal]
+- id: article
+  morphology: [gendered-nominal]
+# 下面两项沿用旧录入界面的四格布局，不代表所有代词或数词都有完整的三性变化。
+- id: pronoun
+  marker: pron
+  morphology: [gendered-four-case]
+- id: numeral
+  marker: number
+  morphology: [gendered-four-case]
+- id: preposition
+  marker: prep
+  morphology: [variant]
+- id: conjunction
+  marker: conj
+  morphology: [variant]
+- id: adverb
+  marker: adv
+  morphology: [variant]
+- id: particle
+  morphology: [variant]
+- id: interjection
+  marker: interj
+  morphology: [variant]
+- id: other
+  morphology: [variant]

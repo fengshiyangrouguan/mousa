@@ -2,7 +2,8 @@ gender: { name: 性 }
 gender.masculine: { name: 阳性, short: "阳" }
 gender.feminine: { name: 阴性, short: "阴" }
 gender.neuter: { name: 中性, short: "中" }
-gender.common: { name: 通性, short: "通" }
+# 组合译名只影响展示，值的书写顺序不影响匹配。
+gender.masculine+feminine: { name: 通性, short: "通" }
 case: { name: 格 }
 case.nominative: { name: 主格, short: "主" }
 case.genitive: { name: 属格, short: "属" }

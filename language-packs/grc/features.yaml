@@ -1,7 +1,7 @@
 # 仅保存稳定 ID。原型为共享预置值，其余异形 ID 归各自的空间实例。
 - id: gender
   mode: enum
-  values: [masculine, feminine, neuter, common]
+  values: [masculine, neuter, feminine]
 - id: case
   mode: enum
   values: [nominative, genitive, dative, accusative, vocative]
