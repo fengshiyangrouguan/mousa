@@ -1231,7 +1231,17 @@ export default class Mousa extends Plugin {
       callback: () => this.importer(),
     });
     this.addRibbonIcon("book-open", "Moûsa · 导入课文", () => this.importer());
-    action("convert-reading", "原地转换为阅读笔记", (v) => this.convert(v));
+    // 转换是文档操作，而非编辑器选区操作。保留原命令 ID，使旧快捷键在阅读模式也能用。
+    this.addCommand({
+      id: "convert-reading",
+      name: "原地转换为阅读笔记（Moûsa 课文）",
+      callback: () => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view?.file)
+          return void new Notice("请先打开 01 Reading 内的课文原稿");
+        return this.convert(view).catch(problem);
+      },
+    });
     action("word", "选词：收录词形或消歧", (v) => this.word(v));
     action("edit-form", "选词：修正关联或补充形态", (v) => this.word(v, true));
     action("sentence", "摘录例句：选区或当前整句", (v) => this.extract(v));
@@ -1246,12 +1256,13 @@ export default class Mousa extends Plugin {
   }
   // 直接转换当前编辑器，不创建第二份阅读文件。仅处理纯文本，复杂 Markdown 交由用户先划分正文。
   async convert(v: MarkdownView) {
-    const f = v.file,
-      ed = v.editor,
-      raw = ed.getValue();
+    const f = v.file;
     if (!f?.path.startsWith(texts))
       throw Error("请先在 01 Reading 内打开原文笔记");
-    const path = f.path;
+    // 阅读视图中的隐藏编辑器可能仍是上一个标签页的内容，直接读取当前文件。
+    const path = f.path,
+      preview = v.getMode?.() === "preview";
+    const raw = preview ? await this.v().read(f) : v.editor.getValue();
     if (raw.includes(start) || sentences(raw).length)
       throw Error("已有阅读结构或句块，不重复转换");
     if (
@@ -1304,8 +1315,13 @@ export default class Mousa extends Plugin {
       result = summarize(f.basename, result, db);
       // 备份采用 txt，避免被识别为第二篇课文，也不覆盖既有备份。
       const check = () => {
-        if (v.file !== f || f.path !== path || ed.getValue() !== raw)
-          throw Error("预览期间原稿已变化，请重新转换");
+        if (
+          v.file !== f ||
+          f.path !== path ||
+          (v.getMode?.() === "preview") !== preview ||
+          (!preview && v.editor.getValue() !== raw)
+        )
+          throw Error("预览期间原稿或视图已变化，请重新转换");
       };
       check();
       const dir = this.manifest.dir + "/backups",
@@ -1313,8 +1329,18 @@ export default class Mousa extends Plugin {
       if (!(await adapter.exists(dir))) await adapter.mkdir(dir);
       await adapter.write(dir + "/" + f.basename + "-" + uid() + ".txt", raw);
       check();
-      ed.replaceRange(result, ed.offsetToPos(0), ed.offsetToPos(raw.length));
-      await v.save();
+      if (preview) {
+        // 在同一读改写事务中核对快照，避免覆盖其他窗口或同步工具刚保存的新内容。
+        await this.v().process(f, (current) => {
+          check();
+          if (current !== raw) throw Error("预览期间原稿已变化，请重新转换");
+          return result;
+        });
+      } else {
+        const ed = v.editor;
+        ed.replaceRange(result, ed.offsetToPos(0), ed.offsetToPos(raw.length));
+        await v.save();
+      }
       new Notice(`已原地转换 ${lines.length} 个句块`);
     });
     b.open();

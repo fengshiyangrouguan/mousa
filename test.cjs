@@ -1116,6 +1116,7 @@ lemma: λόγος
     addRibbonIcon: noop,
     addCommand: (cmd) => {
       if (cmd.id === "clean-legacy-indexes") plugin.cleanup = cmd.callback;
+      if (cmd.id === "convert-reading") plugin.convertCommand = cmd.callback;
       if (cmd.id === "preview-markers") plugin.preview = cmd.callback;
     },
     registerEditorExtension: (ext) => (plugin.cmExt = ext),
@@ -1137,6 +1138,29 @@ lemma: λόγος
   };
   plugin.app.workspace.onLayoutReady = noop;
   await plugin.onload();
+  // 模拟阅读模式完全没有编辑器：打开预览不写入，外部更改必须阻止提交。
+  {
+    const draft = await vault.create(
+      "01 Reading/Athenaze/Book I/ATH-1-01β.md",
+      "\n# ὁ Δικαιόπολις（β）\nὁ Δικαιόπολις πονεῖ.",
+    );
+    const original = draft.raw;
+    plugin.app.workspace.getActiveViewOfType = () => ({
+      file: draft,
+      getMode: () => "preview",
+    });
+    await plugin.convertCommand();
+    assert.equal(draft.raw, original);
+    draft.raw += " ὁ ἥλιος.";
+    await assert.rejects(ok(), /原稿已变化/);
+    assert.equal(draft.raw, original + " ὁ ἥλιος.");
+    await plugin.convertCommand();
+    await ok();
+    assert.equal(draft.raw.match(/\^lx-/g).length, 2);
+    assert(draft.raw.includes("# ὁ Δικαιόπολις（β）"));
+    files.delete(draft.path);
+    console.log("PASS: 阅读模式命令、分句预览、并发修改保护和原地转换");
+  }
   // 走真实 modify 监听和防抖定时器，不直接调用 refresh，避免掩盖自动刷新失效。
   {
     mock.MarkdownView = class {};

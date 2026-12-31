@@ -3410,7 +3410,16 @@ ${detail}`);
       callback: () => this.importer()
     });
     this.addRibbonIcon("book-open", "Mo\xFBsa \xB7 \u5BFC\u5165\u8BFE\u6587", () => this.importer());
-    action("convert-reading", "\u539F\u5730\u8F6C\u6362\u4E3A\u9605\u8BFB\u7B14\u8BB0", (v) => this.convert(v));
+    this.addCommand({
+      id: "convert-reading",
+      name: "\u539F\u5730\u8F6C\u6362\u4E3A\u9605\u8BFB\u7B14\u8BB0\uFF08Mo\xFBsa \u8BFE\u6587\uFF09",
+      callback: () => {
+        const view = this.app.workspace.getActiveViewOfType(import_obsidian5.MarkdownView);
+        if (!view?.file)
+          return void new import_obsidian5.Notice("\u8BF7\u5148\u6253\u5F00 01 Reading \u5185\u7684\u8BFE\u6587\u539F\u7A3F");
+        return this.convert(view).catch(problem);
+      }
+    });
     action("word", "\u9009\u8BCD\uFF1A\u6536\u5F55\u8BCD\u5F62\u6216\u6D88\u6B67", (v) => this.word(v));
     action("edit-form", "\u9009\u8BCD\uFF1A\u4FEE\u6B63\u5173\u8054\u6216\u8865\u5145\u5F62\u6001", (v) => this.word(v, true));
     action("sentence", "\u6458\u5F55\u4F8B\u53E5\uFF1A\u9009\u533A\u6216\u5F53\u524D\u6574\u53E5", (v) => this.extract(v));
@@ -3425,10 +3434,11 @@ ${detail}`);
   }
   // 直接转换当前编辑器，不创建第二份阅读文件。仅处理纯文本，复杂 Markdown 交由用户先划分正文。
   async convert(v) {
-    const f = v.file, ed = v.editor, raw = ed.getValue();
+    const f = v.file;
     if (!f?.path.startsWith(texts))
       throw Error("\u8BF7\u5148\u5728 01 Reading \u5185\u6253\u5F00\u539F\u6587\u7B14\u8BB0");
-    const path = f.path;
+    const path = f.path, preview = v.getMode?.() === "preview";
+    const raw = preview ? await this.v().read(f) : v.editor.getValue();
     if (raw.includes(start) || sentences(raw).length)
       throw Error("\u5DF2\u6709\u9605\u8BFB\u7ED3\u6784\u6216\u53E5\u5757\uFF0C\u4E0D\u91CD\u590D\u8F6C\u6362");
     if (this.v().getMarkdownFiles().some((x) => x !== f && norm(x.basename) === norm(f.basename)))
@@ -3469,16 +3479,25 @@ ${detail}`);
       }
       result = summarize(f.basename, result, db);
       const check = () => {
-        if (v.file !== f || f.path !== path || ed.getValue() !== raw)
-          throw Error("\u9884\u89C8\u671F\u95F4\u539F\u7A3F\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8F6C\u6362");
+        if (v.file !== f || f.path !== path || v.getMode?.() === "preview" !== preview || !preview && v.editor.getValue() !== raw)
+          throw Error("\u9884\u89C8\u671F\u95F4\u539F\u7A3F\u6216\u89C6\u56FE\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8F6C\u6362");
       };
       check();
       const dir = this.manifest.dir + "/backups", adapter = this.v().adapter;
       if (!await adapter.exists(dir)) await adapter.mkdir(dir);
       await adapter.write(dir + "/" + f.basename + "-" + uid() + ".txt", raw);
       check();
-      ed.replaceRange(result, ed.offsetToPos(0), ed.offsetToPos(raw.length));
-      await v.save();
+      if (preview) {
+        await this.v().process(f, (current) => {
+          check();
+          if (current !== raw) throw Error("\u9884\u89C8\u671F\u95F4\u539F\u7A3F\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8F6C\u6362");
+          return result;
+        });
+      } else {
+        const ed = v.editor;
+        ed.replaceRange(result, ed.offsetToPos(0), ed.offsetToPos(raw.length));
+        await v.save();
+      }
       new import_obsidian5.Notice(`\u5DF2\u539F\u5730\u8F6C\u6362 ${lines.length} \u4E2A\u53E5\u5757`);
     });
     b.open();
