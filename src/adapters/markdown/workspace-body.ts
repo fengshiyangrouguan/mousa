@@ -13,6 +13,21 @@ export function workspaceBody(raw: string, registry: TemplateRegistry) {
     ...originRecords(raw),
     ...records(raw, "mousa:word"),
   ];
+  // 即使还没有任何形态事实，手工绑定也需要稳定的词条身份。只在首次绑定时生成。
+  const identities = [
+    ...raw.matchAll(/^<!-- mousa:id ([a-zA-Z0-9-]+) -->(?:\r?\n|$)/gm),
+  ];
+  if (
+    identities.length > 1 ||
+    identities.length !== (raw.match(/^<!-- mousa:id\b/gm) ?? []).length
+  )
+    throw Error("工作台词条 ID 损坏或重复");
+  const identity = identities[0];
+  if (identity)
+    spans.push({
+      from: identity.index!,
+      to: identity.index! + identity[0].length,
+    });
   if (range) {
     const from =
       raw.lastIndexOf("\n", range.from - range.newline.length - 1) + 1;
@@ -28,11 +43,13 @@ export function workspaceBody(raw: string, registry: TemplateRegistry) {
     tail = raw.slice(start);
   return {
     body,
+    identity: identity?.[1],
     morphology,
     join(edited: string, current: string) {
       if (current !== raw) throw Error("原文已经变化，请保留草稿并重新核对");
       if (edited === body) return raw;
       if (
+        /^<!-- mousa:id\b/m.test(edited) ||
         locateMorphology(edited) ||
         records(edited, "mousa:word").length ||
         [...originRecords(edited)].length

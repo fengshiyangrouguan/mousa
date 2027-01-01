@@ -1,3 +1,8 @@
+import { registerReader } from "./reader-ui";
+import { resolveWord, type PassageWord } from "./reading";
+import type { Analysis } from "../../src/adapters/markdown/workspace-reading";
+import { tokens } from "../../src/legacy/core";
+import { formKey } from "../../src/languages/ancient-greek/normalization";
 import { legacySample } from "./legacy-sample";
 import { LabNotes } from "./notes";
 import { WorkspacePanel } from "../../src/ui/morphology/workspace-panel";
@@ -65,6 +70,40 @@ class ConfirmDiscard extends Modal {
     this.done(this.accepted);
   }
 }
+/** 只有同一个词条下存在多个已录分析时才询问；关闭对话框则留在编辑器。 */
+class PickAnalysis extends Modal {
+  private result?: string;
+  constructor(
+    app: MarkdownView["app"],
+    private choices: Analysis[],
+    private prior: string | undefined,
+    private done: (value: string | undefined) => void,
+  ) {
+    super(app);
+  }
+  onOpen() {
+    this.setTitle(
+      this.choices.length
+        ? "本次出现使用哪种分析？"
+        : "所填词形与原文不匹配，仍只绑定词条与义项？",
+    );
+    for (const item of [
+      ...this.choices,
+      { ref: "", label: "只绑定词条与义项" },
+    ]) {
+      const button = this.contentEl.createEl("button", { text: item.label });
+      button.style.cssText = "display:block;margin:8px 0;width:100%";
+      button.classList.toggle("mod-cta", this.prior === item.ref);
+      button.onclick = () => {
+        this.result = item.ref;
+        this.close();
+      };
+    }
+  }
+  onClose() {
+    this.done(this.result);
+  }
+}
 class Probe extends Modal {
   private closed = false;
   private pane?: DocumentPane;
@@ -73,6 +112,7 @@ class Probe extends Modal {
   constructor(
     private source: MarkdownView,
     private done: () => void,
+    private at?: PassageWord,
   ) {
     super(source.app);
     this.origin = {
@@ -83,7 +123,7 @@ class Probe extends Modal {
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.8.0 · 词条工作台");
+    this.setTitle("P5.5 · Lab 0.9.0 · 词条工作台");
     void this.start().catch((error) =>
       this.contentEl.createEl("p", {
         text: `载入实验词条失败：${String(error)}`,
@@ -92,23 +132,55 @@ class Probe extends Modal {
   }
   private async start() {
     const notes = new LabNotes(this.app);
-    const candidates = await notes.load(examples);
+    const at = this.at;
+    const initial =
+      at?.form
+        .normalize("NFD")
+        .replace(/\u0300/g, "\u0301")
+        .normalize("NFC") ?? "ἀγρῷ";
+    const candidates = await notes.load(
+      examples.map((seed) =>
+        seed.isNew
+          ? { ...seed, text: seed.text.replace("ἀγρῷ", initial) }
+          : seed,
+      ),
+    );
     if (this.closed) return;
-    const session = new DocumentSession({
-      path: this.origin.file!.path,
-      sentence:
-        this.origin.text.split("\n").find((line) => line.includes("ἀγρῷ")) ??
-        "",
-      form: "ἀγρῷ",
-      ordinal: 5,
-    });
-    this.contentEl.createEl("p", { text: session.reading!.sentence });
+    const session = new DocumentSession(at);
+    let selected: Candidate | undefined = candidates[1];
+    if (at) {
+      const { chosen, candidates: hits } = resolveWord(notes.index, at);
+      selected = chosen
+        ? candidates.find((c) => c.id === chosen.note.id)
+        : hits.length
+          ? undefined
+          : candidates[0];
+      if (selected && chosen?.manual?.sense)
+        selected = { ...selected, senseId: chosen.manual.sense };
+      if (!chosen && !hits.length) {
+        // 尚无个人事实的样例只能作为检索建议，不自动绑定。
+        const suggestions = candidates.filter(
+          (c) =>
+            !c.isNew && c.keys.some((k) => formKey(k) === formKey(at.form)),
+        );
+        if (suggestions.length === 1) selected = suggestions[0];
+      }
+      const token = tokens(at.sentence).find((w) => w.ordinal === at.ordinal)!;
+      const line = this.contentEl.createEl("p");
+      line.appendText(at.sentence.slice(0, token.start));
+      line.createEl("mark", { text: at.form });
+      line.appendText(at.sentence.slice(token.end));
+      if (!selected)
+        this.contentEl.createEl("p", {
+          text: `候选：${hits.map((h) => h.note.label).join("、")}。请选择关联词条或新建。`,
+        });
+    }
     this.modalEl.style.width = "min(860px, 94vw)";
     const body = this.contentEl.createDiv();
     const panel = new WorkspacePanel(
       this.contentEl,
       { ...greekContext(), formAxis: "mood" },
-      session.reading!.form,
+      initial,
     );
     const pane = (this.pane = new DocumentPane(
       body,
@@ -120,7 +192,7 @@ class Probe extends Modal {
     this.contentEl.createEl("button", { text: "取消并核对原文" }).onclick =
       () => this.close();
     const save = this.contentEl.createEl("button", {
-      text: "保存当前实验词条",
+      text: at ? "保存词条与本次关联" : "保存当前实验词条",
       cls: "mod-cta",
     });
     save.disabled = true;
@@ -135,7 +207,28 @@ class Probe extends Modal {
         }
         save.disabled = true;
         this.contentEl.inert = true;
-        const path = await notes.save(draft);
+        const path = await notes.save(
+          draft,
+          at
+            ? {
+                at,
+                choose: (items, prior) =>
+                  new Promise((resolve) =>
+                    new PickAnalysis(this.app, items, prior, resolve).open(),
+                  ),
+                check: () => {
+                  if (
+                    this.closed ||
+                    this.source.file !== this.origin.file ||
+                    this.source.file?.path !== at.path ||
+                    this.source.editor.getValue() !== this.origin.text
+                  )
+                    throw Error("课文已变化，未写入关联，请重新定位");
+                },
+              }
+            : undefined,
+        );
+        if (!path) return;
         new Notice(`已保存 ${path}`);
         this.close();
       } catch (error) {
@@ -145,7 +238,7 @@ class Probe extends Modal {
         save.disabled = false;
       }
     };
-    await pane.show(candidates[1]);
+    if (selected) await pane.show(selected);
     save.disabled = false;
   }
   refresh() {
@@ -176,6 +269,7 @@ class Probe extends Modal {
       source.editor.setCursor(cursor);
       source.editor.scrollTo(scroll.left, scroll.top);
     }
+    if (this.at) return;
     // 给可能的延时自动保存留出时间。只比较，不回滚，避免掩盖实验失败。
     await new Promise((resolve) => window.setTimeout(resolve, 3200));
     const disk = await this.app.vault.read(file);
@@ -192,6 +286,19 @@ export default class WorkspaceLab extends Plugin {
   private probe?: Probe;
   onload() {
     registerNoteMenu(this);
+    const launch = (source: MarkdownView, word?: PassageWord) => {
+      if (this.probe) return;
+      this.probe = new Probe(
+        source,
+        () => {
+          this.probe = undefined;
+          void reload();
+        },
+        word,
+      );
+      this.probe.open();
+    };
+    const reload = registerReader(this, launch, () => !!this.probe);
     this.register(() => this.probe?.close());
     this.registerEvent(
       this.app.workspace.on("editor-change", () => this.probe?.refresh()),
@@ -209,11 +316,7 @@ export default class WorkspaceLab extends Plugin {
           new Notice("请先在编辑模式打开隔离库中的试读.md");
           return;
         }
-        if (this.probe) return;
-        this.probe = new Probe(source, () => {
-          this.probe = undefined;
-        });
-        this.probe.open();
+        launch(source);
       },
     });
   }

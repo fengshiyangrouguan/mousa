@@ -56,7 +56,11 @@ function inspect(
     for (const space of morphology?.spaces ?? [])
       if (!workspaceOwner(registry, space))
         throw Error("历史空间未确定词性归属，不可用实验版改写");
+  if (legacy && split.identity) throw Error("同一篇词条不能有两套身份");
+  if (split.identity)
+    verifyLegacyReferences(raw, split.identity, morphology ?? { spaces: [] });
   const note = {
+    lexemeId: legacy?.id ?? split.identity,
     text: (legacy?.text ?? body).replace(/\r\n/g, "\n"),
     morphology,
     owners: legacy?.owners,
@@ -219,15 +223,15 @@ export function saveWorkspaceNote(
       : (legacy?.header ?? "") + draft.text.replace(/\r?\n/g, nl);
   let joined = split.join(visible, current);
   if (
-    !legacy &&
+    !loaded.lexemeId &&
     [...draft.edits()].some(({ form }) => form.source) &&
     /^<!-- (?:mousa:(?:first|word)|lexis:form)\b/m.test(snapshot)
   )
     throw Error("此词条含历史引用，请在原编辑器中纠错");
-  if (legacy) {
+  if (loaded.lexemeId) {
     for (const { form } of draft.edits()) {
       if (!form.source) continue;
-      const base = { lexemeId: legacy.id, spaceId: form.spaceId };
+      const base = { lexemeId: loaded.lexemeId, spaceId: form.spaceId };
       const ref = referenceKey({ ...base, coordinate: form.source.at });
       const old = loaded.morphology?.spaces
         .find((space) => space.id === form.spaceId)
@@ -261,7 +265,7 @@ export function saveWorkspaceNote(
           applyEdits(data, draft, rules, legacy),
         )
       : joined;
-    if (legacy) inspect(result, registry, rules);
+    if (loaded.lexemeId) inspect(result, registry, rules);
     return result;
   }
   if (!draft.editedParts.length) return joined;

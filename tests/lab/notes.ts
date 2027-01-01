@@ -1,3 +1,17 @@
+import {
+  clearOccurrence,
+  planOccurrence,
+  workspaceFacts,
+  type Analysis,
+  type Occurrence,
+} from "../../src/adapters/markdown/workspace-reading";
+import { formKey } from "../../src/languages/ancient-greek/normalization";
+import { resolveWord, type NoteHit } from "./reading";
+export interface BindingRequest {
+  at: Occurrence;
+  choose: (items: Analysis[], prior?: string) => Promise<string | undefined>;
+  check: () => void;
+}
 import type { App, TFile } from "obsidian";
 import type { DocumentDraft } from "../../src/application/document-session";
 import type { Candidate } from "../../src/ui/lexicon/document-pane";
@@ -25,9 +39,12 @@ function lemmaOf(text: string) {
 }
 const pathFor = (lemma: string) => `${folder}/${prefix}${lemma}.md`;
 export class LabNotes {
+  readonly index: NoteHit[] = [];
   private snapshots = new Map<string, Snapshot>();
   constructor(private app: App) {}
   async load(seeds: Candidate[]) {
+    this.index.length = 0;
+    this.snapshots.clear();
     const { vault } = this.app;
     const list: Candidate[] = [];
     const files = vault
@@ -48,6 +65,22 @@ export class LabNotes {
       for (const space of note.morphology?.spaces ?? [])
         for (const cell of space.cells)
           keys.push(...greekSpellings(cell.pattern));
+      if (file) {
+        if (
+          note.lexemeId &&
+          this.index.some((n) => n.facts.id === note.lexemeId)
+        )
+          throw Error("发现重复词条 ID，请检查实验词典");
+        this.index.push({
+          id: seed.id,
+          path: file.path,
+          label,
+          facts: workspaceFacts(raw, {
+            ...greekContext(),
+            spellings: greekSpellings,
+          }),
+        });
+      }
       this.snapshots.set(seed.id, { raw, file, path });
       list.push({
         ...seed,
@@ -55,7 +88,9 @@ export class LabNotes {
         path,
         label,
         keys,
-        senseId: senses(note.text)[0]?.id,
+        senseId:
+          senses(note.text).find((s) => s.id === "01")?.id ??
+          senses(note.text)[0]?.id,
       });
     };
     for (const seed of seeds)
@@ -73,16 +108,54 @@ export class LabNotes {
         );
     return list;
   }
-  async save(draft: DocumentDraft) {
+  async clear(at: Occurrence) {
+    const match = resolveWord(this.index, at).chosen;
+    if (!match?.manual) throw Error("没有人工指定的关联");
+    const entry = this.snapshots.get(match.note.id)!;
+    return this.write(entry, match.note.path, clearOccurrence(entry.raw, at));
+  }
+  async save(draft: DocumentDraft, binding?: BindingRequest) {
     const entry = this.snapshots.get(draft.original.id);
     if (!entry) throw Error("候选已失效");
-    const { vault, workspace } = this.app;
     const path = entry.path ?? pathFor(lemmaOf(draft.text));
-    const result = saveWorkspaceNote(entry.raw, entry.raw, draft, {
+    let result = saveWorkspaceNote(entry.raw, entry.raw, draft, {
       ...greekContext(),
       spellings: greekSpellings,
     });
     lemmaOf(draft.text);
+    if (binding) {
+      const { at, choose, check } = binding;
+      const current = resolveWord(this.index, at).chosen;
+      if (current?.manual && current.note.id !== draft.original.id)
+        throw Error("请先在原词条清除本次关联，再改绑其他词条");
+      const plan = planOccurrence(
+        result,
+        at,
+        formKey(at.form),
+        draft.senseId ?? "",
+        { ...greekContext(), spellings: greekSpellings },
+        crypto.randomUUID(),
+      );
+      // 用户可能顺手填写了其他词形。允许保存这些知识，但不能把它们
+      // 误当成本句分析，也不能悄悄降级为只绑定义项。
+      const mismatch = !plan.analyses.length && draft.editedParts.length > 0;
+      const ref =
+        plan.analyses.length > 1 || mismatch
+          ? await choose(plan.analyses, plan.prior)
+          : (plan.analyses[0]?.ref ?? "");
+      if (ref === undefined) return;
+      check();
+      result = plan.commit(ref);
+    }
+    return this.write(entry, path, result, binding?.check);
+  }
+  private async write(
+    entry: Snapshot,
+    path: string,
+    result: string,
+    check?: () => void,
+  ) {
+    const { vault, workspace } = this.app;
     if (entry.file) {
       const file = entry.file;
       if (file.path !== path || vault.getFileByPath(path) !== file)
@@ -95,6 +168,7 @@ export class LabNotes {
       )
         throw Error("请先关闭单独打开的实验词条，再保存草稿");
       await vault.process(file, (current) => {
+        check?.();
         if (file.path !== path || current !== entry.raw)
           throw Error("原文已变化，未覆盖文件，草稿仍在");
         return result;
@@ -104,6 +178,7 @@ export class LabNotes {
         throw Error("目标文件已存在，请选择已有词条");
       if (!vault.getAbstractFileByPath(folder))
         await vault.createFolder(folder);
+      check?.();
       await vault.create(path, result);
     }
     return path;

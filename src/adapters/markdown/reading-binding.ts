@@ -26,7 +26,28 @@ export function bindReading(
     throw Error("请选择有效的格位");
   if (!data.lexeme.senses.some((s) => s.id === sense))
     throw Error("请选择有效的义项");
-  const { raw } = data;
+  return writeOccurrence(
+    data.raw,
+    word,
+    block,
+    source,
+    { ref, sense, added },
+    data.origins,
+    entry.senseUnits,
+  );
+}
+
+/** 与 P5 共用注释格式及首见去重规则。调用方先在最终格位快照中验证候选与义项。 */
+export function writeOccurrence(
+  raw: string,
+  word: { form: string; ordinal: number },
+  block: string,
+  source: string,
+  choice: { ref: string; sense: string; added: readonly string[] },
+  forms: { has(key: string): boolean },
+  meanings: { has(key: string): boolean },
+) {
+  const { ref, sense, added } = choice;
   const nl = raw.includes("\r\n") ? "\r\n" : "\n";
   const existing = records(raw, "mousa:word").filter(
     (r) => r.id === block && r.ordinal === word.ordinal,
@@ -39,9 +60,9 @@ export function bindReading(
     : raw + (raw.endsWith("\n") ? "" : nl) + line + nl;
   // 首见由提交推导，重复提交既不搬迁旧来源，也不为尚未消歧的候选伪造学习记录。
   for (const id of new Set([...added, ...(ref ? [ref] : [])]))
-    if (!data.origins.has(id))
+    if (!forms.has(id))
       result += encodeOrigin(["form", id, source, block, word.ordinal]) + nl;
-  if (!entry.senseUnits.has(sense))
+  if (!meanings.has(sense))
     result += encodeOrigin(["sense", sense, source, block, word.ordinal]) + nl;
   return result;
 }
