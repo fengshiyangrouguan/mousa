@@ -1,5 +1,5 @@
 // 范式仅是解释性知识。这里不生成任何新词形，也不把范式表交给词形识别器。
-import { key } from "../adapters/markdown/links";
+import { key } from "./links";
 export const stems = "03 Morphology/Stems/",
   paradigms = "03 Morphology/Paradigms/Verbs/",
   relations = "06 Relations/构词关系.md";

@@ -5,10 +5,10 @@ import { createLexeme } from "../domain/lexicon/lexeme";
 import { recordDraft } from "../domain/morphology/record-draft";
 import { encodeMorphology } from "../adapters/markdown/morphology-codec";
 import { GreekFormIndex } from "../languages/ancient-greek/structured-index";
-import { parseLegacyEntry } from "../adapters/markdown/legacy-entry";
+import { parseLegacyEntry } from "./legacy-entry";
 import type { Coordinate } from "../domain/morphology/space";
 import type { CellReference } from "../domain/morphology/data";
-import type { Doc } from "../legacy/lesson";
+import type { Doc } from "../application/lesson";
 
 // 冻结旧版词汇表，不能通过当前 UI 的译文反推历史表格。解析只在迁移边界进行。
 const parts: Record<string, string> = {

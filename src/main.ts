@@ -1,6 +1,6 @@
 import { meta, indexEntry } from "./adapters/obsidian/entry-snapshot";
 import { registerNoteMenu } from "./adapters/obsidian/note-callout";
-import { readingIndex } from "./application/reading-index";
+import { readingIndex, type Index } from "./application/reading-index";
 
 import { lessonEntry } from "./adapters/markdown/lesson-entry";
 import { mountMorphologyEditor } from "./ui/morphology/table-editor";
@@ -10,7 +10,7 @@ import {
   registerMorphology,
   readEntryTemplate,
 } from "./adapters/obsidian/morphology";
-import { skipLegacyProcessing } from "./adapters/markdown/morphology-block";
+import { hasStructuredMarkers } from "./adapters/markdown/morphology-block";
 import { Box, problem } from "./ui/components/box";
 import { field, append } from "./adapters/markdown/metadata-field";
 import { mountCoverage } from "./ui/reading/coverage";
@@ -20,13 +20,11 @@ import { cleanLegacy } from "./ui/relations/clean-legacy";
 import { originRecords } from "./adapters/markdown/origins";
 import { lexemeQuery } from "./ui/lexicon/search";
 import { searchKey } from "./languages/ancient-greek/search-key";
-import { usage } from "./adapters/markdown/supplements";
 import {
   records,
   sameOccurrence,
   type WordRecord,
 } from "./adapters/markdown/word-records";
-import { legacyAnalyses, hasNominalFields } from "./legacy/lexicon-policy";
 import { senses } from "./adapters/markdown/senses";
 import { markDual } from "./ui/lexicon/form-table";
 import { projection, renderBlock } from "./ui/reading/reading-renderer";
@@ -46,7 +44,6 @@ import {
   type HoverEntry,
 } from "./presentation/models/hover-card";
 import type { MarkdownFileInfo } from "obsidian";
-import type { Word } from "./legacy/core";
 type Intent = { pick: PickRange; editor?: MarkdownFileInfo };
 type TaskContext = {
   raw: string;
@@ -66,19 +63,16 @@ import {
   setEdge,
   rows,
   parents,
-} from "./legacy/paradigm";
+} from "./adapters/markdown/paradigm";
 import {
   key,
-  lessonForms,
-  lessonFormKey,
   target as sourceTarget,
-  meaning,
   Relations,
   Doc,
   page,
   summarize,
   start,
-} from "./legacy/lesson";
+} from "./application/lesson";
 import {
   Plugin,
   Notice,
@@ -88,15 +82,15 @@ import {
   normalizePath,
 } from "obsidian";
 import {
-  Index,
+  type Word,
   cut,
   tokens,
   sentences,
   excerpt,
   simple,
-  norm,
   strip,
-} from "./legacy/core";
+} from "./adapters/markdown/reading-text";
+import { norm } from "./languages/ancient-greek/normalization";
 const lex = "02 Lexicon/",
   texts = "01 Reading/",
   examples = "07 Corpus/Sentences/",
@@ -140,15 +134,7 @@ export default class Mousa extends Plugin {
   private async loadReading() {
     const version = ++this.dataVersion;
     const db = await this.relations();
-    // 阅读模式的单个渲染片段拿不到课末学习事件。每次索引更新只解析一次每篇课文。
-    await Promise.all(
-      this.files(texts).map(async (file) => {
-        db.learned.set(
-          file.path,
-          lessonForms(await this.v().cachedRead(file), db.index),
-        );
-      }),
-    );
+    // 词形首见已按坐标保存在词条中，刷新阅读视图无需再遍历课文读取事件。
     if (this.readingStopped || version !== this.dataVersion) return;
     this.closeTools();
     this.readingDB = db;
@@ -223,7 +209,7 @@ export default class Mousa extends Plugin {
     const context = await this.intentContext(intent);
     if (action === "extract") return this.extractAt(context);
     if (action === "related") return this.relatedAt(context);
-    return this.wordAt(context, action === "edit");
+    return this.wordAt(context);
   }
   // 关联管理以单个词次为边界。即使同一句中重复出现相同词形，也不批量操作。
   private async manageWord(intent: Intent) {
@@ -234,7 +220,6 @@ export default class Mousa extends Plugin {
     const match = sameOccurrence(id, w);
     const index = await this.index();
     const manual = index.entries.filter((e) => e.occurrences.some(match));
-    const events = records(ctx.raw, "lexis:form").filter(match);
     const current =
       sourceTarget(w.target) || index.resolveWord(w, id)?.entry.name;
     const b = new Box(this.app, `管理关联 · ${w.form} · 第 ${w.ordinal} 词`);
@@ -282,17 +267,12 @@ export default class Mousa extends Plugin {
       );
     if (!manual.length) b.note("没有人工指定，按原文链接或词形表匹配。");
     for (const entry of manual) {
-      if (!entry.structured) {
-        b.note(`${entry.name} · 旧格式只读，请先迁移`);
-        continue;
-      }
       const file = this.file(lex + entry.name + ".md");
       const raw = await this.v().read(file);
       for (const rec of records(raw, "mousa:word").filter(match)) {
-        const label =
-          entry.structured && rec.label
-            ? (entry.structured.labels.get(rec.label) ?? "已失效格位")
-            : rec.label;
+        const label = rec.label
+          ? (entry.structured.labels.get(rec.label) ?? "已失效格位")
+          : rec.label;
         b.note(
           `${entry.name} · ${label || "仅指定词条"}${rec.sense ? " · 义项 " + rec.sense : ""}`,
         );
@@ -307,13 +287,12 @@ export default class Mousa extends Plugin {
     }
     b.button("修改分析或补充形态", async () => {
       await ctx.check();
-      await this.wordAt(ctx, true);
+      await this.wordAt(ctx);
     });
     b.contentEl.createEl("h4", { text: "本次学习记录" });
     let structuredEvents = 0;
     for (const entry of index.entries) {
       const data = entry.structured;
-      if (!data) continue;
       for (const { origin, from, to } of originRecords(data.raw)) {
         const [kind, ref, unit, block, ordinal] = origin;
         if (
@@ -337,9 +316,8 @@ export default class Mousa extends Plugin {
         structuredEvents++;
       }
     }
-    if (!events.length && !structuredEvents)
+    if (!structuredEvents)
       b.note("这次出现没有学习记录。其他位置的记录不会在这里显示。");
-    if (events.length) b.note("旧课文学习事件只读，请先迁移。");
     await ctx.check();
     b.open();
   }
@@ -399,12 +377,13 @@ export default class Mousa extends Plugin {
           : this.readingDB?.index.entries.find((e) => e.name === file.basename);
       // 新建后视图可能比共享索引先刷新；同一路径解码结构化笔记，不能回落到旧词头解析。
       const fallback =
-        !cached || (cached.structured && cached.structured.raw !== raw)
+        !cached || cached.structured.raw !== raw
           ? readingIndex([entry])
           : undefined;
       const indexed = fallback ? fallback.entries[0] : cached;
-      const structured = indexed?.structured;
-      const lemma = structured?.lexeme.lemma || data.lemma || file.basename;
+      if (!indexed) return;
+      const structured = indexed.structured;
+      const lemma = structured.lexeme.lemma;
       const bound =
         anchorLink.match(/^#\^sense-(\d+)$/)?.[1] ||
         (intent && activeWord
@@ -412,7 +391,7 @@ export default class Mousa extends Plugin {
               sameOccurrence(intent.pick.first.id, activeWord),
             )?.sense
           : "");
-      // 自动扫描只应用默认义项，不批量写入人工绑定；历史未编号词条仍可显示原有释义。
+      // 自动扫描只应用默认义项，不批量写入人工绑定。
       const list = senses(raw);
       const edgeFile = this.v().getAbstractFileByPath(relations);
       const parentNames =
@@ -425,14 +404,12 @@ export default class Mousa extends Plugin {
         (h) => h.entry.name === file.basename,
       );
       const boundRef =
-        structured && intent && activeWord
-          ? indexed?.occurrences.find(
+        intent && activeWord
+          ? indexed.occurrences.find(
               sameOccurrence(intent.pick.first.id, activeWord),
             )?.label
           : undefined;
-      const labels = structured
-        ? evidence.map((h) => h.label)
-        : legacyAnalyses(evidence.map((h) => h.label));
+      const labels = evidence.map((h) => h.label);
       detail = {
         form,
         lemma,
@@ -441,25 +418,15 @@ export default class Mousa extends Plugin {
         evidence,
         parents: parentNames,
         senses: list,
-        attributes: structured
-          ? [indexed!.pos, structured.gender, structured.declension]
-          : [
-              data.词性,
-              ...(hasNominalFields(data.词性) ? [data.性, data.变格法] : []),
-            ],
-        fallback: list.length
-          ? { zh: "", en: "" }
-          : { zh: meaning(entry), en: meaning(entry, true) },
-        explanation: structured
-          ? [
-              ...new Set(
-                evidence
-                  .filter((h) => h.ref && (!boundRef || h.ref === boundRef))
-                  .map((h) => structured.facts.get(h.ref!)?.cell.note)
-                  .filter((note) => note && !labels.includes(note)),
-              ),
-            ].join("；")
-          : usage(raw, form || ""),
+        attributes: [indexed.pos, structured.gender, structured.declension],
+        explanation: [
+          ...new Set(
+            evidence
+              .filter((h) => !boundRef || h.ref === boundRef)
+              .map((h) => structured.facts.get(h.ref)?.cell.note)
+              .filter((note) => note && !labels.includes(note)),
+          ),
+        ].join("；"),
         chosen: selection ? hit?.label : target.dataset.mousaAnalysis,
       };
     }
@@ -635,9 +602,7 @@ export default class Mousa extends Plugin {
       !stem &&
       !(
         f.path.startsWith(lex) &&
-        (info.partOfSpeech === "verb" ||
-          info.词性 === "动词" ||
-          info.tags?.includes("动词"))
+        (info.partOfSpeech === "verb" || info.tags?.includes("动词"))
       )
     )
       throw Error("请打开动词或动词词干");
@@ -700,7 +665,7 @@ export default class Mousa extends Plugin {
     for (const file of [...this.files(lex), ...this.files(examples)]) {
       const raw = await vault.cachedRead(file);
       // 旧词条只读。结构化笔记只修复首见属性和隐藏来源，不触碰形态块。
-      const structured = skipLegacyProcessing(raw);
+      const structured = hasStructuredMarkers(raw);
       if (file.path.startsWith(lex) && !structured) continue;
       if (structured) {
         if (!raw.includes("<!-- mousa:first ") && !raw.includes("首见例句:"))
@@ -1056,7 +1021,7 @@ export default class Mousa extends Plugin {
       },
     });
     action("word", "选词：收录词形或消歧", (v) => this.word(v));
-    action("edit-form", "选词：修正关联或补充形态", (v) => this.word(v, true));
+    action("edit-form", "选词：修正关联或补充形态", (v) => this.word(v));
     action("sentence", "摘录例句：选区或当前整句", (v) => this.extract(v));
     action("related", "查看关联例句（当前句或选区）", (v) => this.related(v));
     action("scan", "重新匹配已填词形", (v) => this.scan(v));
@@ -1269,10 +1234,10 @@ export default class Mousa extends Plugin {
     );
     new Notice(`匹配到 ${count} 个词次，未写入正文。`);
   }
-  async word(v: MarkdownView, edit = false) {
-    return this.wordAt(this.context(v), edit);
+  async word(v: MarkdownView) {
+    return this.wordAt(this.context(v));
   }
-  private async wordAt({ row, f, a, z, check }: TaskContext, edit = false) {
+  private async wordAt({ row, f, a, z, check }: TaskContext) {
     if (!row) throw Error("请在句内选词");
     const words = tokens(row.line);
     const ws = words.filter((w) =>
@@ -1288,24 +1253,6 @@ export default class Mousa extends Plugin {
     const resolved = idx.resolveWord(w, row.id);
     const current = sourceTarget(w.target) || resolved?.entry.name || "";
     const exact = [...new Set(hits.map((h) => h.entry.name))];
-    const known = resolved?.entry.structured
-      ? []
-      : legacyAnalyses(
-          hits.filter((h) => !h.entry.structured).map((h) => h.label),
-        );
-    // 已知单解不打断阅读；明确执行修正命令，才展示编辑入口。
-    if (
-      !edit &&
-      exact.length === 1 &&
-      current === exact[0] &&
-      !resolved?.entry.structured &&
-      known.length === 1
-    ) {
-      new Notice(
-        `${w.form} → ${current} · ${known[0]}。如需更改，请使用「选词：修正关联或补充形态」。`,
-      );
-      return;
-    }
     const b = new Box(this.app, `${w.form} · 第 ${w.ordinal} 词`);
     b.contentEl.addClass("mousa-word-card");
     // 用本次词序对应的源码区间标出上下文；重复词不能用字符串查找第一个匹配。
@@ -1329,9 +1276,7 @@ export default class Mousa extends Plugin {
     const keys = new Map(
       idx.entries.map((e) => [
         e.name,
-        [e.name, e.structured?.lexeme.lemma || e.name, ...e.forms.keys()].map(
-          searchKey,
-        ),
+        [e.name, e.structured.lexeme.lemma, ...e.forms.keys()].map(searchKey),
       ]),
     );
     if (current) existing.value = current;
@@ -1618,7 +1563,7 @@ export default class Mousa extends Plugin {
                 : whole,
         );
       const src = await this.v().read(note);
-      if (note.path.startsWith(lex) && !skipLegacyProcessing(src)) continue;
+      if (note.path.startsWith(lex) && !hasStructuredMarkers(src)) continue;
       if (patch(src) !== src) await this.v().process(note, patch);
     }
   }

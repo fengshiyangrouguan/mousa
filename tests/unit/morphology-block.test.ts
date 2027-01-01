@@ -9,9 +9,9 @@ import {
   readMorphology,
   createMorphologyBlock,
   editMorphology,
-  skipLegacyProcessing,
+  hasStructuredMarkers,
 } from "../../src/adapters/markdown/morphology-block";
-import { parseLegacyEntry } from "../../src/adapters/markdown/legacy-entry";
+import { parseLegacyEntry } from "../../src/migrations/legacy-entry";
 import { projectSpace } from "../../src/domain/morphology/projection";
 
 const { registry } = loadTemplates(greekSource);
@@ -179,7 +179,7 @@ for (const text of [
   "# οὐ\n<!-- mousa:id -->",
   block(noun).slice(0, -3),
 ]) {
-  assert(skipLegacyProcessing(text));
+  assert(hasStructuredMarkers(text));
   assert.equal(parseLegacyEntry("οὐ", text, { lemma: "οὐ" }), null);
 }
 assert.equal(

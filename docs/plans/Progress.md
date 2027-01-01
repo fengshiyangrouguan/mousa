@@ -16,9 +16,9 @@ Git 标签 `pre-morphology-v03` 固定开发快照，包括阅读模式原地转
 
 ## P0.5 · 目录和职责
 
-`415432e` 仅移动 25 个插件模块、修复导入与开发入口，同参数压缩后的插件字节散列与搬迁前一致。`fb0664e` 才开始拆职责。先看 [src/main.ts](../../src/main.ts) 的 `onload()`，沿 `wordAt()` 读到[弹窗](../../src/ui/components/box.ts)和旧表写入器（`legacy-writer.ts` 已在 P5 删除，现见[结构化写入流程](../code/Write.md)）。保存后，词条由[旧格式解析器](../../src/adapters/markdown/legacy-entry.ts)解析，课文汇总仍走 [legacy/lesson.ts](../../src/legacy/lesson.ts)。旧文件保留必要的转导出，避免一次重写全部消费者。
+`415432e` 仅移动 25 个插件模块、修复导入与开发入口，同参数压缩后的插件字节散列与搬迁前一致。`fb0664e` 才开始拆职责。先看 [src/main.ts](../../src/main.ts) 的 `onload()`，沿 `wordAt()` 读到[弹窗](../../src/ui/components/box.ts)和旧表写入器（`legacy-writer.ts` 已在 P5 删除，现见[结构化写入流程](../code/Write.md)）。P7 第二轮后，正式词条从 [readingIndex](../../src/application/reading-index.ts) 读取，课文汇总由 [lesson.ts](../../src/application/lesson.ts) 完成。旧解析器仅供离线迁移。
 
-`src/legacy/` 是明确的过渡区域，不是新领域模型。主类仍负责表单编排、刷新和部分持久化操作，未声称已经变成纯装配入口。旧 `fix.py`、`deploy030.py` 和 `migrate.py` 是历史快照工具，引用搬迁前的路径，并非当前构建流程，切勿在正式库执行。日常使用 `npm test`，仅在需要交付时执行 `npm run build`。
+`src/legacy/` 已移除。主类仍负责表单编排、刷新和部分持久化操作，未声称已经变成纯装配入口。旧 `fix.py`、`deploy030.py` 和 `migrate.py` 是历史快照工具，引用搬迁前的路径，并非当前构建流程，切勿在正式库执行。日常使用 `npm test`，仅在需要交付时执行 `npm run build`。
 
 ## P1 · 定义层和稀疏实例已通过独立测试
 

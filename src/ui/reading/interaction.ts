@@ -1,13 +1,13 @@
 import catalog from "../../../markers.json";
-import { Index, sentences, tokens } from "../../legacy/core";
+import type { Index } from "../../application/reading-index";
+import { sentences, tokens } from "../../adapters/markdown/reading-text";
 import {
   key,
   target,
   Relations,
   occurrenceSense,
   lessonReadings,
-  isLessonWord,
-} from "../../legacy/lesson";
+} from "../../application/lesson";
 
 // 阅读模式来自 DOM Range，编辑模式来自 CodeMirror。两者在此处以后只传句块和 UTF-16 范围。
 // 不保存屏幕坐标或全篇词序；同一句前面插入段落不影响定位。文本变化后停止写入。
@@ -40,7 +40,6 @@ export function wordData(
   source: string,
   id: string,
   word: ReturnType<typeof tokens>[number],
-  learned?: ReadonlySet<string>,
 ) {
   const hit = index.resolveWord(word, id);
   // 显式词条链接优先于拼写推断；义项锚点只负责导航，不混进词条文件名。
@@ -56,22 +55,14 @@ export function wordData(
       entry,
       source,
       entry &&
-        (!entry.structured && !learned?.size
-          ? isLessonWord(
-              entry,
-              source,
-              occurrenceSense(entry, id, word),
-              word.form,
-            )
-          : lessonReadings(
-              index,
-              entry,
-              word,
-              id,
-              source,
-              occurrenceSense(entry, id, word),
-              learned,
-            ).length > 0),
+        lessonReadings(
+          index,
+          entry,
+          word,
+          id,
+          source,
+          occurrenceSense(entry, id, word),
+        ).length > 0,
     ),
     "data-mousa-key": `${id}:${word.ordinal}:${word.form}`,
     "data-mousa-file": file,

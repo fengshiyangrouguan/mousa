@@ -8,37 +8,63 @@
 
 ## 定位实现
 
-[`Hit`](../../../src/languages/ancient-greek/form-index.ts#L5) · [`Index`](../../../src/languages/ancient-greek/form-index.ts#L19) · [`constructor`](../../../src/languages/ancient-greek/form-index.ts#L25) · [`get`](../../../src/languages/ancient-greek/form-index.ts#L66) · [`candidates`](../../../src/languages/ancient-greek/form-index.ts#L69) · [`picks`](../../../src/languages/ancient-greek/form-index.ts#L93) · [`matches`](../../../src/languages/ancient-greek/form-index.ts#L106) · [`resolveWord`](../../../src/languages/ancient-greek/form-index.ts#L139) · [`resolve`](../../../src/languages/ancient-greek/form-index.ts#L151)
+[`LookupEntry`](../../../src/languages/ancient-greek/form-index.ts#L5) · [`Hit`](../../../src/languages/ancient-greek/form-index.ts#L25) · [`Index`](../../../src/languages/ancient-greek/form-index.ts#L40)
 
 ## 类型与签名
 
 ```ts
-import type { Entry, Word } from "../../legacy/core";
 import type { Variant } from "./pattern-compiler";
-export type Hit = {
-    entry: Entry;
+/** 词形匹配只依赖拼写、引用和词次，不需要知道词条从什么文件恢复。离线预检也复用同一匹配规则。 */
+export type LookupEntry = {
+    structured?: {
+        labels: Map<string, string>;
+    };
+    name: string;
+    occurrences: {
+        id: string;
+        ordinal: number;
+        form: string;
+        label: string;
+        sense?: string;
+    }[];
+    firstUnit: string;
+    senseUnits: Map<string, string>;
+    pos: string;
+    formOrder: Map<string, number>;
+    forms: Map<string, Map<string, Variant[]>>;
+};
+type Token = {
+    form: string;
+    ordinal: number;
+    next?: string;
+};
+export type Hit<T extends LookupEntry> = {
+    entry: T;
     label: string;
+    ref: string;
     variants: Variant[];
     host?: string;
     candidateOnly?: boolean;
 };
-export declare class Index {
-    entries: Entry[];
-    exact: Map<string, Hit[]>;
+export declare class Index<T extends LookupEntry> {
+    entries: T[];
+    readonly issues: string[];
+    exact: Map<string, Hit<T>[]>;
     private contrasts;
     private byBlock;
-    constructor(entries: Entry[]);
-    get(s: string): Hit[];
+    constructor(entries: T[], issues?: string[]);
+    get(s: string): Hit<T>[];
     candidates(s: string): string[];
     private picks;
-    matches(word: Pick<Word, "form" | "ordinal" | "next">, id?: string): Hit[];
-    resolveWord(word: Pick<Word, "form" | "ordinal" | "next">, id?: string): {
-        entry: Entry;
+    matches(word: Token, id?: string): Hit<T>[];
+    resolveWord(word: Token, id?: string): {
+        entry: T;
         label: string;
     } | undefined;
     resolve(form: string, id?: string, ordinal?: number): {
-        entry: Entry;
+        entry: T;
         label: string;
     } | undefined;
 }
+export {};
 ```

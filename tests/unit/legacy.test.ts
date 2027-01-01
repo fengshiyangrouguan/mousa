@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
-import { parseLegacyEntry } from "../../src/adapters/markdown/legacy-entry";
-import { formKey } from "../../src/legacy/core";
+import { parseLegacyEntry } from "../../src/migrations/legacy-entry";
+import { formKey } from "../../src/languages/ancient-greek/normalization";
 import { legacyCases } from "../fixtures/legacy";
 
 // 锁定原始表头、旧标签与拼写展开结果。迁移后的显示可以改变，不能丢掉原始证据。

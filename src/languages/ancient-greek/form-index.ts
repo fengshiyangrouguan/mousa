@@ -1,11 +1,31 @@
-import type { Entry, Word } from "../../legacy/core";
 import type { Variant } from "./pattern-compiler";
 import { accentGroup, formKey } from "./normalization";
 import { hostForm } from "./context-resolver";
-export type Hit = {
-  entry: Entry;
+/** 词形匹配只依赖拼写、引用和词次，不需要知道词条从什么文件恢复。离线预检也复用同一匹配规则。 */
+export type LookupEntry = {
+  structured?: { labels: Map<string, string> };
+  name: string;
+  // 只在词条侧记录首见位置或人工消歧。词序与原词必须同时吻合，避免改句后错配。
+  occurrences: {
+    id: string;
+    ordinal: number;
+    form: string;
+    label: string;
+    sense?: string;
+  }[];
+  firstUnit: string;
+  senseUnits: Map<string, string>;
+  pos: string;
+  // 记住声明顺序而不是展开后各拼写的索引顺序。词典形优先，其余形式按模板顺序展示。
+  formOrder: Map<string, number>;
+  forms: Map<string, Map<string, Variant[]>>;
+};
+// 匹配只需要词序、原形和相邻词。语言包不依赖 Markdown 偏移或应用层的词条对象。
+type Token = { form: string; ordinal: number; next?: string };
+export type Hit<T extends LookupEntry> = {
+  entry: T;
   label: string;
-  ref?: string;
+  ref: string;
   variants: Variant[];
   host?: string;
   candidateOnly?: boolean;
@@ -17,14 +37,14 @@ function loose(s: string) {
     .replace(/\p{M}/gu, "")
     .replace(/ς/g, "σ");
 }
-export class Index {
-  exact = new Map<string, Hit[]>();
+export class Index<T extends LookupEntry> {
+  exact = new Map<string, Hit<T>[]>();
   // 词次按块预索引，避免每次移动或滚动编辑器都为每个词遍历整本词典。
   // 仅为后附词建立重音对立候选，不作为直接命中；不忽略气符，也不扩大到普通词。
-  private contrasts = new Map<string, Hit[]>();
-  private byBlock = new Map<string, Entry[]>();
+  private contrasts = new Map<string, Hit<T>[]>();
+  private byBlock = new Map<string, T[]>();
   constructor(
-    public entries: Entry[],
+    public entries: T[],
     public readonly issues: string[] = [],
   ) {
     for (const entry of entries)
@@ -39,11 +59,11 @@ export class Index {
           this.exact.get(form)!.push({
             entry: e,
             label: e.structured?.labels.get(label) ?? label,
-            ref: e.structured ? label : undefined,
+            ref: label,
             variants,
           });
       }
-    const groups = new Map<string, Hit[]>();
+    const groups = new Map<string, Hit<T>[]>();
     for (const [key, hits] of this.exact) {
       const bare = accentGroup(key);
       if (!groups.has(bare)) groups.set(bare, []);
@@ -51,7 +71,7 @@ export class Index {
     }
     for (const [key, hits] of this.exact) {
       const bare = accentGroup(key);
-      const marked = (h: Hit) => h.variants.some((v) => v.enclitic);
+      const marked = (h: Hit<T>) => h.variants.some((v) => v.enclitic);
       const extras = groups
         .get(bare)!
         .filter(
@@ -106,7 +126,7 @@ export class Index {
     );
   }
   // 一处统一生成候选，交互、渲染、汇总不再各自复刻匹配规则。
-  matches(word: Pick<Word, "form" | "ordinal" | "next">, id = ""): Hit[] {
+  matches(word: Token, id = ""): Hit<T>[] {
     const { form, ordinal, next } = word;
     const direct = [
       ...this.get(form),
@@ -121,7 +141,7 @@ export class Index {
       (h) =>
         !picks.length ||
         (picks[0].entry === h.entry &&
-          (!picks[0].label || picks[0].label === (h.ref ?? h.label))),
+          (!picks[0].label || picks[0].label === h.ref)),
     );
     if (!picks.length && this.contrasts.has(formKey(next))) return direct;
     if (
@@ -133,20 +153,14 @@ export class Index {
       ...direct,
       ...(this.exact.get(base) || [])
         .filter(
-          (h) =>
-            !direct.some(
-              (d) =>
-                d.entry === h.entry &&
-                (d.ref ?? d.label) === (h.ref ?? h.label),
-            ),
+          (h) => !direct.some((d) => d.entry === h.entry && d.ref === h.ref),
         )
         .map((h) => ({ ...h, host: next })),
     ];
   }
-  resolveWord(word: Pick<Word, "form" | "ordinal" | "next">, id = "") {
+  resolveWord(word: Token, id = "") {
     const picks = this.picks(word.form, id, word.ordinal);
     if (picks.length > 1) return;
-    if (picks.length && !picks[0].entry.structured) return picks[0];
     const matches = this.matches(word, id);
     if (picks.length) {
       // 不能把已删除的格位自动改绑到同形的另一个格位。

@@ -34,11 +34,11 @@ const learned = index.query({ case: "accusative", number: "singular" });
 
 ## 从 main.ts 追踪一次课文扫描
 
-在 [main.ts](../../src/main.ts) 搜索 `documents()`。它负责从 Vault 读取词条原文和属性。主动选词沿 `index()` 建立快照，后台刷新沿 `relations()` 进入 [Relations](../../src/legacy/lesson.ts)；两者都调用 `readingIndex(docs)`，不是共享一个永远不更新的全局缓存。阅读和编辑视图则复用 `loadReading()` 最近一次成功发布的快照。这样鼠标移动时不必重新解析全库，保存时仍能检查文件是否已经改变。
+在 [main.ts](../../src/main.ts) 搜索 `documents()`。它负责从 Vault 读取词条原文和属性。主动选词沿 `index()` 建立快照，后台刷新沿 `relations()` 进入 [Relations](../../src/application/lesson.ts)；两者都调用 `readingIndex(docs)`，不是共享一个永远不更新的全局缓存。阅读和编辑视图则复用 `loadReading()` 最近一次成功发布的快照。这样鼠标移动时不必重新解析全库，保存时仍能检查文件是否已经改变。
 
 [restoreLexeme](../../src/adapters/markdown/structured-entry.ts) 与 `createLexeme` 的区别是，恢复不初始化原型，也不按今天的词性默认值重新选择空间。它校验属性，读取笔记实际保存的空间，并用 `^sense-01` 等块 ID 恢复义项。新建模板中的 `<br>` 是排版记号，空白义项不应显示成字面上的 `<br>`。
 
-[readingIndex](../../src/application/reading-index.ts) 为每个新词条构建 `GreekFormIndex`，将已学格位及其拼写证据投影到过渡期的 `Entry`。`structured.facts` 保存可回查的事实，`structured.labels` 只缓存显示文本，`forms` 的内层键对新词条是 `referenceKey`，对旧词条仍是旧标签。这样同形异义的新旧词条会进入同一份 [Index](../../src/languages/ancient-greek/form-index.ts)，由它在合并后统一处理重音对立、右邻证据和人工选择。不是先分别决出唯一答案再任选一个。坏块及重复 ID 会进入 `issues`；其余条目仍可查询，但 `refresh()` 拒绝用不完整的快照覆盖旧汇总。
+[readingIndex](../../src/application/reading-index.ts) 用 `FormIndex` 投影单篇词条，`forms` 内层的 `referenceKey` 对应 `structured.facts`，`structured.labels` 只保存译名。全库 [Index](../../src/languages/ancient-greek/form-index.ts) 再处理重音对立、右邻证据和人工选择。旧表、坏块及重复身份进入 `issues`，不能用不完整的快照覆盖原有汇总。
 
 ## 读课文时怎样确认一个格位
 
@@ -50,6 +50,6 @@ const learned = index.query({ case: "accusative", number: "singular" });
 
 ## 为什么高亮和汇总不会各算一次新词
 
-[互动层的 wordData](../../src/ui/reading/interaction.ts) 和 [汇总的 vocabulary](../../src/legacy/lesson.ts) 都通过 `lessonReadings` 判断结构化候选是否属于本课。它先限制到已选格位，再检查格位来源及当前绑定义项的来源。一个格位的多个可选拼写都回到 `fact.cell.pattern`，汇总按原声明合并；表格顺序取决于模板轴和词典形，而不是 YAML 里先写了哪一格。`showPopover()` 同样使用这些候选的标签、词条固有属性和说明，卡片组件不重新解释形态块。
+[互动层的 wordData](../../src/ui/reading/interaction.ts) 和 [汇总的 vocabulary](../../src/application/lesson.ts) 都通过 `lessonReadings` 判断结构化候选是否属于本课。它先限制到已选格位，再检查格位来源及当前绑定义项的来源。一个格位的多个可选拼写都回到 `fact.cell.pattern`，汇总按原声明合并；表格顺序取决于模板轴和词典形，而不是 YAML 里先写了哪一格。`showPopover()` 同样使用这些候选的标签、词条固有属性和说明，卡片组件不重新解释形态块。
 
 想动手修改时，先看[跨课与改名测试](../../tests/unit/reading-index.test.ts)，再到[插件集成测试](../../tests/integration/plugin.cjs)搜索「结构索引课」和「形容词消歧课」。前者检查拼写、首见和跨格式冲突；后者从实际表单点击一直检查到生成的课文、荧光标记和悬浮文字。

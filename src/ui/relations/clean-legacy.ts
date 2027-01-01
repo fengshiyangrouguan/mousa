@@ -1,6 +1,6 @@
 import { App, Modal, MarkdownView, Notice, type TFile } from "obsidian";
 import { GraphStore, kindOf } from "../../adapters/obsidian/relation-graph";
-import { relations, stripIndexes } from "../../legacy/paradigm";
+import { relations, stripIndexes } from "../../adapters/markdown/paradigm";
 import { key } from "../../adapters/markdown/links";
 
 const fail = (err: unknown) =>

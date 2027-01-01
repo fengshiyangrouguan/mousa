@@ -8,21 +8,21 @@
 
 ## 定位实现
 
-[`constructor`](../../../src/ui/components/box.ts#L6) · [`note`](../../../src/ui/components/box.ts#L11) · [`input`](../../../src/ui/components/box.ts#L14) · [`select`](../../../src/ui/components/box.ts#L20) · [`button`](../../../src/ui/components/box.ts#L27) · [`Mousa`](../../../src/main.ts#L134) · [`loadReading`](../../../src/main.ts#L156) · [`enterWord`](../../../src/main.ts#L174) · [`selectTools`](../../../src/main.ts#L183) · [`intentContext`](../../../src/main.ts#L209) · [`runTool`](../../../src/main.ts#L252) · [`manageWord`](../../../src/main.ts#L262) · [`showPopover`](../../../src/main.ts#L418) · [`removePopover`](../../../src/main.ts#L561) · [`bindWord`](../../../src/main.ts#L564) · [`renderReading`](../../../src/main.ts#L597) · [`v`](../../../src/main.ts#L632) · [`file`](../../../src/main.ts#L635) · [`files`](../../../src/main.ts#L640) · [`index`](../../../src/main.ts#L645) · [`openFile`](../../../src/main.ts#L661) · [`relations`](../../../src/main.ts#L665) · [`hasPendingEdits`](../../../src/main.ts#L675) · [`schedule`](../../../src/main.ts#L695) · [`paradigm`](../../../src/main.ts#L699) · [`repairSources`](../../../src/main.ts#L750) · [`refresh`](../../../src/main.ts#L809) · [`related`](../../../src/main.ts#L847) · [`relatedAt`](../../../src/main.ts#L850) · [`onload`](../../../src/main.ts#L872) · [`convert`](../../../src/main.ts#L1136) · [`importer`](../../../src/main.ts#L1227) · [`template`](../../../src/main.ts#L1296) · [`context`](../../../src/main.ts#L1301) · [`scan`](../../../src/main.ts#L1328) · [`word`](../../../src/main.ts#L1338) · [`wordAt`](../../../src/main.ts#L1341) · [`extract`](../../../src/main.ts#L1813) · [`extractAt`](../../../src/main.ts#L1816) · [`status`](../../../src/main.ts#L1850) · [`lemma`](../../../src/main.ts#L1872) · [`evidence`](../../../src/main.ts#L1990) · [`review`](../../../src/main.ts#L2026)
+[`Mousa`](../../../src/main.ts#L112)
 
 ## 类型与签名
 
 ```ts
+import { type Index } from "./application/reading-index";
 import { type PickRange } from "./ui/reading/interaction";
 import type { MarkdownFileInfo } from "obsidian";
-import type { Word } from "./legacy/core";
 type Intent = {
     pick: PickRange;
     editor?: MarkdownFileInfo;
 };
-import { Relations } from "./legacy/lesson";
-import { Plugin, TFile, MarkdownView, Editor } from "obsidian";
-import { Index } from "./legacy/core";
+import { Relations } from "./application/lesson";
+import { Plugin, TFile, MarkdownView } from "obsidian";
+import { type Word } from "./adapters/markdown/reading-text";
 export default class Mousa extends Plugin {
     private readonly hoverCard;
     get _popover(): HTMLElement | null;
@@ -49,7 +49,8 @@ export default class Mousa extends Plugin {
     v(): import("obsidian").Vault;
     file(path: string): TFile;
     files(prefix: string): TFile[];
-    index(): Promise<Index>;
+    index(): Promise<import("./languages/ancient-greek/form-index").Index<import("./application/reading-index").Entry>>;
+    private documents;
     openFile(f: TFile): Promise<void>;
     relations(): Promise<Relations>;
     private hasPendingEdits;
@@ -70,7 +71,7 @@ export default class Mousa extends Plugin {
     template(kind: string, title: string): Promise<string>;
     context(v: MarkdownView): {
         raw: string;
-        ed: Editor;
+        ed: import("obsidian").Editor;
         rows: {
             line: string;
             id: string;
@@ -88,12 +89,13 @@ export default class Mousa extends Plugin {
         unit: string;
     };
     scan(v: MarkdownView): Promise<void>;
-    word(v: MarkdownView, edit?: boolean): Promise<void>;
+    word(v: MarkdownView): Promise<void>;
     private wordAt;
     extract(v: MarkdownView): Promise<void>;
     private extractAt;
-    status(v: MarkdownView): Promise<void>;
     lemma(v: MarkdownView): Promise<void>;
+    /** 两个入口共用词头保存。先核对重名和快照，再提交；改名失败时仅回滚自己的写入。 */
+    private saveHeadword;
     evidence(v: MarkdownView): Promise<void>;
     review(v: MarkdownView): Promise<void>;
 }

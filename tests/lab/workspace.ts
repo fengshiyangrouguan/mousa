@@ -2,7 +2,7 @@ import { copyPath } from "./scope";
 import { registerReader } from "./reader-ui";
 import { resolveWord, type PassageWord } from "./reading";
 import type { Analysis } from "./workspace-reading";
-import { tokens } from "../../src/legacy/core";
+import { tokens } from "../../src/adapters/markdown/reading-text";
 import { formKey } from "../../src/languages/ancient-greek/normalization";
 import { legacySample } from "./legacy-sample";
 import { registerEntryPage } from "./entry-page";

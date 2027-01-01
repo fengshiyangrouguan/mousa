@@ -1,12 +1,27 @@
+import { parseLegacyEntry } from "./legacy-entry";
+import { Index, type LookupEntry } from "../languages/ancient-greek/form-index";
+import { readingIndex } from "../application/reading-index";
+import { sameOccurrence } from "../adapters/markdown/word-records";
 import { GreekFormIndex } from "../languages/ancient-greek/structured-index";
 import { previewLegacy, type Findings } from "./legacy-preview";
-import { Relations, start, end, summarize, type Doc } from "../legacy/lesson";
-import { formKey, sentences, tokens, type Word } from "../legacy/core";
+import {
+  Relations,
+  start,
+  end,
+  summarize,
+  type Doc,
+} from "../application/lesson";
+import { formKey } from "../languages/ancient-greek/normalization";
+import {
+  sentences,
+  tokens,
+  type Word,
+} from "../adapters/markdown/reading-text";
 import { key, target } from "../adapters/markdown/links";
 import { encodeOrigin, originRecords } from "../adapters/markdown/origins";
 import { records, type WordRecord } from "../adapters/markdown/word-records";
 import { senses } from "../adapters/markdown/senses";
-import { skipLegacyProcessing } from "../adapters/markdown/morphology-block";
+import { hasStructuredMarkers } from "../adapters/markdown/morphology-block";
 import { referenceKey } from "../domain/morphology/form-index";
 
 export interface Source extends Doc {
@@ -106,12 +121,25 @@ export function preflight(
     summary: 0,
   }));
   const blocks = new Map<string, { file: Source; words: Word[] } | null>();
-  const original = new Relations(
-    [],
-    lex.filter((d) => !d.error),
-    [],
+  // 只有离线迁移需要混合两代数据。历史人工绑定可能只写了中文标签，不能当成新坐标。
+  const valid = lex.filter((d) => !d.error);
+  const modern = readingIndex(
+    valid.filter(
+      (d) => d.meta.languagePack !== undefined || hasStructuredMarkers(d.raw),
+    ),
   );
-  const issues = [...original.index.issues];
+  const old = valid.flatMap(
+    (d) => parseLegacyEntry(d.name, d.raw, d.meta) ?? [],
+  );
+  const original = new Index<LookupEntry>([...modern.entries, ...old]);
+  const issues = [...modern.issues];
+  function originalWord(word: Word, id: string) {
+    const picks = original.entries.flatMap((entry) =>
+      entry.occurrences.filter(sameOccurrence(id, word)).map(() => entry),
+    );
+    if (picks.length === 1 && !picks[0].structured) return { entry: picks[0] };
+    return original.resolveWord(word, id);
+  }
   for (const [i, file] of readings.entries()) {
     const out = lessons[i];
     if (file.error) out.errors.push(file.error);
@@ -159,7 +187,7 @@ export function preflight(
       result.skip = "模板示例";
       continue;
     }
-    if (doc.meta.languagePack !== undefined || skipLegacyProcessing(doc.raw)) {
+    if (doc.meta.languagePack !== undefined || hasStructuredMarkers(doc.raw)) {
       const check = new Relations([], [doc], []).index;
       result.errors.push(...check.issues);
       result.skip = "已有结构化词条";
@@ -193,11 +221,7 @@ export function preflight(
   const index = new GreekFormIndex(
     [...plans.values()]
       .map((p) => p.preview.entry)
-      .concat(
-        original.index.entries.flatMap((e) =>
-          e.structured ? [e.structured.lexeme] : [],
-        ),
-      ),
+      .concat(modern.entries.map((e) => e.structured.lexeme)),
   );
   for (const plan of plans.values()) {
     const { doc, result, shadow } = plan;
@@ -224,7 +248,7 @@ export function preflight(
       }
       if (rec.sense && !list.includes(rec.sense))
         result.review.push(`${rec.id}：找不到义项 ${rec.sense}`);
-      if (original.index.resolveWord(word, rec.id)?.entry.name !== doc.name)
+      if (originalWord(word, rec.id)?.entry.name !== doc.name)
         result.review.push(`${rec.id} 第 ${rec.ordinal} 词：人工关联冲突`);
       const ref = resolve(index, plan, word, rec, false);
       if (ref === undefined) continue;
@@ -245,7 +269,7 @@ export function preflight(
         !block ||
         !word ||
         key(block.file.name) !== target(unit) ||
-        original.index.resolveWord(word, id)?.entry.name !== doc.name
+        originalWord(word, id)?.entry.name !== doc.name
       )
         result.review.push(`${id} 第 ${n} 词：首见来源不匹配`);
       if (kind === "sense" && !list.includes(ref))
@@ -267,8 +291,7 @@ export function preflight(
         out.review.push(`${rec.id} 第 ${rec.ordinal} 词：事件错位 ${rec.form}`);
         continue;
       }
-      const name =
-        target(w.target) || original.index.resolveWord(w, rec.id)?.entry.name;
+      const name = target(w.target) || originalWord(w, rec.id)?.entry.name;
       const plan = name && plans.get(key(name));
       if (!plan) {
         out.review.push(

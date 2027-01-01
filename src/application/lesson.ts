@@ -1,73 +1,25 @@
-import { readingIndex } from "../application/reading-index";
+import { readingIndex, type Entry, type Index } from "./reading-index";
 import { key, target } from "../adapters/markdown/links";
 export { key, target };
-import { hostForm } from "../languages/ancient-greek/context-resolver";
 import catalog from "../../markers.json";
 import { senses } from "../adapters/markdown/senses";
-import { records, sameOccurrence } from "../adapters/markdown/word-records";
-import { legacyAnalyses, legacyFallback } from "./lexicon-policy";
+import { sameOccurrence } from "../adapters/markdown/word-records";
 import {
-  type Entry,
   type Word,
-  formKey,
-  Index,
   strip,
   sentences,
   tokens,
-} from "./core";
+} from "../adapters/markdown/reading-text";
+import { formKey } from "../languages/ancient-greek/normalization";
 // 统一的来源索引：由例句保存的「文件 + 块 ID + 字符区间」推导反向边，不在课文里插入第二份来源数据。
 export type Doc = { name: string; raw: string; meta: any };
 export type Span = { id: string; from: number; to: number };
-// 词条首见与新增词形是两种独立事实。用词条名和规范化拼写联合定位，
-// 既让全课重复词次共享荧光，也避免同形异义词或同词条的其他格位被误标。
-export const lessonFormKey = (name: string, form: string) =>
-  JSON.stringify([key(name), formKey(form)]);
-// 调用前已由索引或人工绑定锁定词条。只回查这一个词条，不把重音回退用作跨词条猜测。
-// 可选词尾、失重音等多个表层拼写都指向同一条声明；保留原表中的括号与星号。
-export function declaredForm(entry: Entry, word: Word, id: string) {
-  const slots =
-    entry.forms.get(formKey(word.form)) ??
-    entry.forms.get(hostForm(word.form) || "");
-  const pick = entry.occurrences.find(sameOccurrence(id, word))?.label;
-  const choices = Array.from(slots || []);
-  const selected = choices.find(([label]) => label === pick) ?? choices[0];
-  // 旧手动关联若已删掉表格内容，不捏造格位，也不丢失其原句入口。
-  const form = selected?.[1][0]?.pattern ?? word.form;
-  const labels = choices
-    .filter(
-      ([label, variants]) =>
-        (!pick || !slots?.has(pick) || label === pick) &&
-        variants.some((v) => formKey(v.pattern) === formKey(form)),
-    )
-    .map(([label]) => label);
-  return {
-    form,
-    labels: legacyAnalyses(labels),
-    order: entry.formOrder.get(formKey(form)) ?? Infinity,
-  };
-}
 // 扫描时的 01 是虚拟默认值。明确义项链接和手动选择优先，不靠修改笔记来初始化。
 export function occurrenceSense(entry: Entry, id: string, word: Word) {
   return (
     word.target.match(/#\^sense-(\d+)$/)?.[1] ||
-    entry.occurrences?.find(sameOccurrence(id, word))?.sense ||
+    entry.occurrences.find(sameOccurrence(id, word))?.sense ||
     "01"
-  );
-}
-// 正文和汇总唯一的生词判定。旧词只点亮新学到的写法或义项，不波及其他已学用法。
-export function isLessonWord(
-  entry: Entry,
-  source: string,
-  sense: string,
-  form: string,
-  learned?: ReadonlySet<string>,
-) {
-  const unit = key(source);
-  return (
-    !!unit &&
-    (target(entry.firstUnit) === unit ||
-      target(entry.senseUnits?.get(sense)) === unit ||
-      !!learned?.has(lessonFormKey(entry.name, form)))
   );
 }
 /** 两个视图和汇总必须逐坐标判断首见。多个格位即使写法相同，也不能把先前学过的格位染成新词。 */
@@ -78,15 +30,8 @@ export function lessonReadings(
   id: string,
   source: string,
   sense: string,
-  learned?: ReadonlySet<string>,
-): { form: string; order: number; labels: string[]; origin?: string }[] {
+): { form: string; order: number; labels: string[]; origin: string }[] {
   const data = entry.structured;
-  if (!data) {
-    const declared = declaredForm(entry, w, id);
-    return isLessonWord(entry, source, sense, declared.form, learned)
-      ? [declared]
-      : [];
-  }
   const pick = entry.occurrences.find(sameOccurrence(id, w))?.label;
   const unit = key(source);
   const newSense =
@@ -96,7 +41,6 @@ export function lessonReadings(
   return index.matches(w, id).flatMap((hit) => {
     if (
       hit.entry !== entry ||
-      !hit.ref ||
       (pick && hit.ref !== pick) ||
       (!pick && hit.candidateOnly)
     )
@@ -116,32 +60,7 @@ export function lessonReadings(
     ];
   });
 }
-function* formEvents(
-  raw: string,
-  index: Index,
-  rows = sentences(raw.split(start, 1)[0]),
-) {
-  const byBlock = new Map(rows.map((r) => [r.id, tokens(r.line)]));
-  for (const { id, ordinal, form, label } of records(raw, "lexis:form")) {
-    const w = byBlock.get(id)?.[ordinal - 1];
-    if (!w || formKey(w.form) !== formKey(form)) continue;
-    const entry = w.target
-      ? index.entries.find((e) => key(e.name) === target(w.target))
-      : index.resolveWord(w, id)?.entry;
-    if (!entry) continue;
-    if (entry.structured) continue;
-    yield {
-      group: lessonFormKey(entry.name, declaredForm(entry, w, id).form),
-      label,
-      id,
-    };
-  }
-}
-export function lessonForms(raw: string, index: Index) {
-  return new Set([...formEvents(raw, index)].map((event) => event.group));
-}
 export class Relations {
-  learned = new Map<string, Set<string>>();
   index: Index;
   origins = new Map<string, { doc: Doc; span: Span }[]>();
   constructor(
@@ -210,51 +129,22 @@ function table(head: string[], rows: string[][]) {
     ),
   ].join("\n");
 }
-// 卡片与单元汇总共用同一套释义解析。横向空白不能跨行，否则空义项会吞掉下一行英文。
-export function meaning(doc: Doc, english = false) {
-  const body = doc.raw.replace(/<!--[^]*?-->/g, "").replace(/\r/g, "");
-  const section =
-    body.split(/^##[ \t]+释义[ \t]*$/m)[1]?.split(/^##? /m)[0] ?? body;
-  const values = [
-    ...section.matchAll(
-      /^[ \t　]*(?:\*\*\d+\*\*[ \t　]*)?(英文)?释义[：:]([^\n]*)/gm,
-    ),
-  ]
-    .filter((m) => Boolean(m[1]) === english)
-    .map((m) => m[2].replace(/\^sense-\d+\s*$/, "").trim())
-    .filter(Boolean);
-  return (
-    values.join("；") ||
-    String(
-      english ? doc.meta.英文释义 || "" : doc.meta.释义 || doc.meta.gloss || "",
-    ).trim()
-  );
-}
 function links(raw: string) {
   return [...raw.matchAll(/\[\[([^\]#|\n]+)/g)].map((m) => key(m[1]));
 }
 // 汇总只按课文中实际出现的词形分行。不从变格表扩展未出现的形式，也不把词典形伪造为例句。
 function vocabulary(
   name: string,
-  raw: string,
   db: Relations,
   rows: ReturnType<typeof sentences>,
 ) {
   const entries = new Map(db.index.entries.map((e) => [key(e.name), e]));
   const docs = new Map(db.lex.map((d) => [key(d.name), d]));
-  const events = new Map<string, Map<string, string>>();
-  for (const { group, label, id } of formEvents(raw, db.index, rows)) {
-    if (!events.has(group)) events.set(group, new Map());
-    const labels = events.get(group)!;
-    if (!labels.has(label)) labels.set(label, id);
-  }
-  const learned = new Set(events.keys());
   type Line = {
     form: string;
     order: number;
     senses: Set<string>;
     analyses: Set<string>;
-    fallback: string[];
     origins: Set<string>;
   };
   const words = new Map<string, Map<string, Line>>();
@@ -272,10 +162,9 @@ function vocabulary(
         id,
         name,
         sense,
-        learned,
       )) {
         const k = key(entry.name),
-          group = lessonFormKey(k, declared.form);
+          group = formKey(declared.form);
         if (!words.has(k)) words.set(k, new Map());
         const forms = words.get(k)!;
         if (!forms.has(group)) {
@@ -284,19 +173,12 @@ function vocabulary(
             order: declared.order,
             senses: new Set(),
             analyses: new Set(),
-            ...(entry.structured
-              ? { fallback: [], origins: new Set<string>() }
-              : legacyFallback(
-                  events.get(group),
-                  entry.forms.has(formKey(w.form)),
-                )),
+            origins: new Set<string>(),
           });
         }
         const row = forms.get(group)!;
         row.senses.add(sense);
-        if (declared.origin) row.origins.add(declared.origin);
-        else if (!row.origins.size) row.origins.add(id);
-        // 表格是当前分析的依据。若没有任何格位，才回退到课文保存的历史标注。
+        row.origins.add(declared.origin);
         for (const label of declared.labels) row.analyses.add(label);
       }
     }
@@ -305,7 +187,7 @@ function vocabulary(
   for (const [k, forms] of words) {
     const doc = docs.get(k)!;
     const item = entries.get(k)!;
-    const pos = String(item.pos || doc.meta.词性 || "未分类").trim();
+    const pos = String(item.pos || "未分类").trim();
     if (!groups.has(pos)) groups.set(pos, []);
     const list = senses(doc.raw);
     let first = true;
@@ -313,29 +195,20 @@ function vocabulary(
       const gloss = [...row.senses]
         .map((id) => {
           const s = list.find((x) => x.id === id);
-          return (
-            s?.zh ||
-            s?.en ||
-            (!list.length && id === "01"
-              ? meaning(doc) || meaning(doc, true)
-              : "")
-          );
+          return s?.zh || s?.en || "";
         })
         .filter(Boolean);
       const line = [
         first ? `[[${doc.name}]]` : "",
         row.form,
         [...new Set(gloss)].join("；") || "—",
-        (row.analyses.size ? [...row.analyses] : row.fallback).join("；") ||
-          "—",
+        [...row.analyses].join("；") || "—",
         [...row.origins].map((id) => `[[#^${id}|原句]]`).join("、"),
       ];
       if (pos === "名词")
         line.push(
-          first ? String(item.structured?.gender || doc.meta.性 || "—") : "",
-          first
-            ? String(item.structured?.declension || doc.meta.变格法 || "—")
-            : "",
+          first ? String(item.structured.gender || "—") : "",
+          first ? String(item.structured.declension || "—") : "",
         );
       groups.get(pos)!.push(line);
       first = false;
@@ -376,7 +249,7 @@ export function summarize(name: string, raw: string, db: Relations) {
   const src = (x: Doc) =>
     target(x.meta.首见单元) === key(name) ||
     target(x.meta.首见例句) === key(name);
-  const words = vocabulary(name, raw, db, rows);
+  const words = vocabulary(name, db, rows);
   const examples = db.find(name);
   const exampleNames = new Set(examples.map((e) => key(e.name))),
     byExample = new Set(examples.flatMap((e) => links(e.raw)));

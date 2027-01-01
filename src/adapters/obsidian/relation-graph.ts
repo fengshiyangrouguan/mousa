@@ -5,7 +5,7 @@ import {
   paradigms,
   features,
   relations,
-} from "../../legacy/paradigm";
+} from "../markdown/paradigm";
 
 // 只供旧索引清理识别目标文件，不再自动扫描或挂载关系栏。
 export const dirs = {

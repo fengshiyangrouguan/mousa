@@ -3,7 +3,7 @@ import { createLexeme } from "../../src/domain/lexicon/lexeme";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
 import { structuredEntry } from "../fixtures/structured-entry";
 import { bindReading } from "../../src/adapters/markdown/reading-binding";
-import { Relations, summarize, start, end } from "../../src/legacy/lesson";
+import { Relations, summarize, start, end } from "../../src/application/lesson";
 import { SourceIndex } from "../../src/application/source-index";
 
 // 模拟手工维护形态块：声明一个带可选尾音的格位，不把所有展开写法当作学习事件。
@@ -61,19 +61,20 @@ assert(summarize("改名", lesson, load()).includes("[[εἰμί]]"));
 assert.equal(load().index.resolve("ἐστι", "lx-test", 1)?.label, first.label);
 console.log("PASS 结构化可移动尾音只汇总一次，跨课不误标，改名与 CRLF 保留");
 
-// 不同格式的候选不能分别决出两个唯一答案；只有具体词次的人工选择有优先权。
+// 历史词头不能再挤入候选；同时上报问题，阻止残缺索引覆盖原汇总。
 const mixed = new Relations(
   [],
   [doc, { name: "旧词", meta: { lemma: "ἐστι" }, raw: "" }],
   [],
 );
-assert.equal(mixed.index.resolve("ἐστι"), undefined);
+assert.equal(mixed.index.resolve("ἐστι")?.entry.name, "εἰμί");
+assert.match(mixed.index.issues[0], /旧词：.*离线迁移/);
 assert.equal(mixed.index.resolve("ἐστι", "lx-test", 1)?.entry.name, "εἰμί");
 doc.raw = doc.raw.replace("ἐστί(ν)*", "invalid");
 const broken = load().index;
 assert.equal(broken.issues.length, 1);
 assert.equal(broken.get("εἰμί").length, 0);
-console.log("PASS 新旧格式同形冲突不强选，错误形态块不退回旧词头");
+console.log("PASS 旧表隔离不污染候选，错误形态块不退回旧词头");
 
 // 只有义项的紧凑词条仍有身份。正文即使包含旧表头，也不能把示例误索引成事实。
 const empty = {

@@ -39,7 +39,7 @@ try {
   });
   // 对实际打包依赖做检查，不靠文件名猜测哪些组件正在使用。实验库仍应能单独构建。
   const leaked = Object.keys(runtime.metafile.inputs).filter((file) =>
-    /^(tests|src\/migrations)\//.test(file.replaceAll("\\", "/")),
+    /^(tests|src\/(?:migrations|legacy))\//.test(file.replaceAll("\\", "/")),
   );
   if (leaked.length)
     throw Error(`正式入口引入实验或迁移代码：${leaked.join("、")}`);

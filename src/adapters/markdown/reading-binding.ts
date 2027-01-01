@@ -1,5 +1,5 @@
 import type { StructuredReading } from "../../application/reading-index";
-import type { Hit } from "../../languages/ancient-greek/form-index";
+import type { Hit } from "../../application/reading-index";
 import { encodeOrigin } from "./origins";
 import { records } from "./word-records";
 

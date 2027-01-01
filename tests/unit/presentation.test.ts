@@ -36,7 +36,6 @@ const entry: HoverEntry = {
   attributes: [],
   parents: [],
   senses: [{ id: "01", zh: "默认含义", en: "" }],
-  fallback: { zh: "不应显示", en: "" },
   labels: ["甲", "乙"],
   evidence: [
     { label: "甲", variants: [{ enclitic: true, steps: ["后附失重音"] }] },

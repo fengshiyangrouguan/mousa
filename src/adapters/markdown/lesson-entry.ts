@@ -18,7 +18,7 @@ import {
 } from "../../domain/morphology/record-draft";
 import { greekContext } from "../../languages/ancient-greek/pack";
 import { greekSpellings } from "../../languages/ancient-greek/input";
-import type { Word } from "../../legacy/core";
+import { type Word } from "./reading-text";
 import {
   readingIndex,
   type StructuredReading,

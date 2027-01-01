@@ -8,23 +8,25 @@
 
 ## 定位实现
 
-[`editorBridge`](../../../src/adapters/obsidian/editor-bridge.ts#L58)
+[`editorBridge`](../../../src/adapters/obsidian/editor-bridge.ts#L64)
 
 ## 类型与签名
 
 ```ts
-import type { Extension } from "@codemirror/state";
+import { type Extension } from "@codemirror/state";
+import { type MarkdownFileInfo } from "obsidian";
+import { type PickRange } from "../../ui/reading/interaction";
+import { type Relations } from "../../application/lesson";
+/** 对外只暴露扩展与刷新入口，不把 CodeMirror 内部视图类和私有观察器带入公共 API。 */
 export declare function editorBridge(host: {
-  db: () => Relations | undefined;
-  hover: (node: HTMLElement, pick: PickRange, info: MarkdownFileInfo) => void;
-  leave: (node: HTMLElement) => void;
-  selection: (
-    node: HTMLElement,
-    pick: PickRange,
-    rect: DOMRect,
-    info: MarkdownFileInfo,
-  ) => void;
-  close: () => void;
-  jump: (path: string, source: string) => void;
-}): { extension: Extension; refresh: () => void };
+    db: () => Relations | undefined;
+    hover: (node: HTMLElement, pick: PickRange, info: MarkdownFileInfo) => void;
+    leave: (node: HTMLElement) => void;
+    selection: (node: HTMLElement, pick: PickRange, rect: DOMRect, info: MarkdownFileInfo) => void;
+    close: () => void;
+    jump: (path: string, source: string) => void;
+}): {
+    extension: Extension;
+    refresh: () => void;
+};
 ```

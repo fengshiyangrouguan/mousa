@@ -6,7 +6,7 @@ export const meta = (raw: string) =>
   parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
 
 /** 仅限必须操作一个完整结构化词条的入口。全库索引仍须跨文件检查重复身份，
- * 悬浮查询仍允许旧词条只读，不应把它们全部替换成单篇校验。 */
+ * 悬浮查询可复用已发布的阅读索引，不必每次悬停都重新解析。 */
 export function indexEntry(file: TFile, raw: string) {
   const index = readingIndex([{ name: file.basename, raw, meta: meta(raw) }]);
   const data = index.entries[0]?.structured;

@@ -1,31 +1,14 @@
 // 兼容层：只有旧笔记需要反推表头和中文标签。新形态空间不消费这些字符串。
-import { skipLegacyProcessing } from "./morphology-block";
-import { parseOrigin } from "./origins";
-import { records } from "./word-records";
-import { formKey } from "../../languages/ancient-greek/normalization";
+import { hasStructuredMarkers } from "../adapters/markdown/morphology-block";
+import { parseOrigin } from "../adapters/markdown/origins";
+import { records } from "../adapters/markdown/word-records";
+import { formKey } from "../languages/ancient-greek/normalization";
 import {
   compile,
   type Variant,
-} from "../../languages/ancient-greek/pattern-compiler";
+} from "../languages/ancient-greek/pattern-compiler";
 
-export type Entry = {
-  structured?: import("../../application/reading-index").StructuredReading;
-  name: string;
-  // 只在词条侧记录首见位置或人工消歧。词序与原词必须同时吻合，避免改句后错配。
-  occurrences: {
-    id: string;
-    ordinal: number;
-    form: string;
-    label: string;
-    sense?: string;
-  }[];
-  firstUnit: string;
-  senseUnits: Map<string, string>;
-  pos: string;
-  // 记住声明顺序而不是展开后各拼写的索引顺序。词典形优先，补充表最后处理。
-  formOrder: Map<string, number>;
-  forms: Map<string, Map<string, Variant[]>>;
-};
+import type { LookupEntry as Entry } from "../languages/ancient-greek/form-index";
 export function parseLegacyEntry(
   name: string,
   raw: string,
@@ -34,7 +17,7 @@ export function parseLegacyEntry(
   if (/^#结构示例\s*$/m.test(raw) || meta.示例 === true) return null;
   // 旧解析器不能把新格式当成只有 lemma 的旧词条。损坏的围栏由代码块视图报告，
   // 单篇笔记的问题不能让其余旧词条的索引一起失效。
-  if (meta.languagePack !== undefined || skipLegacyProcessing(raw)) return null;
+  if (meta.languagePack !== undefined || hasStructuredMarkers(raw)) return null;
   // 同一表面形式可有不同格位；同格位的多条推导保留证据但只展示一次。
   const forms: Entry["forms"] = new Map();
   const formOrder = new Map<string, number>();

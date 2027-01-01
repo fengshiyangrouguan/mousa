@@ -1,4 +1,4 @@
-import { tokens } from "../../src/legacy/core";
+import { tokens } from "../../src/adapters/markdown/reading-text";
 import { formKey } from "../../src/languages/ancient-greek/normalization";
 import {
   occurrenceMatch,

@@ -1,5 +1,5 @@
+import { verifyEntryReferences } from "./entry-references";
 import { workspaceBody } from "./workspace-body";
-import { verifyLegacyReferences } from "./workspace-legacy";
 import { tagFields } from "./workspace-tags";
 import { greekContext } from "../../languages/ancient-greek/pack";
 import { featureLabel } from "../../presentation/localization";
@@ -38,7 +38,7 @@ export function restoreLexeme(
       if (values.length) properties[def.feature] = values[0];
     }
     block = split.morphology ?? { spaces: [] };
-    verifyLegacyReferences(raw, split.identity, block);
+    verifyEntryReferences(raw, split.identity, block);
     metadata = {
       id: split.identity,
       lemma: /^#[ \t]+([^\r\n]+)/m.exec(split.body)?.[1].trim(),

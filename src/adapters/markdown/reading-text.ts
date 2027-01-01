@@ -1,7 +1,4 @@
-// 过渡期保留原导出，旧调用方无需知道具体的 Markdown 解析路径。
-export type { Entry } from "../adapters/markdown/legacy-entry";
-export { norm, formKey } from "../languages/ancient-greek/normalization";
-export { Index } from "../languages/ancient-greek/form-index";
+/** Markdown 原文定位。所有偏移都基于未规范化的原文，不能先展开链接或转换附标。 */
 export const greek = /\p{Script=Greek}/u;
 export const simple = /^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u;
 export const strip = (s: string) =>

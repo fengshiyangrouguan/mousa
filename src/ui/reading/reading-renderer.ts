@@ -1,4 +1,5 @@
-import { tokens, strip, simple, type Index } from "../../legacy/core";
+import { tokens, strip, simple } from "../../adapters/markdown/reading-text";
+import { type Index } from "../../application/reading-index";
 import {
   wordData,
   waves,
@@ -6,7 +7,7 @@ import {
   type PickRange,
   pickWord,
 } from "./interaction";
-import type { Relations } from "../../legacy/lesson";
+import type { Relations } from "../../application/lesson";
 
 // 双链的源码偏移与屏幕偏移不同。所有选区、词形消歧使用原文位置，例句范围使用可见字符。
 // 把换算集中在一处，避免每遇到一个别名，后面所有词和波浪线就错位。
@@ -26,13 +27,7 @@ export function projection(line: string) {
   for (; cursor < line.length; cursor++) positions.push(cursor);
   return { text, positions };
 }
-export function plan(
-  index: Index,
-  source: string,
-  row: Row,
-  db?: Relations,
-  learned = db?.learned?.get(source),
-) {
+export function plan(index: Index, source: string, row: Row, db?: Relations) {
   const map = projection(row.line);
   const code = [...row.line.matchAll(/`+[^`]*`+/g)];
   const words = tokens(row.line)
@@ -54,7 +49,7 @@ export function plan(
         start,
         end: start + word.form.length,
         raw,
-        attrs: wordData(index, source, row.id, word, learned),
+        attrs: wordData(index, source, row.id, word),
       };
     })
     .filter((w) => w.start >= 0);
@@ -135,18 +130,12 @@ export function renderBlock(
     for (const item of model.words) {
       if (item.start < offset || item.end > end) continue;
       const attrs = file
-        ? wordData(
-            index,
-            source,
-            current.id,
-            {
-              ...item.word,
-              target:
-                file.slice("02 Lexicon/".length, -3) +
-                (dest?.includes("#") ? dest.slice(dest.indexOf("#")) : ""),
-            },
-            db?.learned?.get(source),
-          )
+        ? wordData(index, source, current.id, {
+            ...item.word,
+            target:
+              file.slice("02 Lexicon/".length, -3) +
+              (dest?.includes("#") ? dest.slice(dest.indexOf("#")) : ""),
+          })
         : item.attrs;
       if (!attrs["data-mousa-file"] && (!row || item.word.target)) continue;
       append(frag, at, item.start);

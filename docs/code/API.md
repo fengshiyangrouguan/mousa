@@ -16,7 +16,7 @@
 
 | 模块与职责 | 关键符号 |
 |---|---|
-| [core.ts](api/core.md) · 切句与词次 | `greek`、`simple`、`strip`、`cut`、`Word`、`tokens`、`sentences`、`excerpt` |
+| [reading-text.ts](api/core.md) · 课文定位 | `greek`、`simple`、`strip`、`cut`、`Word`、`tokens`、`sentences`、`excerpt` |
 | [interaction.ts](api/interaction.md) · 把视图操作变成可定位的选择 | `Point`、`PickRange`、`Row`、`markers`、`colors`、`highlightData`、`wordData`、`waves`、`locate`、`selectedWord`、`pickWord`、`selectionFromDOM` |
 
 ## [03 · 从 Markdown 表格到 `Index.resolveWord()`](Index.md)
@@ -36,7 +36,7 @@
 | [课文录入](api/word-card.md) · 义项、格位与提交 | `mountMorphologyEditor`、`bindingFields`、`lessonEntry`、`bindReading` |
 | [word-records.ts](api/word-records.md) · 人工绑定与学习事件的定位 | `records`、`WordRecord`、`sameOccurrence` |
 | [origins.ts](api/origins.md) · 首见的五元组 | `Origin`、`encodeOrigin`、`parseOrigin`、`sourceLine` |
-| [旧表说明](api/supplements.md) · [词条保存](../../src/adapters/markdown/lesson-entry.ts) | `usage`、`newEntryMarkdown`、`editEntryMarkdown` |
+| [词条保存](../../src/adapters/markdown/lesson-entry.ts) | `newEntryMarkdown`、`editEntryMarkdown` |
 
 ## [05 · 一个词如何同时出现在两种视图](Views.md)
 
@@ -49,13 +49,13 @@
 | [selection-position.ts](api/selection-position.md) · 选区工具栏位置 | `PillOffset`、`positionSelectionPill`、`positionBrowserSelectionPill` |
 | [coverage.ts](api/coverage.md) · 视图级的高亮开关 | `mountCoverage` |
 | [form-table.ts](api/form-table.md) · 双数显示 | `markDual` |
-| [义项读取](../../src/adapters/markdown/senses.ts) · [旧词条规则](../../src/legacy/lexicon-policy.ts) | `senses`、`legacyAnalyses`、`legacyFallback`、`hasNominalFields` |
+| [义项读取](../../src/adapters/markdown/senses.ts) · [引用校验](../../src/adapters/markdown/entry-references.ts) | `senses`、`verifyEntryReferences` |
 
 ## [06 · 为什么屏幕已经亮了，课末表还没变？](Refresh.md)
 
 | 模块与职责 | 关键符号 |
 |---|---|
-| [lesson.ts](api/lesson.md) · 反向来源与本课汇总 | `Doc`、`Span`、`key`、`target`、`lessonFormKey`、`declaredForm`、`occurrenceSense`、`isLessonWord`、`lessonForms`、`Relations`、`start`、`heading`、`page`、`meaning`、`summarize` |
+| [lesson.ts](api/lesson.md) · 反向来源与本课汇总 | `Doc`、`Span`、`occurrenceSense`、`lessonReadings`、`Relations`、`page`、`summarize` |
 | [source-index.ts](api/source-index.md) · 按块修复地址 | `SourceIndex` |
 
 ## [07 · 从词条上的一个父节点追到关系表](Graph.md)

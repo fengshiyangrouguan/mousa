@@ -8,15 +8,18 @@ import { formKey } from "../languages/ancient-greek/normalization";
 import { formatCoordinate } from "../presentation/formatters/morphology";
 import { featureLabel } from "../presentation/localization";
 import { restoreLexeme } from "../adapters/markdown/structured-entry";
-import {
-  parseLegacyEntry,
-  type Entry,
-} from "../adapters/markdown/legacy-entry";
 import { records } from "../adapters/markdown/word-records";
 import { originRecords, type Origin } from "../adapters/markdown/origins";
-import { Index } from "../languages/ancient-greek/form-index";
+import {
+  Index as FormLookup,
+  type Hit as FormHit,
+  type LookupEntry,
+} from "../languages/ancient-greek/form-index";
 
-/** 过渡期的阅读投影。旧词条沿用标签，新词条的 slots 和人工选择只使用稳定引用键。 */
+/** 正式阅读索引只接收具有结构化身份的词条。稳定引用负责匹配，译名只用于显示。 */
+export type Entry = LookupEntry & { structured: StructuredReading };
+export type Index = FormLookup<Entry>;
+export type Hit = FormHit<Entry>;
 export interface StructuredReading {
   lexeme: Lexeme;
   raw: string;
@@ -140,7 +143,7 @@ function project(doc: Document, lexeme: Lexeme): Entry {
   return entry;
 }
 
-/** 新旧词条在同一拼写桶消歧。坏文件不得降级成只有 lemma 的旧词条；重复 ID 两边都隔离。 */
+/** 坏文件不得降级成只有 lemma 的旧词条；重复 ID 两边都隔离。 */
 export function readingIndex(docs: Document[]) {
   const entries: Entry[] = [],
     issues: string[] = [];
@@ -157,9 +160,7 @@ export function readingIndex(docs: Document[]) {
       if (!lexeme) {
         if (doc.meta.languagePack !== undefined)
           throw Error("结构化词条缺少形态块");
-        const entry = parseLegacyEntry(doc.name, doc.raw, doc.meta);
-        if (entry) entries.push(entry);
-        continue;
+        throw Error("缺少结构化词条身份，请先离线迁移旧词表");
       }
       ids.set(lexeme.id, (ids.get(lexeme.id) ?? 0) + 1);
       entries.push(project(doc, lexeme));
@@ -167,10 +168,9 @@ export function readingIndex(docs: Document[]) {
       issues.push(`${doc.name}：${String(error)}`);
     }
   }
-  return new Index(
+  return new FormLookup<Entry>(
     entries.filter((entry) => {
-      if (!entry.structured || ids.get(entry.structured.lexeme.id) === 1)
-        return true;
+      if (ids.get(entry.structured.lexeme.id) === 1) return true;
       issues.push(`${entry.name}：重复词条 ID`);
       return false;
     }),

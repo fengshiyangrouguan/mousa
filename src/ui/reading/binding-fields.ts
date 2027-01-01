@@ -1,6 +1,6 @@
 import { nextSenseId } from "../../adapters/markdown/sense-editor";
 import type { StructuredReading } from "../../application/reading-index";
-import type { Hit } from "../../languages/ancient-greek/form-index";
+import type { Hit } from "../../application/reading-index";
 
 /** 只保存引用键和义项编号。首次学习由提交动作决定，切换义项只切换本地草稿。 */
 export function bindingFields(

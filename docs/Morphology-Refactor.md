@@ -780,7 +780,7 @@ P3.5 不引入全局渲染管理器，也不实现复习热力图。P3.5 当时�
 - [x] P3.5-3 **完成**　抽出 [presentHover](../src/presentation/models/hover-card.ts)，集中处理义项回退、候选分析、后附证据、词汇和例句操作，不依赖 DOM。
 - [x] P3.5-4 **完成**　从 `main.ts` 移出卡片与工具栏的 DOM 构造、定位及事件绑定。[HoverCard](../src/ui/reading/hover-card.ts) 只派发动作 ID，文件操作仍由宿主执行。
 - [x] P3.5-5 **完成**　分离卡片生命周期和悬停计时。切换目标、关闭或卸载时清理节点与锚点，拒绝过期展示回调。
-- [x] P3.5-6 **完成**　消除旧课文汇总对 UI 的反向依赖。义项读取归 [Markdown 适配器](../src/adapters/markdown/senses.ts)，旧收录标签和整词属性判断归[兼容规则](../src/legacy/lexicon-policy.ts)。
+- [x] P3.5-6 **完成**　消除课文汇总对 UI 的反向依赖。义项读取归 [Markdown 适配器](../src/adapters/markdown/senses.ts)，P7 第二轮删除历史收录标签策略。
 - [x] P3.5-7 **完成**　补充[纯展示测试](../tests/unit/presentation.test.ts)及[插件集成回归](../tests/integration/plugin.cjs)，覆盖候选与义项、快速切换锚点、格位四态和跨切片多选。
 - [x] P3.5-8 **完成**　更新[渲染开发导读](code/Rendering.md)、API 导航和相关源码链接。
 - [ ] P3.5-9 **后置**　在真实 Obsidian 窗口目视验收阅读与编辑视图，检查主题下的选中背景、切片预览、悬浮定位和关闭行为。
@@ -950,7 +950,7 @@ P5.5 将稀疏存储从格位扩展到空间。标签只声明可用工具，不
 - [x] P7-2 **完成**　核实 `verbTable()` 已退出，动词表使用通用投影。
 - [x] P7-3 **完成**　核实 `supplement()` 已退出，只保留历史说明读取。
 - [x] P7-4 **完成**　移除 `collectOnly` 公共标签，旧事件占位仅在兼容层处理。
-- [x] P7-5 **完成**　旧表头推断仅限 `parseLegacyEntry()`，结构化词条不依赖表头。
+- [x] P7-5 **完成**　旧表头推断移至离线迁移。正式模块按文本定位、课文汇总和范式表拆分，已移除 `src/legacy/`。
 - [x] P7-6 **完成**　主流程退出 `analyses()` 字符串过滤，保留用户自写分析。
 - [ ] P7-7 **部分**　已更新[清理审计与开发入口](code/Retirement.md)，模板编写指南待补。
 - [ ] P7-8 **待做**　建立“新增语言/新增模板”教程。

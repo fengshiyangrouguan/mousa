@@ -1,8 +1,8 @@
+import { verifyEntryReferences } from "./entry-references";
 import { records } from "./word-records";
 import {
   legacyHeader,
   legacyTags,
-  verifyLegacyReferences,
   type LegacyHeader,
 } from "./workspace-legacy";
 import { moveReferences } from "./move-references";
@@ -51,14 +51,14 @@ function inspect(
   const legacy = legacyHeader(body, registry, morphology);
   if (legacy) {
     if (!display) throw Error("旧词条需要语言包提供标签映射");
-    verifyLegacyReferences(raw, legacy.id, morphology!);
+    verifyEntryReferences(raw, legacy.id, morphology!);
   } else
     for (const space of morphology?.spaces ?? [])
       if (!workspaceOwner(registry, space))
         throw Error("历史空间未确定词性归属，不可用实验版改写");
   if (legacy && split.identity) throw Error("同一篇词条不能有两套身份");
   if (split.identity)
-    verifyLegacyReferences(raw, split.identity, morphology ?? { spaces: [] });
+    verifyEntryReferences(raw, split.identity, morphology ?? { spaces: [] });
   const note = {
     lexemeId: legacy?.id ?? split.identity,
     text: (legacy?.text ?? body).replace(/\r\n/g, "\n"),

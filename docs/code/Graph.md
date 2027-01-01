@@ -1,6 +1,6 @@
 # 07 · 从词条上的一个父节点追到关系表
 
-[上一章：课文汇总](Refresh.md) · [paradigm.ts](../../src/legacy/paradigm.ts) · [relation-graph.ts](../../src/adapters/obsidian/relation-graph.ts) · [下一章：动手实验](Lab.md)
+[上一章：课文汇总](Refresh.md) · [paradigm.ts](../../src/adapters/markdown/paradigm.ts) · [relation-graph.ts](../../src/adapters/obsidian/relation-graph.ts) · [下一章：动手实验](Lab.md)
 
 先在 [main.ts](../../src/main.ts) 找范式命令和 `cleanLegacy`。独立关系栏已退出，录入卡也不写父节点。下面只说明仍可调用的关系表逻辑。
 

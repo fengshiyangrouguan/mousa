@@ -12,7 +12,7 @@
 
 ## 第二步：手算四种坐标
 
-打开 [core.ts](../../src/legacy/core.ts) 的 `tokens()` 和 [reading-renderer.ts](../../src/ui/reading/reading-renderer.ts) 的 `projection()`。给定一行 `ὁ [[ἀγρός|ἀγρῷ]]`，显示出来是 `ὁ ἀγρῷ`。第二个词的 `ordinal` 为 2；`Word.start` 指向第一个 `[`，不是别名的首字母。`plan()` 为它计算 `raw` 指向别名首字母，`start` 则是可见文本中这个字母的位置。下面的代码可以在[实验环境](Lab.md)里重做：
+打开 [reading-text.ts](../../src/adapters/markdown/reading-text.ts) 的 `tokens()` 和 [reading-renderer.ts](../../src/ui/reading/reading-renderer.ts) 的 `projection()`。给定一行 `ὁ [[ἀγρός|ἀγρῷ]]`，显示出来是 `ὁ ἀγρῷ`。第二个词的 `ordinal` 为 2；`Word.start` 指向第一个 `[`，不是别名的首字母。`plan()` 为它计算 `raw` 指向别名首字母，`start` 则是可见文本中这个字母的位置。下面的代码可以在[实验环境](Lab.md)里重做：
 
 ```ts
 const line = 'ὁ [[ἀγρός|ἀγρῷ]]';

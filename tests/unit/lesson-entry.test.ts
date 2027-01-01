@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { parse } from "yaml";
-import { tokens } from "../../src/legacy/core";
+import { tokens } from "../../src/adapters/markdown/reading-text";
 import { lessonEntry } from "../../src/adapters/markdown/lesson-entry";
 import { readingIndex } from "../../src/application/reading-index";
 import { originRecords } from "../../src/adapters/markdown/origins";

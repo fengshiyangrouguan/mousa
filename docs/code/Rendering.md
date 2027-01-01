@@ -35,4 +35,4 @@ formatCoordinate(noun, at, labels, true); // 与复
 
 先读[纯函数测试](../../tests/unit/presentation.test.ts)，再到[集成测试](../../tests/integration/plugin.cjs)搜索「迟到的读取」。前者检查文字和动作，后者人为颠倒两次读取的完成顺序，检查最终节点和高亮锚点。运行 `npm test` 会覆盖这两条路径。
 
-旧课文汇总使用的 [senses](../../src/adapters/markdown/senses.ts) 与[旧词条规则](../../src/legacy/lexicon-policy.ts) 已不再从 UI 导入。旧版词条弹窗仍在原路径，结构化索引已于 P4 接入，复习热力图和其他展示模式尚未接入。本轮不改笔记协议，也不生成第二套事实记录。
+课文汇总和悬浮卡共用[义项读取](../../src/adapters/markdown/senses.ts)。视图只展示阅读索引中的坐标和义项，不再读取旧补充表或过滤用户填写的分析文字。

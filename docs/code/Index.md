@@ -4,18 +4,14 @@
 
 ## 从调用者倒着读
 
-在 `main.ts` 搜索 `async wordAt`。代码为一个 `Word` 取三份不同的结果：`idx.matches(w,row.id)` 供界面列候选；`idx.candidates(w.form)` 供查找拼写近似的词条；`idx.resolveWord(w,row.id)` 决定现在有没有唯一去向。看起来像重复查询，实际对应三个不同的问题。现在从这里跳到 [core.ts](../../src/legacy/core.ts)，会发现 `Index` 只是转导出，实现要沿 `export { Index }` 进入 [form-index.ts](../../src/languages/ancient-greek/form-index.ts)。
+在 `main.ts` 搜索 `async wordAt`。代码为一个 `Word` 取三份不同的结果：`idx.matches(w,row.id)` 供界面列候选；`idx.candidates(w.form)` 供查找拼写近似的词条；`idx.resolveWord(w,row.id)` 决定现在有没有唯一去向。看起来像重复查询，实际对应三个不同的问题。实现见 [form-index.ts](../../src/languages/ancient-greek/form-index.ts)。
 
-结构化文档首先由 [readingIndex](../../src/application/reading-index.ts) 恢复，只有旧格式才走下文的表头推断。参见 [P7 读取边界](Retirement.md)。
+## 一篇词条如何变成候选
 
-## `parseLegacyEntry` 负责解释文档，不负责看句子
-
-`Mousa.index()` 遍历词条文件，传入 basename、完整 Markdown 和另行解析好的元数据。`parseLegacyEntry(name,raw,meta): Entry | null` 跳过结构示例；`null` 代表这篇文档不进入索引，不是一个待确认的空词条。`Entry.name` 是文件身份，未必等于 YAML 的 `lemma`。旧词头、占位文件和同形词都使这个区别有意义。
-
-解析器扫描标题、表头和数据行，局部函数 `add(value,label)` 将一格内容交给 `compile`。假设某表只有第三人称单数一格 `ἐστί(ν)*`，最终的数据结构可近似画成下面这样。这里为方便阅读展示原写法，Map 的外层键实际是 `formKey(surface)`。
+[readingIndex](../../src/application/reading-index.ts) 调用 `restoreLexeme`，把已录入坐标投影到拼写索引。旧表头不再参与正式读取。假设一个格位声明 `ἐστί(ν)*`，每种可见拼写都指向同一引用。外层键实际使用 `formKey(surface)`。
 
 ```text
-Entry.forms: Map<比较键, Map<分析标签, Variant[]>>
+Entry.forms: Map<比较键, Map<坐标引用, Variant[]>>
   ἐστί ─┐
   ἐστίν ├─ 每个键各有自己的「第三人称 · 单数」桶
   ἐστι  │    └─ {pattern, surface, enclitic, steps}
@@ -24,7 +20,7 @@ Entry.formOrder: Map<声明比较键, 首次声明次序>
   ἐστί(ν)* → 一次声明的次序
 ```
 
-一个表层写法可能落入多个格位，所以第二层是 Map 而不是一个字符串。同一格位又可能有多条推导证据，因此叶子是数组。`formOrder` 按声明而不是按每次展开排列，词典形获得优先序。补充表晚于正式格位处理，最后再补未被表格覆盖的词头。`occurrences` 和 `senseUnits` 分别来自定位记录和首见记录，不是形态表的一部分。
+一个表层写法可能落入多个格位，所以第二层是 Map 而不是一个字符串。同一格位又可能有多条推导证据，因此叶子是数组。`formOrder` 按声明而不是按每次展开排列，词典形获得优先序。未录入的词典形不会自动补入索引。`occurrences` 和 `senseUnits` 分别来自定位记录和首见记录，不是形态表的一部分。
 
 ## 编译器为什么是两个生成器
 
@@ -52,7 +48,7 @@ Entry.formOrder: Map<声明比较键, 首次声明次序>
 
 `matches` 先收精确与对立候选，若有 `word.next` 才尝试 `hostForm`。它核对后一个词是否被人工指定、是否仍有词条歧义、剩余变体是否全是后附形式，然后才把宿主的候选补回来。`κλῆρός ἐστιν` 和 `κλῆρός, ἐστιν` 不能想当然地走相同分支，第二个例子的逗号已使 `tokens` 不设置 `next`。
 
-最容易写错的是 `resolveWord` 的返回值。人工选择可能带具体标签；自动解析即使只有一个词条，也可以返回 `label: ""`。这表示确定的是词条，**不是分析已经被人工指定**。需要展示候选标签时，取 `matches` 并限制在已锁定的词条；需要生成课末行时，使用 `declaredForm`。不要把空字符串直接渲染成「没找到词条」。
+最容易写错的是 `resolveWord` 的返回值。人工选择可能带具体标签；自动解析即使只有一个词条，也可以返回 `label: ""`。这表示确定的是词条，**不是分析已经被人工指定**。需要展示候选标签时，取 `matches` 并限制在已锁定的词条；需要生成课末行时，使用 `lessonReadings`。不要把空字符串直接渲染成「没找到词条」。
 
 ## 维护练习：给词形表达式增加一种分隔符
 

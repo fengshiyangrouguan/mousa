@@ -11,21 +11,24 @@ const assert = require('node:assert/strict');
 const esbuild = require('esbuild');
 // 入口放在仓库根目录，从仓库根目录引用 src 内的实际实现。
 const bundle = esbuild.buildSync({
-  stdin: { contents: `export * from './src/legacy/core'; export * from './src/legacy/lesson';
+  stdin: { contents: `export * from './src/adapters/markdown/reading-text'; export * from './src/application/lesson';
                      export * from './src/ui/reading/reading-renderer';`,
            resolveDir: process.cwd(), loader: 'ts' },
-  bundle: true, platform: 'node', format: 'cjs', write: false,
+  loader: {'.yaml':'text','.md':'text'}, bundle: true, platform: 'node', format: 'cjs', write: false,
 });
 const mod = { exports: {} };
 new Function('module','exports','require',bundle.outputFiles[0].text)(mod,mod.exports,require);
-const { Relations, tokens, projection, sentences, page, declaredForm, summarize } = mod.exports;
+const { Relations, tokens, projection, sentences, page, lessonReadings, summarize } = mod.exports;
 // 对照第二章：别名的屏幕位置与源文档位置不同。
 const line = 'ὁ [[ἀγρός|ἀγρῷ]]';
 console.log(tokens(line)[1], projection(line));
 // 只造一个词条，没有人工消歧、例句或语法文档。
 const db = new Relations([], [{
-  name: 'εἰμί', meta: { lemma:'εἰμί', 词性:'动词', 首见单元:'实验' },
-  raw: '## 变位\n| 人称 | 单数 |\n|---|---|\n| 第三人称 | ἐστί(ν)* |',
+  name: 'εἰμί', meta: { 首见单元:'实验' },
+  raw: ['---','tags: [动词]','---','# εἰμί','```mousa-morphology','schema: 1','spaces:',
+        '  - id: pos:verb:finite-verb','    templateId: finite-verb','    templateVersion: "1"','    cells:',
+        '      - coordinate: {tense: present, voice: active, mood: indicative, person: third, number: singular}',
+        '        pattern: ἐστί(ν)*','```','<!-- mousa:id lab -->'].join('\n'),
 }], []);
 const raw = page('实验','ἐστιν ἐστι. ^lx-123','2026-12-31');
 const row = sentences(raw)[0];
@@ -36,7 +39,7 @@ for (const word of words) {
   const hit = db.index.resolveWord(word, row.id);
   assert.equal(hit.entry.name, 'εἰμί');
   assert.equal(hit.label, '');
-  const decl = declaredForm(hit.entry, word, row.id);
+  const [decl] = lessonReadings(db.index, hit.entry, word, row.id, '实验', '01');
   assert.equal(decl.form, 'ἐστί(ν)*');
   console.log(word.form, hit.entry.name, decl);
 }
@@ -47,7 +50,7 @@ assert.equal(summarize('实验', updated, db), updated);
 console.log(updated);
 ```
 
-观察输出时依次比较 `word.form`、`hit.entry.name`、`decl.form` 和 `decl.labels`。第一列随原文变化，第二列是同一个词条，第三列保留输入语法，第四列来自表头和行名。现在只把表格里的 `(ν)` 改成 `ν`，不要改课文，再运行。预期第二个词无法解析，访问 `hit.entry` 时失败。要定位是哪层丢失了它，在循环里打印 `db.index.get(word.form)`，再比较 `matches(word,row.id)`。这比在悬浮卡片里看空字段更早暴露问题。
+观察输出时依次比较 `word.form`、`hit.entry.name`、`decl.form` 和 `decl.labels`。第一列随原文变化，第二列是同一个词条，第三列保留输入语法，第四列来自坐标的显示译名。现在只把表格里的 `(ν)` 改成 `ν`，不要改课文，再运行。预期第二个词无法解析，访问 `hit.entry` 时失败。要定位是哪层丢失了它，在循环里打印 `db.index.get(word.form)`，再比较 `matches(word,row.id)`。这比在悬浮卡片里看空字段更早暴露问题。
 
 ## 实验二：加一个只报告当前句命中数的命令
 

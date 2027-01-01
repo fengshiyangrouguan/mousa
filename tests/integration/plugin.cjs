@@ -142,24 +142,71 @@ async function ok() {
     await ok();
     return active;
   }
+  // 集成样本使用与正式词库一样的标签、稀疏坐标和稳定身份。所有引用都从真实索引取得，
+  // 不在测试中手写一套坐标编码。旧 Markdown 表只用于验证隔离和离线迁移。
+  let serial = 0;
+  function noteText(lemma, cells, unit = "", tag = "名词", gloss = "") {
+    const [part, templateId] = {
+      名词: ["noun", "nominal"],
+      动词: ["verb", "finite-verb"],
+      冠词: ["article", "gendered-nominal"],
+    }[tag];
+    const space = {
+      id: `pos:${part}:${templateId}`,
+      templateId,
+      templateVersion: "1",
+      cells,
+    };
+    return [
+      "---",
+      `tags: [${tag}]`,
+      `首见单元: ${JSON.stringify(unit)}`,
+      "---",
+      `# ${lemma}`,
+      "## 释义",
+      `**01**　释义：  ${gloss}`,
+      "英文释义： ^sense-01",
+      "## 形态",
+      "```mousa-morphology",
+      yaml.stringify({ schema: 1, spaces: [space] }).trimEnd(),
+      "```",
+      `<!-- mousa:id sample-${++serial} -->`,
+      "",
+    ].join("\n");
+  }
+  const nominal = (
+    pattern,
+    k = "nominative",
+    number = "singular",
+    extra = {},
+  ) => ({ pattern, coordinate: { case: k, number, ...extra } });
+  const finite = (pattern, person = "third") => ({
+    pattern,
+    coordinate: {
+      tense: "present",
+      voice: "active",
+      mood: "indicative",
+      person,
+      number: "singular",
+    },
+  });
   // 直接通过插件的真实索引和汇总验证，测试资料不写入用户仓库。
   {
     const path = "02 Lexicon/ἀγρός.md";
     const item = await vault.create(
       path,
-      `---
-lemma: ἀγρός
-首见单元: "[[重音课]]"
----
-| 词形 | 分析 |
-|---|---|
-| ἀγρός | 主格 |
-| Ἀγρὸς | 主格 |
-| οὐ | 否定 |
-| ᾧ | 测试 |
-<!-- mousa:word ["lx-123",1,"ἀγρός","主格"] -->`,
+      noteText(
+        "ἀγρός",
+        [
+          nominal("ἀγρός / Ἀγρὸς"),
+          nominal("οὐ", "genitive"),
+          nominal("ᾧ", "dative"),
+        ],
+        "重音课",
+      ),
     );
     let db = await plugin.index();
+    item.raw += `<!-- mousa:word ${JSON.stringify(["lx-123", 1, "ἀγρός", db.get("ἀγρός")[0].ref, "01"])} -->\n`;
     for (const spelling of [
       "ἀγρός",
       "ἀγρὸς",
@@ -186,20 +233,21 @@ lemma: ἀγρός
     const lesson = await vault.create(
       "01 Reading/重音课.md",
       `Ἀγρὸς ^lx-123
-<!-- lexis:form ["lx-123",1,"ἀγρός","主格"] -->
 <!-- lexis:lesson -->
 <!-- /lexis:lesson -->
 ## 六、个人笔记与疑问`,
     );
     await plugin.refresh();
-    assert(lesson.raw.includes("| [[ἀγρός]] | ἀγρός | — | 主格 |"));
+    assert(
+      lesson.raw.includes("| [[ἀγρός]] | ἀγρός / Ἀγρὸς | — | 主格 · 单数 |"),
+    );
     const other = await vault.create(
       "02 Lexicon/另一条.md",
-      "---\nlemma: Ἀγρὸς\n---",
+      noteText("Ἀγρὸς", [nominal("Ἀγρὸς")]),
     );
     db = await plugin.index();
     assert.equal(db.resolve("ἀγρός"), undefined);
-    assert.equal(db.resolve("Ἀγρὸς", "lx-123", 1)?.label, "主格");
+    assert.equal(db.resolve("Ἀγρὸς", "lx-123", 1)?.label, "主格 · 单数");
     assert.equal(db.resolve("Ἀγρὸς", "lx-123", 2), undefined);
     for (const f of [item, other, lesson]) files.delete(f.path);
     console.log(
@@ -210,32 +258,24 @@ lemma: ἀγρός
   {
     const noun = await vault.create(
       "02 Lexicon/κλῆρος.md",
-      `---
-lemma: κλῆρος
-首见单元: 归并课
----
-## 变格
-| 格 | 单数 | 复数 |
-|---|---|---|
-| 主格 | κλῆρος | κλῆροι |
-| 属格 | κλήρου | |
-| 宾格 | κλῆρον | |`,
+      noteText(
+        "κλῆρος",
+        [
+          nominal("κλῆρον", "accusative"),
+          nominal("κλήρου", "genitive"),
+          nominal("κλῆροι", "nominative", "plural"),
+          nominal("κλῆρος"),
+        ],
+        "归并课",
+      ),
     );
     const verb = await vault.create(
       "02 Lexicon/εἰμί.md",
-      `---
-lemma: εἰμί
-首见单元: 旧课
----
-## 变位
-| 人称 | 单数 |
-|---|---|
-| 第三人称 | ἐστί(ν)* |`,
+      noteText("εἰμί", [finite("ἐστί(ν)*")], "归并课", "动词"),
     );
     const lesson = await vault.create(
       "01 Reading/归并课.md",
       `κλῆρον κλήρου κλῆροι κλῆρός ἐστιν κλῆρος ἐστι ^lx-123
-<!-- lexis:form ["lx-123",5,"ἐστιν","仅收录"] -->
 <!-- lexis:lesson -->
 <!-- /lexis:lesson -->
 ## 五、个人笔记与疑问`,
@@ -248,8 +288,8 @@ lemma: εἰμί
       rows.map((l) => l.split("|")[2].trim()),
       ["κλῆρος", "κλῆροι", "κλήρου", "κλῆρον", "ἐστί(ν)*"],
     );
-    assert(rows[3].includes("变格 · 宾格 · 单数"));
-    assert(rows[4].includes("变位 · 第三人称 · 单数"));
+    assert(rows[3].includes("宾格 · 单数"));
+    assert(rows[4].includes("第三人称 · 单数"));
     for (const f of [noun, verb, lesson]) files.delete(f.path);
     console.log(
       "PASS: 词条声明归并、主单主复属单宾单排序、自动分析与可移动词尾",
@@ -261,14 +301,14 @@ lemma: εἰμί
     async function add(name, cell) {
       const item = await vault.create(
         `02 Lexicon/${name}.md`,
-        `---\nlemma: ${name}\n---\n| 词形 | 分析 |\n|---|---|\n| ${cell} | 格位 |`,
+        noteText(name, [nominal(cell)]),
       );
       temp.push(item);
       return item;
     }
-    const verb = await add("εἰμί", "ἐστί(ν)\\* / εἶ");
+    const verb = await add("εἰμί", "ἐστί(ν)* / εἶ");
     await add("ἄνθρωπος", "ἄνθρωπος / παῖδες");
-    await add("δοκιμή", "οὕτω(ς) / (α)β(γδ) / ἤ(τε)* / ἄν** / π((ρ)) / λ()");
+    await add("δοκιμή", "οὕτω(ς) / (α)β(γδ) / ἤ(τε)*");
     const indef = await add("τις", "τις*");
     const interrog = await add("τίς", "τίς");
     const idx = await plugin.index();
@@ -309,13 +349,12 @@ lemma: εἰμί
     );
     choice.value = "τίς";
     choice.onchange();
-    assert.match(box.textContent, /旧格式只读/);
-    assert(!box.querySelector("button"));
+    assert(box.querySelector("button"));
     const confirmed = await plugin.index();
     assert(!confirmed.resolve("τις", "lx-03", 1));
     assert(!confirmed.resolve("τις", "lx-03", 2));
     assert(!interrog.raw.includes("补充词形"));
-    assert(verb.raw.includes("ἐστί(ν)\\*"));
+    assert(verb.raw.includes("ἐστί(ν)*"));
     for (const f of temp) files.delete(f.path);
     console.log(
       "PASS: 通用可选组、星号分支、无词头特例、附加锐音、标点边界、歧义人工选择",
@@ -584,11 +623,11 @@ lemma: εἰμί
   files.delete(ex.path);
   await plugin.refresh();
   assert(!g.raw.includes(ex.basename));
+  const j = await paste("A4", "τό.");
   await vault.create(
     "02 Lexicon/τό.md",
     "---\nlemma: τό\n---\n| 格 | 单数 |\n|---|---|\n| 主格 | τό |\n| 宾格 | τό |",
   );
-  const j = await paste("A4", "τό.");
   assert(!j.raw.includes("[[τό"));
   await plugin.word(view(j, j.raw.indexOf("τό")));
   set("关联词条", "τό");
@@ -597,15 +636,22 @@ lemma: εἰμί
 
   await assert.rejects(
     plugin.lemma(view(files.get("02 Lexicon/τό.md"))),
-    /只读/,
+    /迁移/,
   );
+  await assert.rejects(plugin.refresh(), /索引不完整/);
+  files.delete("02 Lexicon/τό.md");
   const before = j.raw;
   await plugin.scan(view(j));
   assert.equal(j.raw, before);
   // 测试同系统继承、显式覆盖、解除覆盖、反向汇总和已学词形边界。
   const verb = await vault.create(
     "02 Lexicon/οἰκέω.md",
-    "---\n词性: 动词\nlemma: οἰκέω\n---\n| 人称 | 单数 | 复数 |\n|---|---|---|\n| 第一人称 | οἰκῶ | |\n| 第三人称 | οἰκεῖ | |",
+    noteText(
+      "οἰκέω",
+      [finite("οἰκῶ / οἰκέω", "first"), finite("οἰκεῖ")],
+      "",
+      "动词",
+    ),
   );
   const st = await vault.create(
     "03 Morphology/Stems/词干.md",
@@ -651,7 +697,7 @@ lemma: εἰμί
     await plugin.word(at, true);
     const before = edges.raw;
     assert.equal(box.querySelector("[data-parent]"), null);
-    assert.match(box.textContent, /只读/);
+    assert.doesNotMatch(box.textContent, /只读/);
     assert.equal(verb.raw, originalVerb);
     assert.equal(edges.raw, before);
     files.delete(lesson.path);
@@ -671,10 +717,12 @@ lemma: εἰμί
   global.NodeFilter = window.NodeFilter;
   const reading = document.createElement("div");
   reading.innerHTML = "<p>παῖς</p><code>παῖς</code><a>παῖς</a>";
-  const readingIndex = {
-    resolveWord: ({ form }) =>
-      form === "παῖς" ? { entry: { name: "παῖς" } } : undefined,
-  };
+  const childNote = await vault.create(
+    "02 Lexicon/παῖς.md",
+    noteText("παῖς", [nominal("παῖς")]),
+  );
+  const readingIndex = await plugin.index();
+  files.delete(childNote.path);
   plugin.renderReading(reading, readingIndex);
   assert.equal(reading.querySelectorAll(".mousa-form-highlight").length, 1);
   assert.equal(reading.textContent, "παῖςπαῖςπαῖς");
@@ -684,8 +732,10 @@ lemma: εἰμί
   plugin.app.metadataCache = {
     getFirstLinkpathDest: (name) => files.get(`02 Lexicon/${name}.md`),
   };
-  verb.raw +=
-    "\n## 释义\n\n**01**　释义：  居住，栖身\n英文释义： live, dwell ^sense-01\n";
+  verb.raw = originalVerb.replace(
+    "释义：  \n英文释义： ",
+    "释义：  居住，栖身\n英文释义： live, dwell ",
+  );
   reading.innerHTML =
     '<a class="internal-link" data-href="οἰκέω" href="οἰκέω">οἰκεῖ</a> οἰκεῖ';
   document.body.append(reading);
@@ -743,7 +793,7 @@ lemma: εἰμί
     );
     console.log("PASS 悬浮卡片拒绝迟到的异步结果并清理旧锚点");
   }
-  verb.raw = "## 释义\n**01**　释义：  \n英文释义： ^sense-01";
+  verb.raw = originalVerb;
   await plugin.showPopover(marks[0]);
   assert.match(plugin._popover.textContent, /尚未填写释义/);
   plugin.removePopover();
@@ -932,47 +982,37 @@ lemma: εἰμί
       "PASS: 课文钝音预填、十二词性属性切换、拉丁转写只筛选不自动提交",
     );
   }
-  // 同课同形：仅收录无论先后都让位于具体分析；不同分析各自保留，原始事件不丢失。
+  // 旧学习注释只作为原文保留，不参与着色、分析或管理关联。
   {
-    const unit = await paste("合并测试", "ὁ ὁ ὁ ὁ ὁ.");
+    const unit = await paste("旧事件", "ὁ.");
     const id = unit.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
     const entry = await vault.create(
       "02 Lexicon/测试冠词.md",
-      `---\nlemma: ὁ\n词性: 冠词\n---\n`,
+      noteText(
+        "ὁ",
+        [nominal("ὁ", "nominative", "singular", { gender: "masculine" })],
+        "前课",
+        "冠词",
+      ),
     );
-    const labels = ["仅收录", "分析甲", "分析乙", "分析甲", "仅收录"];
-    const events = labels
-      .map(
-        (label, i) =>
-          `<!-- lexis:form ${JSON.stringify([id, i + 1, "ὁ", label])} -->`,
-      )
-      .join("\n");
+    const event = `<!-- lexis:form ${JSON.stringify([id, 1, "ὁ", "历史分析"])} -->`;
     unit.raw = unit.raw.replace(
       "<!-- lexis:lesson -->",
-      events + "\n<!-- lexis:lesson -->",
+      event + "\n<!-- lexis:lesson -->",
     );
     await plugin.refresh();
-    assert(unit.raw.includes(events));
-    assert(!unit.raw.includes("| 仅收录 |"));
-    assert.equal(unit.raw.split("| 分析甲；分析乙 |").length, 2);
-    // 旧事件仍可回退；一旦补上词条的真实格位，应覆盖旧说明。
-    entry.raw += "## 变格\n| 格 | 单数 |\n|---|---|\n| 阳性 | ὁ |\n";
-    await plugin.refresh();
-    assert(unit.raw.includes("| 变格 · 阳性 · 单数 |"));
-    assert(!unit.raw.includes("| 分析甲；分析乙 |"));
+    assert(unit.raw.includes(event));
+    assert(!unit.raw.includes("[[测试冠词]]"));
     const pick = {
       source: unit.path,
-      first: { id, line: "ὁ ὁ ὁ ὁ ὁ.", at: 0 },
-      last: { id, line: "ὁ ὁ ὁ ὁ ὁ.", at: 1 },
+      first: { id, line: "ὁ.", at: 0 },
+      last: { id, line: "ὁ.", at: 1 },
     };
-    const manage = () => plugin.manageWord({ pick, editor: view(unit) });
-    await manage();
-
-    assert.match(box.textContent, /旧课文学习事件只读/);
-    assert(unit.raw.includes(events));
+    await plugin.manageWord({ pick, editor: view(unit) });
+    assert.match(box.textContent, /这次出现没有学习记录/);
     files.delete(unit.path);
     files.delete(entry.path);
-    console.log("PASS: 兼容旧事件合并和多解显示，禁止旧格式编辑");
+    console.log("PASS: 旧课文事件不再参与汇总或撤销，保留原文");
   }
   {
     const first = await paste("异形首见", "οὐκ οὐ οὐ.");
@@ -1033,7 +1073,7 @@ lemma: εἰμί
   const sample = await paste("UI", "οἶκον δὲ γεωργεῖ. πονεῖ δὲ.");
   const spring = await vault.create(
     "02 Lexicon/πονέω.md",
-    `---\nlemma: πονέω\n词性: 动词\n首见单元: "[[${sample.basename}]]"\n---\n| 人称 | 单数 |\n|---|---|\n| 第三人称 | πονεῖ |`,
+    noteText("πονέω", [finite("πονεῖ")], sample.basename, "动词"),
   );
   const cmInfo = { file: sample, editor: view(sample).editor };
   mock.editorInfoField = StateField.define({
@@ -1266,7 +1306,8 @@ spaces:
     start("λύω", "动词", "λύεται");
     // 通过实际 P5 导航切换，确认不可用的组合不会成为可点击的空白答案。
     choose("形式", "命令式");
-    const tenseOption = (id) => box.querySelector(`.mousa-axes option[value="${id}"]`);
+    const tenseOption = (id) =>
+      box.querySelector(`.mousa-axes option[value="${id}"]`);
     assert(tenseOption("imperfect").disabled && tenseOption("future").disabled);
     assert(!box.querySelector('button[aria-label*="第一人称"]'));
     assert(box.querySelector('button[aria-label*="第二人称"]'));
@@ -1527,12 +1568,7 @@ spaces:
     const lesson = await paste("实时汇总", "πῦρ.");
     const entry = await vault.create(
       "02 Lexicon/πῦρ.md",
-      `---
-lemma: πῦρ
-词性: 名词
-首见单元: 实时汇总
-释义: 火焰
----`,
+      noteText("πῦρ", [nominal("πῦρ")], "实时汇总", "名词", "火焰"),
     );
     const preview = Object.assign(new mock.MarkdownView(), {
       file: lesson,
@@ -1801,11 +1837,21 @@ lemma: πῦρ
   {
     const note = await vault.create(
       "02 Lexicon/测试冠词.md",
-      '---\nlemma: ὁ\n词性: 冠词\n首见单元: "[[01α]]"\n---\n| 格 | 单数 |\n|---|---|\n| 与格 | τῷ |\n',
+      noteText(
+        "ὁ",
+        [
+          nominal("τῷ", "dative", "singular", { gender: "masculine" }),
+          nominal("ὁ", "nominative", "singular", { gender: "masculine" }),
+        ],
+        "01α",
+        "冠词",
+      ),
     );
     const body = "τῷ ὁ ^lx-123\nτῷ ^lx-124";
-    const evt = '<!-- lexis:form ["lx-123",1,"τῷ","与格"] -->';
-    const temp = await vault.create("01 Reading/01β.md", body + "\n" + evt);
+    const original = note.raw;
+    const ref = (await plugin.index()).get("τῷ")[0].ref;
+    note.raw += `<!-- mousa:first ${JSON.stringify(["form", ref, "01β", "lx-123", 1])} -->\n`;
+    const temp = await vault.create("01 Reading/01β.md", body);
     await plugin.loadReading();
     const section = document.createElement("div");
     section.innerHTML = "<p>τῷ ὁ</p><p>τῷ</p>";
@@ -1819,15 +1865,23 @@ lemma: πῦρ
       el.querySelectorAll('.mousa-new[data-mousa-form="τῷ"]').length;
     assert.equal(count(section), 2);
     assert(!section.querySelector('.mousa-new[data-mousa-form="ὁ"]'));
+    // 两个并排窗口必须各自声明来源，否则新格位会被错误地按另一课判断。
     const editView = new EditorView({
       state: EditorState.create({
         doc: temp.raw,
-        extensions: [mock.editorInfoField, plugin.cmExt],
+        extensions: [
+          mock.editorInfoField.init(() => ({
+            file: temp,
+            editor: view(temp).editor,
+          })),
+          plugin.cmExt,
+        ],
       }),
       parent: document.body,
     });
     assert.equal(count(editView.dom), 2);
-    editView.dispatch({ changes: { from: body.length, to: temp.raw.length } });
+    note.raw = original;
+    await plugin.loadReading();
     assert.equal(count(editView.dom), 0);
     editView.destroy();
     temp.raw = body;
@@ -1838,7 +1892,7 @@ lemma: πῦρ
     files.delete(note.path);
     await plugin.loadReading();
     console.log(
-      "PASS: 旧词条新增词形跨句常亮、其他格位不串色、撤销后两种视图复原",
+      "PASS: 词条坐标首见使新增词形跨句常亮、其他格位不串色、撤销后两种视图复原",
     );
   }
   const cmFresh = cm.dom.querySelector('[data-mousa-form="πονεῖ"]');

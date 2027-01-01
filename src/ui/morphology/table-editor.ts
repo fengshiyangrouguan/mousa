@@ -1,6 +1,6 @@
 import type { ExistingChanges } from "../../adapters/markdown/lesson-entry";
 import type { StructuredReading } from "../../application/reading-index";
-import type { Hit } from "../../languages/ancient-greek/form-index";
+import type { Hit } from "../../application/reading-index";
 import { bindingFields } from "../reading/binding-fields";
 import { tagInput } from "../lexicon/tag-input";
 import { tagFields } from "../../adapters/markdown/workspace-tags";

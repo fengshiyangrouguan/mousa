@@ -6,7 +6,6 @@ export interface HoverEntry {
   parents: readonly string[];
   senses: readonly { id: string; zh: string; en: string }[];
   bound?: string;
-  fallback: { zh: string; en: string };
   explanation?: string;
   labels: readonly string[];
   chosen?: string;
@@ -73,7 +72,7 @@ export function presentHover(input: {
   const line = (kind: HoverModel["lines"][number]["kind"], text: string) =>
     result.lines.push({ kind, text });
   line("form", form && form !== lemma ? `${form} → ${lemma}` : lemma);
-  // 已编号但目标不存在时不借用其他义项；只有完全未编号的历史词条使用旧释义。
+  // 只读本次绑定的编号。缺失时显示空释义，不借用其他义项。
   const sense = senses.find((s) => s.id === (entry.bound || "01"));
   const info = [
     ...entry.attributes,
@@ -83,8 +82,7 @@ export function presentHover(input: {
     .filter(Boolean)
     .join(" · ");
   if (info) line("meta", info);
-  const { zh, en } =
-    sense ?? (senses.length ? { zh: "", en: "" } : entry.fallback);
+  const { zh, en } = sense ?? { zh: "", en: "" };
   if (zh || !en) line("gloss", zh || "（尚未填写释义）");
   if (en) line("meta", en);
   if (entry.explanation) line("meta", "使用说明：" + entry.explanation);

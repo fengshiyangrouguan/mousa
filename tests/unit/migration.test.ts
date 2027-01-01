@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { previewLegacy } from "../../src/migrations/legacy-preview";
 import { preflight, status, type Source } from "../../src/migrations/preflight";
-import { start, end } from "../../src/legacy/lesson";
+import { start, end } from "../../src/application/lesson";
 // 全部为合成笔记，不需要开发者本地的 Obsidian 库。
 function doc(lemma: string, pos: string, body: string): Source {
   return {

@@ -1,6 +1,6 @@
 # 06 · 为什么屏幕已经亮了，课末表还没变？
 
-[上一章：视图](Views.md) · [lesson.ts](../../src/legacy/lesson.ts) · [Relations API](api/lesson.md) · [下一章：构词图](Graph.md)
+[上一章：视图](Views.md) · [lesson.ts](../../src/application/lesson.ts) · [Relations API](api/lesson.md) · [下一章：构词图](Graph.md)
 
 把断点放在 [main.ts](../../src/main.ts) 的 `loadReading()` 和 `refresh()`，然后保存一个词条。前者把新快照交给视图，后者尝试把新汇总写回课文。它们都调用 `relations()`，却不是前一个完成后再调用后一个。调试时要先知道你等的是哪一个结果。
 
@@ -10,17 +10,13 @@
 
 以 `[[甲#^lx-123]] · 字符 3–5` 为例，`origins.get(key("甲"))` 下会多出一项 `{doc, span:{id:"lx-123", from:2, to:5}}`。`db.find("甲")` 查整篇；`db.find("甲", [{id:"lx-123",from:5,to:8}])` 不会因端点相接就命中。跨句例句即使命中两次也按例句名去重。没写字符范围时上界是 `Infinity`。若自己写过滤器，注意不传范围与传空数组的含义相反。
 
-构造器返回时 `learned` 仍为空。阅读模式只能看到一个渲染片段，拿不到文末事件。于是 `loadReading()` 另读课文，按 **file.path** 存入 `lessonForms(raw, db.index)`，再比较 `dataVersion` 与卸载标志，只有当前版本能接管 `readingDB`、调用 `sections` 的绘制函数和 `refreshEditor`。若传入 basename 去查这张 Map，词条能认出来，旧词的新格位却可能不亮。反过来，`summarize` 收到的是整篇正文和 basename，可以自己计算事件，不依赖这个缓存。
+`loadReading()` 发布新快照前检查 `dataVersion` 和卸载标志，再通知阅读片段和编辑器刷新。它不需要读取每一篇课文的历史学习事件。两个视图必须各自传入当前文件路径，不能把活动窗口的单元误用在旁边的课文上。
 
 ## 跟踪一个旧词的新形式
 
-假设词条不是本课首见，义项也不是本课首见。给它填了一个格位之后，为什么课文中的第二次出现也能亮？沿下面三个函数单步走，观察标识符如何从一个位置变成一组形式。
+假设 `ὁ` 在上一课首见，本课第一次填写 `τῷ`。`occurrenceSense` 先看义项链接，再看词条里的人工指定，最后默认 `01`。`lessonReadings` 从 `Index.matches` 取得候选，先限制到已选词条和人工指定的格位，再比较词条、义项和具体坐标的首见单元。因此同一课里第二次遇到这个格位也会亮，但不会把已经学过的其他格位一同标为新词。
 
-1. 私有生成器 `formEvents` 用 [records](api/word-records.md) 读 `lexis:form`，从块 ID 找出 `tokens(line)[ordinal - 1]`，再比较规范化拼写。词序已错或原词不符就跳过。随后从显式链接或 `resolveWord` 确定词条。到这里为止，记录只对一个位置有效。
-2. `declaredForm(entry, word, id)` 在这一个词条里回查格位，优先选仍有效的人工标签，否则取首个可用格位。它取变体的 `pattern`，不是直接拿课文拼写。因此 `ἐστι` 与 `ἐστιν` 可以共同指向 `ἐστί(ν)*`。返回的 `labels` 排除了词头等占位标签，`order` 找不到时为 `Infinity`。`lessonFormKey` 再把词条名与规范化的声明形式组成同一个键。这里才发生了从单个位置到全课共享的转换。
-3. `occurrenceSense` 依次读链接里的义项锚点、人工记录、默认 `01`。`isLessonWord` 对词条首见、当前义项首见、当前声明形式命中学习集合做逻辑或。改生词定义时先改这个函数，再分别验证视图与汇总传入的集合，别在 CSS 中复制业务条件。
-
-`vocabulary` 将事件按形式和标签归并，再遍历正文。外层 Map 保留词条出现顺序，内部各形式按词典型和表格次序排列。`analyses` 来自当前词条，`fallback` 才使用历史事件或「仅收录」。所以表里分析错了，先看 `declaredForm.labels`；表里根本没有行，先看 `isLessonWord`。这两类错误的排查起点不同。
+`vocabulary` 在每个词条内部按声明拼写归并。例如 `ἐστι` 和 `ἐστιν` 都可以指向 `ἐστί(ν)*`。拼写来自格位，分析来自坐标投影，出处来自首见记录或当前句块。没有来自旧课文事件的备用标签。
 
 ## 从字符串到磁盘，经过两道检查
 

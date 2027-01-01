@@ -1,4 +1,4 @@
-import { tokens } from "../../src/legacy/core";
+import { tokens } from "../../src/adapters/markdown/reading-text";
 import { passage, type PassageWord } from "./reading";
 
 /** 阅读视图没有编辑器偏移。先用宿主给出的行区间限定词次，再核对整个片段

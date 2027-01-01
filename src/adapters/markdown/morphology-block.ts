@@ -150,7 +150,7 @@ export function editMorphology(
 export const hasEntryIdentity = (raw: string) => /^<!-- mousa:id\b/m.test(raw);
 
 /** 旧索引与批量修复按文件跳过，不能因为一篇新格式笔记损坏而中断整个库。 */
-export function skipLegacyProcessing(raw: string): boolean {
+export function hasStructuredMarkers(raw: string): boolean {
   // 紧凑词条可能只有义项、尚无形态围栏。即使身份标记损坏，也必须交给结构化读取器报错。
   if (hasEntryIdentity(raw)) return true;
   try {

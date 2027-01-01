@@ -7,8 +7,8 @@ import { preflight, summaryRows, type Plan, type Source } from "./preflight";
 import { records } from "../adapters/markdown/word-records";
 import { originRecords } from "../adapters/markdown/origins";
 import { senses } from "../adapters/markdown/senses";
-import { Relations, summarize, start } from "../legacy/lesson";
-import { sentences, tokens } from "../legacy/core";
+import { Relations, summarize, start } from "../application/lesson";
+import { sentences, tokens } from "../adapters/markdown/reading-text";
 
 // 只使用预检中的引用映射和已经验证过的形态块。原始笔记不是模板，不能整体重建。
 function transform({ doc, preview, shadow }: Plan): Source {
