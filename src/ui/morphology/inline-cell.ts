@@ -1,16 +1,16 @@
-import type { CellReference } from "../../domain/morphology/data";
+import type { CellEditTarget } from "../../application/workspace-morphology";
 import { coordinateKey } from "../../domain/morphology/space";
 
 /** 同一地址可能同时出现在命名视图和主表；序号只用于找回焦点，不参与写回。 */
 export type CellStop = { key: string; index: number };
 interface Target {
   td: HTMLTableCellElement;
-  ref: CellReference;
+  ref: CellEditTarget;
   stop: CellStop;
-  pattern: string;
+  value: string;
 }
 interface Actions {
-  save: (ref: CellReference, value: string, next?: CellStop) => Promise<void>;
+  save: (ref: CellEditTarget, value: string, next?: CellStop) => Promise<void>;
   warn: (message: string) => void;
 }
 /** 表格只维护一个临时输入框。失焦不保存；验证失败保留输入，让学习者原地修正。 */
@@ -26,20 +26,27 @@ export class InlineCells {
     return !!this.active;
   }
   constructor(private actions: Actions) {}
-  bind = (td: HTMLTableCellElement, ref: CellReference) => {
-    const key = JSON.stringify([ref.spaceId, coordinateKey(ref.coordinate)]);
+  bind = (td: HTMLTableCellElement, ref: CellEditTarget) => {
+    const key = JSON.stringify([
+      ref.spaceId,
+      coordinateKey(ref.coordinate),
+      ref.field ?? "pattern",
+    ]);
     const index = this.counts.get(key) ?? 0;
     this.counts.set(key, index + 1);
     const target = {
       td,
       ref,
       stop: { key, index },
-      pattern: td.textContent ?? "",
+      value: td.dataset.value ?? td.textContent ?? "",
     };
     this.targets.push(target);
     td.tabIndex = 0;
     td.style.cursor = "text";
-    td.setAttribute("aria-label", target.pattern || "填写词形");
+    td.setAttribute(
+      "aria-label",
+      target.value || (ref.field === "note" ? "填写分析" : "填写词形"),
+    );
     td.onmousedown = (e) => e.stopPropagation();
     td.onclick = (e) => {
       e.stopPropagation();
@@ -69,22 +76,26 @@ export class InlineCells {
       }
       cancel();
     }
-    const { td, pattern, ref } = target;
+    const { td, value: initial, ref } = target;
+    const analysis = ref.field === "note";
     const input = td.ownerDocument.createElement("input");
     input.type = "text";
-    input.value = pattern;
+    input.value = initial;
     input.spellcheck = false;
-    input.size = Math.max(6, Array.from(pattern).length + 1);
+    input.size = Math.max(analysis ? 14 : 6, Array.from(initial).length + 1);
     input.style.cssText = "font:inherit;min-width:5em;max-width:18em";
-    input.setAttribute("aria-label", "词形表达式，回车保存，Esc 取消");
+    input.setAttribute(
+      "aria-label",
+      `${analysis ? "分析" : "词形表达式"}，回车保存，Esc 取消`,
+    );
     td.replaceChildren(input);
     let busy = false,
       confirm = false;
     const cancel = () => {
-      td.textContent = pattern;
+      td.textContent = initial || td.dataset.fallback || "";
       this.active = undefined;
     };
-    this.active = { input, cancel, initial: pattern };
+    this.active = { input, cancel, initial };
     input.oninput = () => {
       confirm = false;
       input.placeholder = "";
@@ -107,17 +118,17 @@ export class InlineCells {
               this.targets.indexOf(target) + (event.shiftKey ? -1 : 1)
             ]
           : undefined;
-      if (value === pattern) {
+      if (value === initial) {
         cancel();
         if (next) this.begin(next);
         else td.focus();
         return;
       }
-      if (!value && (!confirm || event.key !== "Enter")) {
+      if (!analysis && !value && (!confirm || event.key !== "Enter")) {
         confirm = true;
         input.placeholder = "再次回车删除";
         this.actions.warn(
-          `清空「${pattern}」也会删除本格说明。再按 Enter 确认，Esc 取消。`,
+          `清空「${initial}」也会删除本格说明。再按 Enter 确认，Esc 取消。`,
         );
         return;
       }
@@ -127,9 +138,14 @@ export class InlineCells {
         await this.actions.save(ref, value, next?.stop);
         this.active = undefined;
         // 宿主可能已经替换整个围栏；仅在旧节点仍持有输入框时更新它。
-        if (td.contains(input)) td.textContent = value;
-        target.pattern = value;
-        td.setAttribute("aria-label", value || "填写词形");
+        if (td.contains(input))
+          td.textContent = value || td.dataset.fallback || "";
+        target.value = value;
+        if (analysis) td.dataset.value = value;
+        td.setAttribute(
+          "aria-label",
+          value || (analysis ? "填写分析" : "填写词形"),
+        );
       } catch (error) {
         busy = false;
         confirm = false;

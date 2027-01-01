@@ -1,9 +1,7 @@
 import { entryTables, type EntryLayout } from "../../presentation/entry-tables";
 import { featureLabel, type Labels } from "../../presentation/localization";
-import type {
-  CellReference,
-  MorphologyData,
-} from "../../domain/morphology/data";
+import type { MorphologyData } from "../../domain/morphology/data";
+import type { CellEditTarget } from "../../application/workspace-morphology";
 import { renderMorphology, unavailableCell } from "./table-renderer";
 
 /** 独立词条页与紧凑编辑器是两种投影。只读取同一批空间，不生成 Markdown 副本。 */
@@ -14,7 +12,7 @@ export function renderEntryTables(
   layout: EntryLayout,
   expanded: boolean,
   owner: (id: string) => string | undefined,
-  bindCell?: (td: HTMLTableCellElement, ref: CellReference) => void,
+  bindCell?: (td: HTMLTableCellElement, ref: CellEditTarget) => void,
 ) {
   const doc = root.ownerDocument;
   const label = (axis: string, value?: string) =>

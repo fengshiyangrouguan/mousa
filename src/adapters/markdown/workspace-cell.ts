@@ -1,4 +1,4 @@
-import type { CellReference } from "../../domain/morphology/data";
+import type { CellEditTarget } from "../../application/workspace-morphology";
 import { coordinateKey } from "../../domain/morphology/space";
 import { referenceKey } from "../../domain/morphology/form-index";
 import { isOpenList } from "../../domain/morphology/record-draft";
@@ -25,7 +25,7 @@ export const comparableSource = (text: string) =>
 export function editWorkspaceCell(
   raw: string,
   source: string,
-  ref: CellReference,
+  ref: CellEditTarget,
   value: string,
   rules: WorkspaceRules,
 ) {
@@ -42,8 +42,18 @@ export function editWorkspaceCell(
   if (!space) throw Error("找不到原形态空间");
   const part = note.owners?.get(spaceId) ?? workspaceOwner(registry, space);
   if (!part) throw Error("无法确定格位所属词性");
-  const old = space.get(coordinate),
-    pattern = value.trim();
+  const old = space.get(coordinate);
+  // 分析与拼写独立。只更新原坐标的说明，不把分析传给拼写解析，也不走删除词形的路径。
+  if (ref.field === "note") {
+    if (!old || !isOpenList(space)) throw Error("找不到可编辑分析的原词形");
+    const analysis = value.trim();
+    if (analysis === (old.note ?? "")) return raw;
+    return editMorphology(raw, raw, registry, (data) => {
+      const target = data.spaces.find((s) => s.id === spaceId)!;
+      target.correct(coordinate, coordinate, analysis);
+    });
+  }
+  const pattern = value.trim();
   if (pattern === (old?.pattern ?? "")) return raw;
   if (pattern) {
     if (!old && isOpenList(space)) throw Error("请在工作台新增异形");

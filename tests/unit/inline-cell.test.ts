@@ -201,6 +201,31 @@ async function run() {
   assert.equal(writes, 3);
   assert(!readMorphology(disk, registry)!.spaces[0].get(first));
   assert.equal(warnings.length, 2);
+  // 用真实一维表验证：同坐标的两个字段各自恢复焦点，展示提示不被误存进说明。
+  disk = negative;
+  draw();
+  const row = (i: number) =>
+    root.querySelector("table")!.tBodies[0].rows[i].cells;
+  row(0)[1].click();
+  assert.equal(input().value, "");
+  await key("Escape");
+  assert.equal(row(0)[1].textContent, "原型");
+  row(1)[0].click();
+  await key("Tab");
+  assert.equal(input().parentElement, row(1)[1]);
+  input().value = "元音前";
+  await key("Tab", true);
+  assert.equal(input().value, "οὐκ");
+  assert.equal(row(1)[1].textContent, "元音前");
+  await key("Tab");
+  input().value = "";
+  await key("Enter");
+  const updated = readMorphology(disk, registry)!.spaces[0];
+  assert.equal(updated.cells.length, 3);
+  assert.equal(updated.get({ variant: "v-1" })?.note, undefined);
+  assert.equal(updated.get({ variant: "v-1" })?.pattern, "οὐκ");
+  assert.equal(warnings.length, 2);
+  console.log("PASS 一维分析原位编辑、原型占位、双向 Tab、清空说明不删词形");
   console.log(
     "PASS: 模拟点击、原式回填、Esc、失败保留、跨组 Tab 与反向跳转、二次确认删除",
   );

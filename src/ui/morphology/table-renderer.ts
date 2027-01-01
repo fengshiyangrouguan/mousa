@@ -1,9 +1,7 @@
 import { isOpenList } from "../../domain/morphology/record-draft";
 import { formatCoordinate } from "../../presentation/formatters/morphology";
-import type {
-  CellReference,
-  MorphologyData,
-} from "../../domain/morphology/data";
+import type { MorphologyData } from "../../domain/morphology/data";
+import type { CellEditTarget } from "../../application/workspace-morphology";
 import { projectSpace } from "../../domain/morphology/projection";
 import { featureLabel, type Labels } from "../../presentation/localization";
 
@@ -44,7 +42,7 @@ export function renderMorphology(
   labels: Labels,
   interaction?: GridInteraction,
   viewsOnly = false,
-  bindCell?: (td: HTMLTableCellElement, ref: CellReference) => void,
+  bindCell?: (td: HTMLTableCellElement, ref: CellEditTarget) => void,
 ) {
   const label = (id: string, value?: string) =>
     featureLabel(labels, labels, id, value);
@@ -179,14 +177,21 @@ export function renderMorphology(
           const td = drawCell(tr, base);
           if (space.template.initialization?.value === id)
             td.dataset.prototype = "true";
-          add(
-            tr,
-            "td",
-            cell?.note ||
-              (space.template.initialization?.value === id
-                ? label(layout.rows, id)
-                : ""),
-          );
+          // 「原型」是展示占位，不是学习者写入的分析。清空说明后仍显示该提示。
+          const fallback =
+            space.template.initialization?.value === id
+              ? label(layout.rows, id)
+              : "";
+          const analysis = add(tr, "td", cell?.note || fallback);
+          if (!interaction && open && cell && bindCell) {
+            analysis.dataset.fallback = fallback;
+            analysis.dataset.value = cell.note ?? "";
+            bindCell(analysis, {
+              spaceId: space.id,
+              coordinate: base,
+              field: "note",
+            });
+          }
         }
       }
     }

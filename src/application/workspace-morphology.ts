@@ -1,6 +1,11 @@
 import { MorphologySpace } from "../domain/morphology/space";
 import type { TemplateRegistry } from "../domain/schema/templates";
-import type { MorphologyData } from "../domain/morphology/data";
+import type { CellReference, MorphologyData } from "../domain/morphology/data";
+
+/** 两列共享同一个格位。字段只用于定位本次编辑，不进入词次、首见或持久化引用。 */
+export type CellEditTarget = CellReference & {
+  readonly field?: "pattern" | "note";
+};
 
 /** 仅用于工作台新建空间。机器 ID 不含冒号，因此不同词性即使共享模板也不会碰撞。
  * P5 已有空间保持原 ID，绝不按当前标签顺序猜测旧空间归属或重建引用。

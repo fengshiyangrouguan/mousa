@@ -82,7 +82,7 @@ export class MorphologySpace {
     if (!old) throw Error("原格位不存在");
     if (this.get(to) && coordinateKey(from) !== coordinateKey(to))
       throw Error("目标格位已有词形，不能覆盖");
-    const next = note === undefined ? old.note : note.trim();
+    const next = note === undefined ? old.note : note.trim() || undefined;
     const spelling = pattern ?? old.pattern;
     if (!spelling.trim()) throw Error("词形表达式不能为空");
     this.facts.delete(coordinateKey(from));
