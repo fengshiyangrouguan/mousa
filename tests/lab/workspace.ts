@@ -127,7 +127,7 @@ class Probe extends Modal {
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.13.0 · 词条工作台");
+    this.setTitle("P5.5 · Lab 0.14.0 · 词条工作台");
     void this.start().catch((error) =>
       this.contentEl.createEl("p", {
         text: `载入实验词条失败：${String(error)}`,

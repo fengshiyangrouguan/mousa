@@ -24,7 +24,7 @@ fs.writeFileSync(
       id,
       name: "Moûsa Lab",
       author: "Moûsa",
-      version: "0.13.0",
+      version: "0.14.0",
       minAppVersion: "1.6.0",
       description: "验证隔离编辑器，手动保存仅写入 Moûsa Lab 词条目录。",
       isDesktopOnly: true,

@@ -1,18 +1,10 @@
+import { localDay } from "./study-properties";
 import fallback from "./workspace-template.md";
 import { blankSense, planBlankSense } from "./sense-editor";
 import { senses } from "./senses";
 import { parseDocument } from "yaml";
 
 export const templatePath = "90 Templates/词条模板.md";
-/** 用本地日历日而不是 UTC 日期；在第一次选择新建时求值，切换候选不重新计算。 */
-function localDay(date: Date) {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
-}
-
 /** 这里只展开三个纯文本占位符，不执行脚本或递归解释个人笔记。模板不拥有身份、
  * 课文位置和形态块。它们必须由保存流程按实际学习行为产生。 */
 export function expandTemplate(
@@ -49,11 +41,18 @@ export function expandTemplate(
       throw Error("请用键值对填写模板属性");
     if (
       meta &&
-      ["id", "languagePack", "partOfSpeech", "properties"].some((key) =>
-        Object.hasOwn(meta, key),
-      )
+      [
+        "id",
+        "languagePack",
+        "partOfSpeech",
+        "properties",
+        "状态",
+        "词头状态",
+        "词典形确认状态",
+        "status",
+      ].some((key) => Object.hasOwn(meta, key))
     )
-      throw Error("请移除旧版系统属性，改用标签");
+      throw Error("请移除模板中的旧版系统属性或确认状态");
   }
   if ((text.match(/^## 释义[ \t]*$/gm) ?? []).length > 1)
     throw Error("请只保留一个释义章节");

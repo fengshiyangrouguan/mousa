@@ -1,4 +1,8 @@
 import {
+  addStudyProperties,
+  localDay,
+} from "../../src/adapters/markdown/study-properties";
+import {
   newEntryText,
   templatePath,
 } from "../../src/adapters/markdown/workspace-template";
@@ -225,6 +229,17 @@ export class LabNotes {
       check();
       result = plan.commit(ref);
     }
+    // 独立建档仅记日期。已经有隐藏历史的旧笔记即使没有公开属性，也不能
+    // 拿今天的重绑覆盖真实首见；旧库回填属于后续迁移，不在这里猜测。
+    const first =
+      binding &&
+      !/^<!-- (?:mousa:(?:first|word)|lexis:form)\b/m.test(entry.raw);
+    if (!entry.file || first)
+      result = addStudyProperties(
+        result,
+        first ? binding.at : undefined,
+        entry.file ? undefined : localDay(new Date()),
+      );
     return this.write(entry, path, result, binding?.check);
   }
   private async write(

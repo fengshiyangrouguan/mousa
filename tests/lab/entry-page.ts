@@ -34,18 +34,28 @@ export function registerEntryPage(
   const dual = "mousa-show-dual";
   const previous = document.body.classList.contains(dual);
   const style = document.createElement("style");
-  // 只在已识别的旧实验词条中折起机器属性；源码、属性值和其他笔记不受影响。
-  style.textContent = ["id", "languagePack", "properties", "partOfSpeech"]
+  // 只收起插件管理的旧字段。个人自建的属性仍可见，不能把隐藏当作数据迁移。
+  style.textContent = [
+    "id",
+    "languagePack",
+    "properties",
+    "partOfSpeech",
+    "lemma",
+    "状态",
+    "词头状态",
+    "词典形确认状态",
+    "status",
+  ]
     .map(
       (key) =>
-        `.mousa-lab-legacy .metadata-property[data-property-key="${key}"]{display:none}`,
+        `.mousa-lab-entry .metadata-property[data-property-key="${key}" i]{display:none}`,
     )
     .join("\n");
   document.head.append(style);
   function detach(view: MarkdownView) {
     actions.get(view)?.remove();
     actions.delete(view);
-    view.contentEl.classList.remove("mousa-lab-legacy");
+    view.contentEl.classList.remove("mousa-lab-entry");
   }
   function ready() {
     if (![...mounted.values()].some((m) => m.cells.editing)) return true;
@@ -63,13 +73,7 @@ export function registerEntryPage(
       )
         continue;
       visible.add(view);
-      const meta = plugin.app.metadataCache.getFileCache(
-        view.file,
-      )?.frontmatter;
-      view.contentEl.classList.toggle(
-        "mousa-lab-legacy",
-        meta?.languagePack === "grc" && !!meta.partOfSpeech,
-      );
+      view.contentEl.classList.add("mousa-lab-entry");
       if (actions.get(view)?.isConnected) continue;
       actions.get(view)?.remove();
       actions.set(
