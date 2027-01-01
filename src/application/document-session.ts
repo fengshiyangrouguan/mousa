@@ -16,6 +16,9 @@ export interface DocumentTarget {
   readonly text: string;
   readonly senseId?: string;
   readonly morphology?: MorphologyData;
+  /** 旧版属性只投影为界面标签，不把同一信息再写一遍到笔记。 */
+  readonly inheritedTags?: readonly string[];
+  readonly owners?: ReadonlyMap<string, string>;
 }
 
 /** 原格与新选空格分开存储。只取消原格并不表示删除，保存时必须有唯一落点。 */

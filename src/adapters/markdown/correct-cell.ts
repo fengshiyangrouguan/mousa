@@ -8,8 +8,7 @@ import type { Coordinate } from "../../domain/morphology/space";
 import type { StructuredReading } from "../../application/reading-index";
 import { greekContext } from "../../languages/ancient-greek/pack";
 import { editMorphology } from "./morphology-block";
-import { records } from "./word-records";
-import { originRecords, encodeOrigin } from "./origins";
+import { moveReferences } from "./move-references";
 
 /** 仅更新 properties 值，其他 YAML、日期、用户注释和正文均不参与序列化。 */
 export function updateProperties(
@@ -66,35 +65,9 @@ export function correctCell(
   const fact = data.facts.get(ref);
   if (!fact) throw Error("请选择需要纠正的分析");
   const next = referenceKey({ ...fact, coordinate: to });
-  const picks = records(raw, "mousa:word"),
-    origins = [...originRecords(raw)];
-  if (
-    picks.length !== (raw.match(/^<!-- mousa:word\b/gm) ?? []).length ||
-    origins.length !== (raw.match(/^<!-- mousa:first\b/gm) ?? []).length
-  )
-    throw Error("存在损坏的关联，请先核对记录");
-  if (next !== ref) {
-    if (data.origins.has(next) || picks.some((p) => p.label === next))
-      throw Error("目标格位已有历史引用，不能合并");
-    const changes: { from: number; to: number; line: string }[] = [];
-    for (const p of picks)
-      if (p.label === ref)
-        changes.push({
-          ...p,
-          line: `<!-- mousa:word ${JSON.stringify([p.id, p.ordinal, p.form, next, ...(p.sense ? [p.sense] : [])]).replace(/-->/g, "--\\u003e")} -->`,
-        });
-    for (const p of origins) {
-      const [kind, key, unit, id, n] = p.origin;
-      if (kind === "form" && key === ref)
-        changes.push({ ...p, line: encodeOrigin([kind, next, unit, id, n]) });
-    }
-    for (const c of changes.sort((a, b) => b.from - a.from))
-      raw =
-        raw.slice(0, c.from) +
-        c.line +
-        (raw.slice(c.from, c.to).match(/\r?\n$/)?.[0] ?? "") +
-        raw.slice(c.to);
-  }
+  if (next !== ref && data.origins.has(next))
+    throw Error("目标格位已有历史引用，不能合并");
+  raw = moveReferences(raw, ref, next);
   return editMorphology(raw, raw, greekContext().registry, (d) => {
     const space = d.spaces.find((s) => s.id === fact.spaceId);
     if (!space) throw Error("原空间已失效");

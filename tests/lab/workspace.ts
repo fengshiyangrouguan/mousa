@@ -1,3 +1,4 @@
+import { legacySample } from "./legacy-sample";
 import { LabNotes } from "./notes";
 import { WorkspacePanel } from "../../src/ui/morphology/workspace-panel";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
@@ -34,6 +35,7 @@ const examples: Candidate[] = [
     senseId: "01",
     text: "# γεωργός\n\n#名词 #阳性\n\n## 释义\n\n**01**　释义：农夫<br>\n英文释义：farmer ^sense-01\n",
   },
+  { id: "legacy", label: "λόγος", keys: ["λόγος"], text: legacySample },
 ];
 /** 用宿主的确认框代替浏览器 confirm；按 Esc 与返回均不得触发提交。 */
 class ConfirmDiscard extends Modal {
@@ -81,7 +83,7 @@ class Probe extends Modal {
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.7.0 · 词条工作台");
+    this.setTitle("P5.5 · Lab 0.8.0 · 词条工作台");
     void this.start().catch((error) =>
       this.contentEl.createEl("p", {
         text: `载入实验词条失败：${String(error)}`,

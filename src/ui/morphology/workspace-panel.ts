@@ -47,15 +47,21 @@ export class WorkspacePanel {
   update(draft: DocumentDraft) {
     const { tags, warning } = workspaceTags(draft.text);
     const { registry, name } = this.context;
+    for (const tag of draft.original.inheritedTags ?? []) tags.add(tag);
     const parts = registry.partIds.filter((id) => tags.has(name(id)));
     const owners = new Set(draft.editedParts);
     for (const space of draft.original.morphology?.spaces ?? []) {
-      const owner = workspaceOwner(registry, space);
+      const owner =
+        draft.original.owners?.get(space.id) ?? workspaceOwner(registry, space);
       if (owner) owners.add(owner);
     }
     const hidden = [...owners].filter((id) => !parts.includes(id));
     this.warning.setText(
       [
+        draft.original.inheritedTags?.length
+          ? "继承自原属性：" +
+            draft.original.inheritedTags.map((tag) => "#" + tag).join(" ")
+          : "",
         warning,
         hidden.length
           ? `已保留 ${hidden.map((id) => "#" + name(id)).join("、")} 的记录，重新添加标签即可恢复。`
@@ -152,8 +158,12 @@ export class WorkspacePanel {
       );
     const preview = workspaceSpace(registry, part, current.template.id);
     const space =
-      draft.original.morphology?.spaces.find((s) => s.id === preview.id) ??
-      preview;
+      draft.original.morphology?.spaces.find(
+        (s) =>
+          s.id === preview.id ||
+          (s.template.id === current.template.id &&
+            draft.original.owners?.get(s.id) === part),
+      ) ?? preview;
     const { layout, axes } = current.template;
     const focus = state.focus.get(space.id) ?? {};
     state.focus.set(space.id, focus);

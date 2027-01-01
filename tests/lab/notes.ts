@@ -38,7 +38,11 @@ export class LabNotes {
     const loadOne = async (seed: Candidate, file?: TFile) => {
       const path = file?.path ?? (seed.isNew ? undefined : pathFor(seed.label));
       const raw = file ? await vault.read(file) : seed.text;
-      const note = loadWorkspaceNote(raw, greekContext().registry);
+      const note = loadWorkspaceNote(
+        raw,
+        greekContext().registry,
+        greekContext(),
+      );
       const label = file ? lemmaOf(note.text) : seed.label;
       const keys = [...seed.keys, label];
       for (const space of note.morphology?.spaces ?? [])
