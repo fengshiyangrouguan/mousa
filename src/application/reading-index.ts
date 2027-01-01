@@ -152,6 +152,7 @@ export function readingIndex(docs: Document[]) {
     try {
       if (
         doc.meta.languagePack === undefined &&
+        !/^<!-- mousa:id /m.test(doc.raw) &&
         !skipLegacyProcessing(doc.raw)
       ) {
         const entry = parseEntry(doc.name, doc.raw, doc.meta);

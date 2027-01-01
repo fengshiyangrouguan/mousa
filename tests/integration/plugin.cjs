@@ -336,11 +336,20 @@ lemma: εἰμί
   };
   // 从真实 P5 表单走键盘确认，不向保存器直接注入分类结果。
   const tag = (value) => {
-    const el=control("标签");assert(el);el.value=value;
-    el.dispatchEvent(new window.KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
+    const el = control("标签");
+    assert(el);
+    el.value = value;
+    el.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     assert.equal(el.value, "");
   };
-  const removeTag = (text) => box.querySelector(`[aria-label="移除标签 ${text}"]`).click();
+  const removeTag = (text) =>
+    box.querySelector(`[aria-label="移除标签 ${text}"]`).click();
   const slot = (title) => {
     const el = box.querySelector(`button[aria-label="${title}"]`);
     assert(el, title);
@@ -401,31 +410,55 @@ lemma: εἰμί
       draft.raw.includes("## 五、个人笔记与疑问"),
   );
   assert.equal(draft.raw.match(/\^lx-/g).length, 2);
-  await assert.rejects(plugin.convert(view(draft)), /不重复/);
+  await assert.rejects(plugin.convert(view(draft)), /已有词形|不重复/);
   // 两个词性即使指向同一模板，也应独立保存；折叠表格后拼写和说明仍可填写。
   {
-    const lesson=await paste("多词性侧栏","καθαρός καθαρόν.");
-    await atWord(lesson,"καθαρός");
-    tag("形容词");tag("冠词");tag("自学/复习");
-    set("释义","第一义");box.querySelector(".mousa-add-sense").click();set("释义","第二义");
-    const tabs=()=>[...box.querySelectorAll(".mousa-part-tabs button")];
-    assert.deepEqual(tabs().map(b=>b.textContent),["形容词","冠词"]);
+    const lesson = await paste("多词性侧栏", "καθαρός καθαρόν.");
+    await atWord(lesson, "καθαρός");
+    tag("形容词");
+    tag("冠词");
+    tag("自学/复习");
+    set("释义", "第一义");
+    box.querySelector(".mousa-add-sense").click();
+    set("释义", "第二义");
+    const tabs = () => [...box.querySelectorAll(".mousa-part-tabs button")];
+    assert.deepEqual(
+      tabs().map((b) => b.textContent),
+      ["形容词", "冠词"],
+    );
     slot("阳性 · 主格 · 单数");
     await ok();
-    const item=files.get("02 Lexicon/καθαρός.md");
-    assert.deepEqual(yaml.parse(item.raw.split("---")[1]).tags,["形容词","冠词","自学/复习"]);
+    const item = files.get("02 Lexicon/καθαρός.md");
+    assert.deepEqual(yaml.parse(item.raw.split("---")[1]).tags, [
+      "形容词",
+      "冠词",
+      "自学/复习",
+    ]);
     assert(!item.raw.includes("pos:article:"));
-    assert(item.raw.includes("第一义")&&item.raw.includes("第二义"));
-    assert(item.raw.includes('mousa:first ["sense","02"')&&!item.raw.includes('mousa:first ["sense","01"'));
-    await atWord(lesson,"καθαρόν");set("关联词条","καθαρός");
-    tabs()[1].click();assert.equal(tabs()[1].getAttribute("aria-current"),"true");
-    slot("阳性 · 主格 · 单数");box.querySelector("details").open=false;
-    assert(!control("填入词形").closest("details")&&!control("分析").closest("details"));
-    await ok();assert(item.raw.includes("pos:article:"));
-    await atWord(lesson,"καθαρόν");assert.equal(tabs()[1].getAttribute("aria-current"),"true");
-    assert.equal(control("填入词形").value,"καθαρόν");
-    tabs()[0].click();assert(box.querySelector(".mousa-grid").textContent.includes("καθαρός"));
-    files.delete(lesson.path);files.delete(item.path);
+    assert(item.raw.includes("第一义") && item.raw.includes("第二义"));
+    assert(
+      item.raw.includes('mousa:first ["sense","02"') &&
+        !item.raw.includes('mousa:first ["sense","01"'),
+    );
+    await atWord(lesson, "καθαρόν");
+    set("关联词条", "καθαρός");
+    tabs()[1].click();
+    assert.equal(tabs()[1].getAttribute("aria-current"), "true");
+    slot("阳性 · 主格 · 单数");
+    box.querySelector("details").open = false;
+    assert(
+      !control("填入词形").closest("details") &&
+        !control("分析").closest("details"),
+    );
+    await ok();
+    assert(item.raw.includes("pos:article:"));
+    await atWord(lesson, "καθαρόν");
+    assert.equal(tabs()[1].getAttribute("aria-current"), "true");
+    assert.equal(control("填入词形").value, "καθαρόν");
+    tabs()[0].click();
+    assert(box.querySelector(".mousa-grid").textContent.includes("καθαρός"));
+    files.delete(lesson.path);
+    files.delete(item.path);
     console.log("PASS: P5 标签侧栏同模板分开保存、重开定位、折叠不隐藏输入区");
   }
   const f = await paste(
@@ -448,25 +481,20 @@ lemma: εἰμί
   assert(f.raw.includes("与格 · 单数"));
   assert(!box.textContent.includes("仅本次关联"));
   let n = plugin.files("02 Lexicon/")[0];
-  assert.equal(yaml.parse(n.raw.split("---")[1]).lemma, "ἀγρῷ");
-  assert.match(n.raw, /已确认/);
-  assert(!n.raw.includes("补充词形"));
-  await plugin.status(view(n));
-  assert.equal(controls()[0].options.length, 2);
-  controls()[0].selectedIndex = 1;
-  await ok();
-  assert.match(n.raw, /已确认/);
-  await plugin.status(view(n));
-  controls()[0].selectedIndex = 0;
-  await ok();
-  assert.match(n.raw, /待确认/);
+  assert.deepEqual(
+    Object.keys(yaml.parse(n.raw.split("---")[1])).sort(),
+    ["tags", "首见单元", "首见例句", "学习日期"].sort(),
+  );
+  assert(n.raw.includes("# ἀγρῷ"));
+  assert.match(n.raw, /<!-- mousa:id /);
   assert.doesNotMatch(n.raw, /初见词形:|首见时间:/);
   assert.match(n.raw, /A1#\^lx-/);
   await plugin.lemma(view(n));
   controls()[0].value = "ἀγρός";
   await ok();
   assert(f.raw.includes("ὁ ἀγρῷ· ^lx-") && !f.raw.includes("|ἀγρῷ]]"));
-  assert.match(n.raw, /已确认/);
+  assert(n.raw.includes("# ἀγρός"));
+  assert(!n.raw.includes("状态:"));
   assert.doesNotMatch(n.raw, /初见词形:|首见时间:/);
   const g = await paste("A2", "ἀγρῷ ἀγρός ἀγρόν. λόγος.");
   assert(!g.raw.includes("[[ἀγρός"));
@@ -566,10 +594,7 @@ lemma: εἰμί
   set("关联词条", "τό");
   assert.match(box.textContent, /只读/);
   assert(!box.querySelector("button"));
-  await assert.rejects(
-    plugin.status(view(files.get("02 Lexicon/τό.md"))),
-    /只读/,
-  );
+
   await assert.rejects(
     plugin.lemma(view(files.get("02 Lexicon/τό.md"))),
     /只读/,
@@ -764,7 +789,8 @@ lemma: εἰμί
     const old = item.raw;
     await atWord(lesson, "λόγον", second);
     assert.equal(control("释义").value, "话语");
-    assert(box.querySelector(`[aria-label="移除标签 通性"]`));removeTag("通性");
+    assert(box.querySelector(`[aria-label="移除标签 通性"]`));
+    removeTag("通性");
     tag("阳性");
     slot("主格 · 单数");
     await assert.rejects(ok(), /改格/);
@@ -790,7 +816,8 @@ lemma: εἰμί
     await assert.rejects(ok(), /同名/);
     set("词典形", "λόγον");
     set("填入词形", "λόγο(ν)");
-    removeTag("名词");tag("形容词");
+    removeTag("名词");
+    tag("形容词");
     set("分析", "本句作宾语");
     await ok();
     assert.equal(item.path, "02 Lexicon/λόγον.md");
@@ -857,7 +884,20 @@ lemma: εἰμί
     await atWord(lesson, "ἀλλὰ");
     assert.equal(control("词典形").value, "ἀλλά");
     assert.equal(control("填入词形").value, "ἀλλά");
-    for(const part of ["名词","动词","形容词","冠词","代词","副词","连词","介词","小品词","感叹词","数词","未分类"]){
+    for (const part of [
+      "名词",
+      "动词",
+      "形容词",
+      "冠词",
+      "代词",
+      "副词",
+      "连词",
+      "介词",
+      "小品词",
+      "感叹词",
+      "数词",
+      "未分类",
+    ]) {
       tag(part);
       assert(!box.querySelector("details").hidden);
       assert(!control("填入词形").closest("details"));
@@ -868,12 +908,18 @@ lemma: εἰμί
     }
     const search = box.querySelector("input[type=search]");
     // οἶκος 和已录入的 οἶκον 中间都有 κ，但不能据此命中单字母。
-    for (const [input, expected] of [["κ", false], ["κον", true]]) {
+    for (const [input, expected] of [
+      ["κ", false],
+      ["κον", true],
+    ]) {
       search.value = input;
       search.oninput();
       const list = control("关联词条");
       assert.equal(list.options[0].value, "新建词条");
-      assert.equal(Array.from(list.options).some(o => o.value === "οἶκος"), expected);
+      assert.equal(
+        Array.from(list.options).some((o) => o.value === "οἶκος"),
+        expected,
+      );
       assert.equal(list.selectedIndex, -1);
     }
     search.value = "oikon";
@@ -952,7 +998,7 @@ lemma: εἰμί
     const pos = second.raw.indexOf("οὐ") + 2;
     await atWord(second, "οὐ", pos);
     box.querySelector(".mousa-add-sense").click();
-    assert.equal(control("本次义项").value,"02");
+    assert.equal(control("本次义项").value, "02");
     set("释义", "第二义");
     set("英文释义", "second");
     await ok();
@@ -994,7 +1040,10 @@ lemma: εἰμί
     create: () => cmInfo,
     update: (v) => v,
   });
-  mock.MarkdownRenderChild = class {};
+  mock.MarkdownRenderChild = class {
+    register() {}
+  };
+  mock.MarkdownView = class {};
   const dispose = [],
     editorMenus = [];
   const noop = () => {};
@@ -1127,10 +1176,49 @@ spaces:
       assert.equal(box.querySelector("summary").textContent, "词形变化");
       assert(!box.textContent.includes("用法说明"));
     };
-    const append = async (f) => {
-      const el = document.createElement("div");
-      plugin.renderForms(data(f), el, { sourcePath: f.path });
-      await el.querySelector("button").onclick();
+    // 从词条页操作，不依赖旧的围栏底部追加按钮。
+    const append = async (f, inline = false) => {
+      const root = document.createElement("div");
+      const el = root.createEl("div");
+      const pane = Object.assign(new mock.MarkdownView(), view(f), {
+        containerEl: root,
+        save: async () => {},
+        getMode: () => "preview",
+        addAction: (icon, title, fn) => {
+          const btn = root.createEl("button");
+          btn.onclick = fn;
+          btn.title = title;
+          return btn;
+        },
+      });
+      plugin.app.workspace.getLeavesOfType = () => [{ view: pane }];
+      onFile();
+      plugin.renderForms(data(f), el, { sourcePath: f.path, addChild() {} });
+      assert(!el.querySelector("button"));
+      assert(el.querySelector("td[tabindex]"), el.textContent);
+      if (inline) {
+        // 在真实注册的围栏中编辑空格；验证经由宿主保存而不是只改了 DOM。
+        const workspace = plugin.app.workspace;
+        const before = workspace.getActiveViewOfType,
+          raf = window.requestAnimationFrame;
+        workspace.getActiveViewOfType = () => pane;
+        window.requestAnimationFrame = () => 1;
+        const target = el.querySelector('td[aria-label="填写词形"]');
+        target.click();
+        const input = target.querySelector("input");
+        input.value = "ἰατροί";
+        await input.onkeydown(
+          new window.KeyboardEvent("keydown", { key: "Enter" }),
+        );
+        workspace.getActiveViewOfType = before;
+        window.requestAnimationFrame = raf;
+        assert(
+          spaces(f)[0].cells.some((c) => c.pattern === "ἰατροί"),
+          notices.at(-1),
+        );
+      } else
+        await root.querySelector('button[title="打开词条工作台"]').onclick();
+      plugin.app.workspace.getLeavesOfType = () => [];
     };
     const cell = (label) => box.querySelector(`button[aria-label="${label}"]`);
     start("ἰατρός", "名词", "ἰατρῷ");
@@ -1142,8 +1230,11 @@ spaces:
     await ok();
     const noun = active;
     const meta = yaml.parse(noun.raw.split("---")[1]);
-    assert.deepEqual(meta.properties.gender, ["masculine", "feminine"]);
-    assert.equal(meta.properties.declension, "second");
+    assert.deepEqual(meta.tags, ["名词", "通性", "第二变格法"]);
+    assert.deepEqual(
+      [...noun.raw.matchAll(/^## (.*)$/gm)].map((m) => m[1]),
+      ["释义", "词源与构词", "搭配", "个人笔记", "形态"],
+    );
     assert.equal(spaces(noun)[0].cells.length, 1);
     const snapshot = noun.raw;
     await append(noun);
@@ -1157,17 +1248,20 @@ spaces:
     const saved = box.querySelector("tbody tr:nth-child(3) td");
     assert.equal(saved.textContent, "ἰατρῷ");
     assert.equal(saved.querySelector("button"), null);
-    box.querySelector("input").value = "ἰατρός";
+    byLabel("填入词形").value = "ἰατρός";
     cell("主格 · 单数").click();
     noun.raw += "\n外部修改";
     await assert.rejects(ok(), /笔记已变化/);
     assert.equal(noun.raw, snapshot + "\n外部修改");
     await append(noun);
     cell("主格 · 单数").click();
-    box.querySelector("input").value = "ἰατρός";
+    byLabel("填入词形").value = "ἰατρός";
     await ok();
     assert.equal(spaces(noun)[0].cells.length, 2);
     assert(noun.raw.endsWith("外部修改"));
+    await append(noun, true);
+    assert.equal(spaces(noun)[0].cells.length, 3);
+    assert(noun.raw.includes("外部修改"));
     console.log("PASS 结构化名词通性单选、空格位保护、过期快照拒绝和局部追加");
     start("λύω", "动词", "λύεται");
     choose("语态", "中动");
@@ -1197,7 +1291,7 @@ spaces:
     const verb = active;
     assert.deepEqual(
       spaces(verb).map((s) => s.cells.length),
-      [2, 0, 0],
+      [2],
     );
     assert.deepEqual(
       spaces(verb)[0].cells.map((c) => c.coordinate.voice),
@@ -1206,11 +1300,11 @@ spaces:
     await append(verb);
     choose("形式", "不定式");
     cell("现在 · 主动").click();
-    box.querySelector("input").value = "λύειν";
+    byLabel("填入词形").value = "λύειν";
     await ok();
     assert.deepEqual(
       spaces(verb).map((s) => s.cells.length),
-      [2, 1, 0],
+      [2, 1],
     );
     start("καλός", "形容词", "καλόν");
     choose("性", "中性");
@@ -1249,8 +1343,8 @@ spaces:
     );
     assert.equal(spaces(adverb)[0].cells[1].note, "用法笔记");
     await append(adverb);
-    box.querySelector("input").value = "Οὐκ";
-    await assert.rejects(ok(), /不重复/);
+    byLabel("填入词形").value = "Οὐκ";
+    await assert.rejects(ok(), /已有词形|不重复/);
     assert.equal(spaces(adverb)[0].cells.length, 2);
     start("καί", "连词", "καὶ");
     assert.equal(byLabel("分析").placeholder, "原型");
@@ -1269,8 +1363,8 @@ spaces:
     noun.raw = noun.raw
       .replace("释义：<br>", "释义：第一义<br>")
       .replace(
-        "## 形态",
-        "**02**　释义：第二义<br>\n英文释义： ^sense-02\n\n## 形态",
+        "## 词源与构词",
+        "**02**　释义：第二义<br>\n英文释义： ^sense-02\n\n## 词源与构词",
       );
     const lesson = await paste("结构索引课", "ἰατρῷ ἰατρός.");
     const id = lesson.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
@@ -1509,13 +1603,25 @@ lemma: πῦρ
   console.log("PASS: Style Settings 12 组独立开关、颜色、8 种纹理及预览命令");
   // 右键仅允许通用 Markdown 工具，不恢复旧的词条管理菜单。
   const titles = [];
-  for (const register of editorMenus) register({
-    addItem: (build) => build({
-      setTitle(title) { titles.push(title); return this; },
-      setIcon() { return this; },
-      onClick() { return this; },
-    }),
-  }, {});
+  for (const register of editorMenus)
+    register(
+      {
+        addItem: (build) =>
+          build({
+            setTitle(title) {
+              titles.push(title);
+              return this;
+            },
+            setIcon() {
+              return this;
+            },
+            onClick() {
+              return this;
+            },
+          }),
+      },
+      {},
+    );
   assert.deepEqual(titles, ["插入一条注释"]);
   console.log("PASS: 右键只提供 Note，不恢复旧词条菜单");
   await plugin.loadReading();
@@ -1774,94 +1880,15 @@ lemma: πῦρ
       await pause(80);
     };
     const bar = (v) => v.contentEl.querySelector(".mousa-rel");
-    const add = (v, kind) =>
-      bar(v).querySelector(`[aria-label="关联${kind}"]`).click();
-    const click = async (text) => {
-      const btn = [...box.querySelectorAll("button")].find(
-        (b) => b.textContent === text,
-      );
-      assert(btn, text + " " + box.textContent);
-      await btn.onclick();
-    };
+
     const raw = (verb.raw = originalVerb + "\n");
     await show(verb);
-    assert(left.contentEl.querySelector(".mod-header .mousa-rel"));
-    assert(right.contentEl.querySelector(".inline-title + .mousa-rel"));
-    assert.equal(
-      right.contentEl.querySelector(".cm-content").textContent,
-      "手写文本",
-    );
-    assert(bar(right).textContent.includes("οἰκέω"));
-    assert(
-      bar(left)
-        .querySelector(".is-inherited button")
-        .title.includes("οἰκέω → 词干 → ε-缩约动词"),
-    );
-    bar(left).querySelector(".is-inherited button + button").click();
-    assert.equal(opened.at(-1)[0], st.path);
-    add(left, "词根");
-    box.querySelector("input").value = "οἰκ-";
-    await click("＋ 新建词根");
-    await click("创建并关联");
-    await pause(190);
-    const root = files.get("03 Morphology/Roots/ROOT-οἰκ.md");
-    assert(root.raw.includes('词根形式: "οἰκ-"'));
-    assert(edges.raw.includes("[[οἰκέω]] | has_root | [[ROOT-οἰκ]]"));
-    await show(st);
-    add(left, "词根");
-    const query = box.querySelector("input");
-    query.value = "oik";
-    query.oninput();
-    box.querySelector(".mousa-rel-results button").click();
-    await pause(180);
-    await show(verb);
-    assert(bar(left).textContent.includes("去重"));
-    [...bar(left).querySelectorAll("button")]
-      .find((b) => b.textContent === "去重")
-      .click();
-    await click("确认解除");
-    await pause(190);
-    assert(!edges.raw.includes("[[οἰκέω]] | has_root"));
-    assert(
-      bar(left).querySelector(".is-inherited").textContent.includes("οἰκ-"),
-    );
-    await show(root);
-    assert(bar(left).textContent.includes("οἰκέω"));
-    add(left, "词干");
-    await click("＋ 新建词干");
-    box.querySelector("label input").value = "οἰκε-";
-    await click("创建并关联");
-    await pause(180);
-    assert(edges.raw.includes("[[STEM-οἰκε-动词]] | has_root | [[ROOT-οἰκ]]"));
-    assert(
-      files
-        .get("03 Morphology/Stems/STEM-οἰκε-动词.md")
-        .raw.includes("现在系统"),
-    );
-    await show(verb);
-    add(left, "范式");
-    box.querySelector(".mousa-rel-results button:enabled").click();
-    await pause(190);
-    assert(!bar(right).textContent.includes("οἰκέω"));
-    assert(bar(left).textContent.includes("另一范式"));
-    bar(left)
-      .querySelector('[aria-label*="解除关联：οἰκέω → 另一范式"]')
-      .click();
-    await click("确认解除");
-    await pause(180);
-    assert(bar(right).textContent.includes("οἰκέω"));
+    assert(!bar(left) && !bar(right));
     assert.equal(verb.raw, raw);
-    assert.equal(para.raw, originalParadigm);
-    add(left, "范式");
-    edges.raw += "\n外部编辑";
-    box.querySelector(".mousa-rel-results button:enabled").click();
-    await pause(30);
-    assert(notices.pop().includes("关系表已更新"));
-    assert(edges.raw.endsWith("外部编辑"));
     // 模拟同一标签页在课文、词条之间切换，不能重复创建按钮或影响并排的另一个视图。
     const actions = document.createElement("div");
     left.addAction = (icon, label, fn) => {
-      assert.equal(icon, "highlighter");
+      assert.equal(icon, left.file === verb ? "notebook-pen" : "highlighter");
       const el = actions.createEl("button");
       el.onclick = fn;
       return el;
@@ -1880,7 +1907,7 @@ lemma: πῦρ
     assert.equal(toggle.getAttribute("aria-pressed"), "false");
     toggle.click();
     await show(verb);
-    assert.equal(actions.children.length, 0);
+    assert.equal(actions.children.length, 1);
     assert(!left.contentEl.classList.contains("mousa-show-linked"));
     assert.equal(sample.raw, beforeToggle);
     await show(sample);
@@ -1891,12 +1918,12 @@ lemma: πῦρ
     const custom = old.replace("## 变位范式关联", "## 变位范式关联\n手写");
     st.raw += custom;
     await plugin.cleanup();
-    await click("清理旧索引");
+    await [...box.querySelectorAll("button")]
+      .find((b) => b.textContent === "清理旧索引")
+      .onclick();
     assert.equal(verb.raw, raw);
     assert(st.raw.endsWith(custom));
-    console.log(
-      "PASS: 双视图构词关系栏、继承跳转、就地创建、反向关联、去重、替换、并发保护和旧索引清理",
-    );
+    console.log("PASS: 不再挂载构词关系栏、保留旧索引清理");
   }
 
   dispose.forEach((fn) => fn());

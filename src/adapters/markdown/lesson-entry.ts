@@ -1,3 +1,7 @@
+import { createMorphologyBlock, locateMorphology } from "./morphology-block";
+import { expandTemplate } from "./workspace-template";
+import standardTemplate from "./workspace-template.md";
+import { addStudyProperties, localDay } from "./study-properties";
 import { tagFields } from "./workspace-tags";
 import { workspaceSpace } from "../../application/workspace-morphology";
 import type { MorphologySpace } from "../../domain/morphology/space";
@@ -47,6 +51,7 @@ function ensureTaggedSpace(
   return [...spaces, space];
 }
 export interface NewEntry {
+  template?: string;
   sense?: SenseDraft;
   tags?: string[];
   lemma: string;
@@ -70,7 +75,7 @@ export function newEntryMarkdown(entry: NewEntry, draft: FormDraft) {
     id: crypto.randomUUID(),
   });
   const morphology = ensureTaggedSpace(
-    lexeme.morphology,
+    entry.tags && draft.spaceId.startsWith("pos:") ? [] : lexeme.morphology,
     draft,
     entry.tags,
     lemma,
@@ -82,7 +87,20 @@ export function newEntryMarkdown(entry: NewEntry, draft: FormDraft) {
     const at = space.cells[0].coordinate;
     space.correct(at, at, draft.note);
   }
-  let raw = structuredEntry({ ...lexeme, morphology }, registry, entry.gloss);
+  // P5 新入口直接使用个人模板。只序列化真正录入的空间；旧 API 留给历史文件回归测试。
+  let raw: string;
+  if (entry.tags && draft.spaceId.startsWith("pos:")) {
+    raw = expandTemplate(entry.template ?? standardTemplate, lemma).trimEnd();
+    if (!/^## 形态[ \t]*$/m.test(raw)) raw += "\n\n## 形态";
+    raw = raw.replace(
+      /^\*\*01\*\*　释义：<br>\n英文释义： \^sense-01/m,
+      () =>
+        `**01**　释义：${entry.gloss.zh}<br>\n英文释义：${entry.gloss.en} ^sense-01`,
+    );
+    raw += `\n\n${createMorphologyBlock({ spaces: morphology }, registry)}\n\n<!-- mousa:id ${lexeme.id} -->\n`;
+    raw = addStudyProperties(raw, undefined, localDay(new Date()));
+  } else
+    raw = structuredEntry({ ...lexeme, morphology }, registry, entry.gloss);
   if (entry.sense) raw = applySenses(raw, entry.sense).raw;
   return entry.tags ? tagFields(raw, false).write(entry.tags) : raw;
 }
@@ -145,7 +163,7 @@ export function lessonEntry(
     raw = newEntryMarkdown(action.entry, action.draft);
     sense = action.entry.sense?.id ?? "01";
     for (const [k, v] of Object.entries({
-      状态: action.status,
+      ...(/^<!-- mousa:id /m.test(raw) ? {} : { 状态: action.status }),
       学习日期: action.day,
       首见单元: `[[${source}]]`,
       首见例句: `[[${source}#^${block}]]`,
@@ -156,75 +174,9 @@ export function lessonEntry(
     name = action.name;
     if (!context.some((d) => d.name === name && d.raw === data.raw))
       throw Error("词条已更新，请重新选择");
-    const s = action.sense;
-    const edited = applySenses(data.raw, s);
-    sense = edited.id;
+    const edited = editEntryMarkdown(data, action);
     raw = edited.raw;
-    const draft = action.draft;
-    // 词头、词性和格位各自独立。只更新确实改过的字段，保留自定义标题与稳定 ID。
-    const old = data.lexeme,
-      lemma =
-        action.lemma === undefined ? old.lemma : checkedLemma(action.lemma);
-    const part = action.partOfSpeech ?? old.partOfSpeech;
-    if (lemma !== old.lemma) {
-      raw = field(raw, "lemma", lemma).replace(
-        /^# ([^\r\n]+)$/m,
-        (line, title) => (title === old.lemma ? "# " + lemma : line),
-      );
-    }
-    if (action.status !== undefined) raw = field(raw, "状态", action.status);
-    if (part !== old.partOfSpeech) {
-      raw = field(raw, "partOfSpeech", part);
-      const { registry } = greekContext();
-      raw = editMorphology(raw, raw, registry, (d) => {
-        Object.assign(d, {
-          spaces: spacesForPart(registry, part, d.spaces, lemma),
-        });
-      });
-    }
-    if (action.properties)
-      raw = updateProperties(raw, data, action.properties, part);
-    if (action.moveFrom) {
-      const original = data.facts.get(action.moveFrom);
-      if (
-        !original ||
-        !draft ||
-        draft.spaceId !== original.spaceId ||
-        draft.coordinates.length !== 1
-      )
-        throw Error("改格时请选择一个空格");
-      raw = correctCell(
-        raw,
-        data,
-        action.moveFrom,
-        draft.coordinates[0],
-        draft.note ?? "",
-        draft.pattern,
-      );
-    } else if (action.note !== undefined || action.pattern !== undefined) {
-      const fact = data.facts.get(s.ref);
-      if (!fact || draft) throw Error("请先选择本次分析，再修改对应的词形");
-      raw = correctCell(
-        raw,
-        data,
-        s.ref,
-        fact.coordinate,
-        action.note,
-        action.pattern,
-      );
-    } else if (draft)
-      raw = editMorphology(raw, raw, greekContext().registry, (d) => {
-        const previous = d.spaces;
-        const spaces = ensureTaggedSpace(previous, draft, action.tags, lemma);
-        Object.assign(d, { spaces });
-        if (recordDraft(spaces, draft, greekSpellings) === "covered") {
-          if (spaces === previous) throw Error("已有词形，请直接绑定");
-          const added = spaces.at(-1)!;
-          const at = added.cells[0].coordinate;
-          if (draft.note) added.correct(at, at, draft.note);
-        }
-      });
-    if (action.tags) raw = tagFields(raw, false).write(action.tags);
+    sense = edited.sense;
   }
   // 用完整的阅读索引回读新文本，右邻后附词、可选词尾、大小写规则与高亮路径一致。
   const meta = parse(
@@ -264,4 +216,89 @@ export function lessonEntry(
     added: action.draft ? added : [],
   });
   return { name, raw };
+}
+
+/** 工作台和课文录入共享同一笔变更；独立编辑不构造虚假的课文、首见或人工绑定。 */
+export function editEntryMarkdown(
+  data: StructuredReading,
+  action: ExistingChanges,
+) {
+  const s = action.sense;
+  const edited = applySenses(data.raw, s);
+  let raw = edited.raw;
+  const compact = /^<!-- mousa:id /m.test(raw);
+  const draft = action.draft;
+  // 词头、词性和格位各自独立。只更新确实改过的字段，保留自定义标题与稳定 ID。
+  const old = data.lexeme,
+    lemma = action.lemma === undefined ? old.lemma : checkedLemma(action.lemma);
+  const part = action.partOfSpeech ?? old.partOfSpeech;
+  if (lemma !== old.lemma) {
+    raw = (compact ? raw : field(raw, "lemma", lemma)).replace(
+      /^# ([^\r\n]+)$/m,
+      (line, title) => (title === old.lemma ? "# " + lemma : line),
+    );
+  }
+  if (!compact && action.status !== undefined)
+    raw = field(raw, "状态", action.status);
+  if (!compact && part !== old.partOfSpeech) {
+    raw = field(raw, "partOfSpeech", part);
+    const { registry } = greekContext();
+    raw = editMorphology(raw, raw, registry, (d) => {
+      Object.assign(d, {
+        spaces: spacesForPart(registry, part, d.spaces, lemma),
+      });
+    });
+  }
+  if (!compact && action.properties)
+    raw = updateProperties(raw, data, action.properties, part);
+  if (action.moveFrom) {
+    const original = data.facts.get(action.moveFrom);
+    if (
+      !original ||
+      !draft ||
+      draft.spaceId !== original.spaceId ||
+      draft.coordinates.length !== 1
+    )
+      throw Error("改格时请选择一个空格");
+    raw = correctCell(
+      raw,
+      data,
+      action.moveFrom,
+      draft.coordinates[0],
+      draft.note ?? "",
+      draft.pattern,
+    );
+  } else if (action.note !== undefined || action.pattern !== undefined) {
+    const fact = data.facts.get(s.ref);
+    if (!fact || draft) throw Error("请先选择本次分析，再修改对应的词形");
+    raw = correctCell(
+      raw,
+      data,
+      s.ref,
+      fact.coordinate,
+      action.note,
+      action.pattern,
+    );
+  } else if (draft && compact && !locateMorphology(raw)) {
+    const spaces = ensureTaggedSpace([], draft, action.tags, lemma);
+    recordDraft(spaces, draft, greekSpellings);
+    raw =
+      raw.trimEnd() +
+      "\n\n" +
+      createMorphologyBlock({ spaces }, greekContext().registry) +
+      "\n";
+  } else if (draft)
+    raw = editMorphology(raw, raw, greekContext().registry, (d) => {
+      const previous = d.spaces;
+      const spaces = ensureTaggedSpace(previous, draft, action.tags, lemma);
+      Object.assign(d, { spaces });
+      if (recordDraft(spaces, draft, greekSpellings) === "covered") {
+        if (spaces === previous) throw Error("已有词形，请直接绑定");
+        const added = spaces.at(-1)!;
+        const at = added.cells[0].coordinate;
+        if (draft.note) added.correct(at, at, draft.note);
+      }
+    });
+  if (action.tags) raw = tagFields(raw, false).write(action.tags);
+  return { raw, sense: edited.id };
 }

@@ -1,3 +1,8 @@
+import { workspaceBody } from "./workspace-body";
+import { verifyLegacyReferences } from "./workspace-legacy";
+import { tagFields } from "./workspace-tags";
+import { greekContext } from "../../languages/ancient-greek/pack";
+import { featureLabel } from "../../presentation/localization";
 import { normalizeProperties } from "../../domain/lexicon/properties";
 import { senses } from "./senses";
 
@@ -46,7 +51,42 @@ export function restoreLexeme(
   metadata: Record<string, unknown>,
   registry: TemplateRegistry,
 ): Lexeme | undefined {
-  const block = readMorphology(raw, registry);
+  // 新词条只在文末保存一次稳定身份。标题是词典形，原生 tags 是分类的唯一来源。
+  // 在读取边界还原领域对象，课文索引、悬浮和汇总不需要分辨两种笔记格式。
+  if (/^<!-- mousa:id\b/m.test(raw)) {
+    const split = workspaceBody(raw, registry);
+    if (!split.identity || metadata.id || metadata.languagePack)
+      throw Error("词条身份重复或损坏");
+    const { tags } = tagFields(raw, false);
+    const { name, labels } = greekContext();
+    const part = tags
+      .map((t) => registry.partIds.find((id) => name(id) === t))
+      .find(Boolean);
+    if (!part) throw Error("请在 tags 中补充词性");
+    const properties: Record<string, unknown> = {};
+    for (const def of registry.part(part).properties) {
+      const values = def.options.filter((v) =>
+        tags.includes(featureLabel(labels, labels, def.feature, v)),
+      );
+      if (values.length > 1) throw Error("词条含冲突的分类标签");
+      if (values.length) properties[def.feature] = values[0];
+    }
+    verifyLegacyReferences(
+      raw,
+      split.identity,
+      split.morphology ?? { spaces: [] },
+    );
+    metadata = {
+      id: split.identity,
+      lemma: /^#[ \t]+([^\r\n]+)/m.exec(split.body)?.[1].trim(),
+      partOfSpeech: part,
+      properties,
+      languagePack: registry.features.languageId,
+    };
+  }
+  const block =
+    readMorphology(raw, registry) ??
+    (/^<!-- mousa:id /m.test(raw) ? { spaces: [] } : undefined);
   if (!block) return;
   const { id, lemma, languagePack, partOfSpeech, properties = {} } = metadata;
   if (

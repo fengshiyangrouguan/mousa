@@ -37,6 +37,7 @@ interface EditorContext {
 type Mode =
   | {
       kind: "edit";
+      standalone?: boolean;
       data: StructuredReading;
       hits: Hit[];
       prior?: { label: string; sense?: string };
@@ -58,10 +59,7 @@ export function openMorphologyEditor(
   context: EditorContext,
   mode: Mode,
 ) {
-  const box = new Box(
-    app,
-    mode.kind === "create" ? "新建结构化词条" : "补充词形",
-  );
+  const box = new Box(app, mode.kind === "create" ? "新建词条" : "词条工作台");
   mountMorphologyEditor(box, context, mode);
   box.open();
 }
@@ -396,7 +394,12 @@ export function mountMorphologyEditor(
       const scoped = workspaceSpace(registry, activePart, template.id);
       const explicit = saved.find((s) => s.id === scoped.id);
       if (explicit) return explicit;
-      if (activePart !== partId) return scoped;
+      if (
+        !existing ||
+        /^<!-- mousa:id /m.test(edit!.data.raw) ||
+        activePart !== partId
+      )
+        return scoped;
       return (
         saved.find((s) => s.id === template.id) ??
         new MorphologySpace(template.id, template)
@@ -449,7 +452,9 @@ export function mountMorphologyEditor(
       mode.kind === "create"
         ? "创建词条"
         : edit
-          ? "保存词条与本次关联"
+          ? edit.standalone
+            ? "保存词条"
+            : "保存词条与本次关联"
           : "保存词形",
       async () => {
         tagControl?.commit();
@@ -483,13 +488,16 @@ export function mountMorphologyEditor(
           const otherSpace = current() && current()?.spaceId !== space.id;
           const writing =
             !!selected.size ||
-            !mode.hits.length ||
+            (!mode.hits.length &&
+              (!mode.standalone ||
+                (isOpenList(space) && !!pattern.value.trim()))) ||
             !!(
               otherSpace &&
               isOpenList(space) &&
               (changedPattern || changedNote)
             );
           const note =
+            !mode.standalone &&
             !writing &&
             (current() || analysis.value.trim()) &&
             analysis.value.trim() !== (current()?.cell.note ?? "")
@@ -501,6 +509,7 @@ export function mountMorphologyEditor(
             partOfSpeech: partId,
             // 新增同形只写入新格；没有选新格时，输入框直接编辑当前事实。
             pattern:
+              !mode.standalone &&
               !writing &&
               pattern.value.trim() !== (current()?.cell.pattern ?? initial)
                 ? pattern.value.trim()

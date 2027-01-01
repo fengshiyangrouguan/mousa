@@ -34,6 +34,7 @@ export function migrate(raw: string, root: HTMLElement, basename: string) {
   const keys = ["首见单元", "首见例句", "学习日期"];
   const allowed = new Set([
     ...keys,
+    "tags",
     "lemma",
     "初见词形",
     "首见时间",
@@ -57,6 +58,14 @@ export function migrate(raw: string, root: HTMLElement, basename: string) {
     tags.push(
       featureLabel(labels, labels, "declension", old.properties.declension),
     );
+  if (meta.tags !== undefined) {
+    if (
+      !Array.isArray(meta.tags) ||
+      !meta.tags.every((t: unknown) => typeof t === "string")
+    )
+      throw Error("请先核对自定义标签");
+    for (const t of meta.tags) if (!tags.includes(t)) tags.push(t);
+  }
   const front = stringify(
     { ...Object.fromEntries(keys.map((k) => [k, meta[k]])), tags },
     { lineWidth: 0 },
