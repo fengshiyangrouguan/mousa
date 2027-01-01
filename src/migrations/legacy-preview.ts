@@ -145,7 +145,11 @@ export interface Findings {
   errors: string[];
 }
 /** 在临时词条中演练；不生成正式 UUID，也不输出可直接覆盖笔记的 Markdown。 */
-export function previewLegacy(doc: Doc, issues: Findings) {
+export function previewLegacy(
+  doc: Doc,
+  issues: Findings,
+  id = `preview:${doc.name}`,
+) {
   const { registry } = greekContext();
   const { lemma, 词性: pos, 性: gender, 变格法: declension } = doc.meta;
   if (
@@ -175,7 +179,7 @@ export function previewLegacy(doc: Doc, issues: Findings) {
   if (pos !== "名词" && (gender || declension))
     issues.review.push("非名词保留旧性或变格法，需确认");
   const entry = createLexeme(registry, {
-    id: `preview:${doc.name}`,
+    id,
     lemma,
     partOfSpeech: parts[pos],
     properties,

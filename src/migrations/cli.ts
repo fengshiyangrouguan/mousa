@@ -1,54 +1,12 @@
-import { readdirSync, readFileSync, lstatSync } from "node:fs";
-import { join, basename } from "node:path";
-import { parse } from "yaml";
+import { scan } from "./scan";
 import { preflight, status, type Source } from "./preflight";
 // 仅允许传入库根目录。读取两个业务目录，拒绝链接，避免漏检或误扫库外文件。
 const args = process.argv.slice(2);
 if (args.length !== 1 || !args[0])
   throw Error("用法：npm run --silent preflight -- <库根目录>");
-function scan(dir: string): Source[] {
-  const folder = join(args[0], dir);
-  if (lstatSync(folder).isSymbolicLink())
-    throw Error(`请先核实目录链接：${dir}`);
-  const files: Source[] = [];
-  for (const f of readdirSync(folder, { withFileTypes: true }).sort((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-  )) {
-    const path = dir + "/" + f.name;
-    if (f.isSymbolicLink()) throw Error(`请先核实文件链接：${path}`);
-    if (f.isDirectory()) {
-      files.push(...scan(path));
-      continue;
-    }
-    if (!f.isFile() || !path.toLowerCase().endsWith(".md")) continue;
-    const doc: Source = {
-      path,
-      name: basename(path).slice(0, -3),
-      raw: "",
-      meta: {},
-    };
-    files.push(doc);
-    try {
-      doc.raw = new TextDecoder("utf-8", { fatal: true }).decode(
-        readFileSync(join(args[0], path)),
-      );
-      if (/^---[ \t]*\r?\n/.test(doc.raw)) {
-        const head = /^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*\r?$/m.exec(doc.raw);
-        if (!head) throw Error("属性区未闭合");
-        const meta = parse(head[1]) ?? {};
-        if (typeof meta !== "object" || Array.isArray(meta))
-          throw Error("属性区不是映射");
-        doc.meta = meta;
-      }
-    } catch (e) {
-      doc.error = String(e);
-    }
-  }
-  return files;
-}
 const { items, lessons, issues } = preflight(
-  scan("02 Lexicon"),
-  scan("01 Reading"),
+  scan(args[0], "02 Lexicon"),
+  scan(args[0], "01 Reading"),
 );
 const print = console.log;
 print(

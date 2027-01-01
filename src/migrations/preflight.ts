@@ -42,7 +42,7 @@ export function status(it: Item) {
         : "可迁移";
 }
 type Preview = ReturnType<typeof previewLegacy>;
-interface Plan {
+export interface Plan {
   doc: Source;
   result: Item;
   preview: Preview;
@@ -76,7 +76,7 @@ function resolve(
     `${record.id} 第 ${word.ordinal} 词 ${word.form}：${record.label.replace(/\r/g, "") || "未指定"} ${matches.length ? "对应多个格位" : "无对应格位"}`,
   );
 }
-function summaryRows(raw: string) {
+export function summaryRows(raw: string) {
   const body =
     raw.split("## 二、本课生词")[1]?.split("## 三、本课语法")[0] ?? "";
   // 比较实际展示的词条、词形和义项，不要求新版分析文本与旧版逐字相同。
@@ -91,7 +91,11 @@ function summaryRows(raw: string) {
   return rows;
 }
 /** 整个演练只接受字符串快照。shadow 仅供真实阅读索引和汇总器消费，不是待写入的文件。 */
-export function preflight(lex: Source[], readings: Source[]) {
+export function preflight(
+  lex: Source[],
+  readings: Source[],
+  allocateId?: () => string,
+) {
   const items = lex.map((d) => item(d.path));
   const plans = new Map<string, Plan>();
   const shadows: Doc[] = [];
@@ -163,7 +167,7 @@ export function preflight(lex: Source[], readings: Source[]) {
       continue;
     }
     try {
-      const preview = previewLegacy(doc, result);
+      const preview = previewLegacy(doc, result, allocateId?.());
       result.rows = preview.rows;
       result.cells = preview.cells;
       const { entry, yaml } = preview;
@@ -311,5 +315,5 @@ export function preflight(lex: Source[], readings: Source[]) {
     for (const r of predicted)
       if (!before.has(r)) out.review.push(`汇总增加：${r}`);
   }
-  return { items, lessons, issues: [...new Set(issues)] };
+  return { plans, items, lessons, issues: [...new Set(issues)] };
 }
