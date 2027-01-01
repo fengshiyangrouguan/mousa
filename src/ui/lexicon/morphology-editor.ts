@@ -1,6 +1,6 @@
 import type { App } from "obsidian";
 import { Box } from "../components/box";
-import { renderMorphology } from "./morphology-view";
+import { previewSelection, renderMorphology } from "./morphology-view";
 import { featureLabel, type Labels } from "../../presentation/localization";
 import {
   isOpenList,
@@ -63,6 +63,7 @@ export function openMorphologyEditor(
   const summary = box.note("");
   summary.setAttribute("aria-live", "polite");
   const pattern = box.input("填入词形");
+  pattern.oninput = () => previewSelection(grid, pattern.value);
   const note = box.input("用法说明（可选）", "", true);
   const selected = new Map<string, Coordinate>();
   const attributes = new Map<string, () => PropertyValue | undefined>();
@@ -125,6 +126,7 @@ export function openMorphologyEditor(
           ? undefined
           : {
               focus,
+              draftPattern: () => pattern.value,
               selected: (at) => selected.has(key(at)),
               toggle: (at) => {
                 const id = key(at);

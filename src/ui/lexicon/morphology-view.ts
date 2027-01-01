@@ -7,8 +7,25 @@ import type { Coordinate } from "../../domain/morphology/space";
 /** 编辑器一次聚焦一个空间的一个切片。选择状态由外层维护，切换切片不丢失选择。 */
 export interface GridInteraction {
   focus: Coordinate;
+  // 只读取「填入词形」的原始表达式；保存时的词典形回退不属于用户已填写的内容。
+  draftPattern: () => string;
   selected: (coordinate: Coordinate) => boolean;
   toggle: (coordinate: Coordinate) => void;
+}
+
+/** 按钮点击、切片重绘和输入事件共享预览规则。粗体让草稿与已存文本不只靠底色区分。 */
+function showSelection(button: HTMLButtonElement, pattern: string) {
+  const text = pattern.trim();
+  button.textContent = text || "✓";
+  button.style.fontWeight = text ? "bold" : "";
+}
+
+/** 只刷新当前切片的已选按钮，不重建表格，也不触碰已保存的单元格。 */
+export function previewSelection(grid: HTMLElement, pattern: string) {
+  for (const button of grid.querySelectorAll<HTMLButtonElement>(
+    'button[aria-pressed="true"]',
+  ))
+    showSelection(button, pattern);
 }
 
 /** 默认只读投影。所有手写内容作为纯文本输出，说明不得执行 HTML 或触发双链预览。 */
@@ -76,7 +93,11 @@ export function renderMorphology(
           const pressed = interaction.selected(coordinate);
           button.setAttribute("aria-pressed", String(pressed));
           button.classList.toggle("mod-cta", pressed);
-          button.textContent = pressed ? "✓" : "＋";
+          if (pressed) showSelection(button, interaction.draftPattern());
+          else {
+            button.textContent = "＋";
+            button.style.fontWeight = "";
+          }
         };
         button.onclick = () => {
           interaction.toggle(coordinate);

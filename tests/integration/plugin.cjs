@@ -1272,6 +1272,9 @@ spaces:
     assert.equal(noun.raw, snapshot);
     await append(noun);
     assert.equal(cell("与格 · 单数"), null);
+    const saved = box.querySelector("tbody tr:nth-child(3) td");
+    assert.equal(saved.textContent, "ἰατρῷ");
+    assert.equal(saved.querySelector("button"), null);
     box.querySelector("input").value = "ἰατρός";
     cell("主格 · 单数").click();
     noun.raw += "\n外部修改";
@@ -1287,11 +1290,27 @@ spaces:
     start("λύω", "动词", "λύεται");
     choose("语态", "中动");
     const middle = "现在 · 中动 · 直陈式 · 第三人称 · 单数";
+    const input = box.querySelectorAll("input")[1];
+    const typePattern = text => {
+      input.value = text;
+      input.dispatchEvent(new window.Event("input"));
+    };
+    typePattern("");
+    assert.equal(cell(middle).textContent, "＋");
+    cell(middle).click();
+    assert.equal(cell(middle).textContent, "✓");
+    typePattern("λύεται");
+    assert.equal(cell(middle).textContent, "λύεται");
+    assert(cell(middle).classList.contains("mod-cta"));
+    cell(middle).click();
+    assert.equal(cell(middle).textContent, "＋");
+    assert(!cell(middle).classList.contains("mod-cta"));
     cell(middle).click();
     choose("语态", "被动");
     cell(middle.replace("中动", "被动")).click();
     choose("语态", "中动");
     assert.equal(cell(middle).getAttribute("aria-pressed"), "true");
+    assert.equal(cell(middle).textContent, "λύεται");
     await ok();
     const verb = active;
     assert.deepEqual(spaces(verb).map(s => s.cells.length), [2,0,0]);
@@ -1306,6 +1325,14 @@ spaces:
     choose("性", "中性");
     cell("中性 · 主格 · 单数").click();
     cell("中性 · 宾格 · 单数").click();
+    const selectedText = () => [...box.querySelectorAll('button[aria-pressed="true"]')].map(b => b.textContent);
+    const adjectiveInput = box.querySelectorAll("input")[1];
+    for (const [draft, expected] of [["   ","✓"],["καλὸν","καλὸν"],["καλόν","καλόν"]]) {
+      adjectiveInput.value = draft;
+      adjectiveInput.dispatchEvent(new window.Event("input"));
+      assert.deepEqual(selectedText(), [expected, expected]);
+    }
+    console.log("PASS 未选、空草稿、实时词形与已存格位四态，跨切片和多选同步");
     await ok();
     const adjective = active;
     assert.equal(spaces(adjective)[0].cells.length, 2);
