@@ -23,7 +23,7 @@ fs.writeFileSync(
       id,
       name: "Moûsa Lab",
       author: "Moûsa",
-      version: "0.1.0",
+      version: "0.2.0",
       minAppVersion: "1.6.0",
       description: "仅验证无文件的嵌入编辑器，不保存草稿。",
       isDesktopOnly: true,
