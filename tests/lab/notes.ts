@@ -29,7 +29,7 @@ export interface BindingRequest {
 }
 import type { App, TFile } from "obsidian";
 import type { DocumentDraft } from "../../src/application/document-session";
-import type { Candidate } from "../../src/ui/lexicon/document-pane";
+import type { Candidate } from "../../src/ui/lexicon/word-form";
 import {
   loadWorkspaceNote,
   saveWorkspaceNote,
@@ -74,7 +74,7 @@ export class LabNotes {
         view.getViewData?.().replace(/\r\n/g, "\n") !==
         raw.replace(/\r\n/g, "\n")
       )
-        throw Error("词条有尚未同步的修改，请先保存并重新打开工作台");
+        throw Error("词条有尚未同步的修改，请先保存并重新打开词条面板");
     }
   }
   /** 草稿原文和保存校验的快照必须来自同一次展开。新会话再读取最新文件，
@@ -172,7 +172,7 @@ export class LabNotes {
         );
     return list;
   }
-  /** 与工作台共用写前缓冲区核对和 vault.process，绝不根据 DOM 文本拼装笔记。 */
+  /** 与词条面板共用写前缓冲区核对和 vault.process，绝不根据 DOM 文本拼装笔记。 */
   async saveCell(
     file: TFile,
     source: string,

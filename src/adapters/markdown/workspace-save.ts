@@ -87,7 +87,7 @@ function applyEdits(
   legacy?: LegacyHeader,
 ) {
   const { registry, spellings, name } = rules;
-  const { tags } = workspaceTags(draft.text);
+  const { tags } = workspaceTags(draft.text, true);
   for (const { part, form } of draft.edits()) {
     if (legacy?.part !== part && !tags.has(name(part)))
       throw Error(`请恢复 #${name(part)} 标签或取消该页的输入`);
@@ -202,7 +202,7 @@ export function saveWorkspaceNote(
     throw Error("旧版词条请保留原词头，不要另加属性区");
   if (loaded.text !== draft.original.text)
     throw Error("候选与打开时的正文不一致");
-  if (workspaceTags(draft.text).warning) throw Error("请先修正笔记属性");
+  if (workspaceTags(draft.text, true).warning) throw Error("请先修正笔记属性");
   const ids = senses(draft.text).map((s) => s.id);
   const blocks = [...draft.text.matchAll(/\^sense-(\d+)[ \t]*$/gm)].map(
     (m) => m[1],

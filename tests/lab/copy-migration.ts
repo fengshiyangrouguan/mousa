@@ -51,19 +51,17 @@ export function migrate(raw: string, root: HTMLElement, basename: string) {
   )
     throw Error("属性或词头需要人工核对");
   const nl = raw.includes("\r\n") ? "\r\n" : "\n";
-  const front = stringify(Object.fromEntries(keys.map((k) => [k, meta[k]])), {
-    lineWidth: 0,
-  }).replace(/\n/g, nl);
-  const tags = legacyTags(old, name, labels).map((t) => "#" + t);
+  // 从源库新建副本时直接生成原生标签，不再往个人正文中插入分类行。
+  const tags = legacyTags(old, name, labels);
   if (old.properties.declension)
     tags.push(
-      `[[${featureLabel(labels, labels, "declension", old.properties.declension)}]]`,
+      featureLabel(labels, labels, "declension", old.properties.declension),
     );
-  const text = old.text.replace(
-    /^# [^\r\n]+/m,
-    (title) => title + nl + nl + tags.join(" "),
-  );
-  const body = `---${nl}${front}---${nl}${text}`;
+  const front = stringify(
+    { ...Object.fromEntries(keys.map((k) => [k, meta[k]])), tags },
+    { lineWidth: 0 },
+  ).replace(/\n/g, nl);
+  const body = `---${nl}${front}---${nl}${old.text}`;
   const before = workspaceFacts(raw, rules);
   const refs = new Map<string, string>();
   let result = split.join(body, raw);

@@ -132,11 +132,11 @@ if (dest) {
       JSON.stringify({
         id,
         name: "Moûsa 验收副本",
-        version: "0.15.0",
+        version: "0.16.0",
         minAppVersion: "1.6.0",
         isDesktopOnly: true,
         author: "Moûsa",
-        description: "仅在迁移副本中验证工作台",
+        description: "仅在迁移副本中验证标签词条面板",
       }),
     ),
   );

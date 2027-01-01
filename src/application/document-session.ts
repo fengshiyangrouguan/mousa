@@ -28,7 +28,7 @@ export interface WorkspaceForm extends FormDraft {
   source?: { at: Coordinate; move: boolean };
 }
 
-/** 每一个候选独占自己的正文和格位。原生编辑器负责撤销历史，会话不复制编辑器对象。 */
+/** 每一个候选独占自己的正文和格位。面板只对草稿做局部修改，关闭时不回写原文。 */
 export class DocumentDraft {
   text: string;
   senseId?: string;

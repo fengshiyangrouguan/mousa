@@ -4,7 +4,11 @@ const path = require("node:path");
 const os = require("node:os");
 const { buildSync } = require("esbuild");
 const id = "mousa-workspace-lab";
+const copy = process.env.MOUSA_COPY;
 const build = buildSync({
+  define: copy
+    ? { MOUSA_COPY: JSON.stringify(path.resolve(copy).replaceAll("\\", "/")) }
+    : {},
   entryPoints: [path.resolve(__dirname, "../tests/lab/workspace.ts")],
   bundle: true,
   loader: { ".yaml": "text", ".md": "text" },
@@ -22,11 +26,11 @@ fs.writeFileSync(
   JSON.stringify(
     {
       id,
-      name: "Moûsa Lab",
+      name: copy ? "Moûsa 验收副本" : "Moûsa Lab",
       author: "Moûsa",
-      version: "0.15.0",
+      version: "0.16.0",
       minAppVersion: "1.6.0",
-      description: "验证隔离编辑器，手动保存仅写入 Moûsa Lab 词条目录。",
+      description: "隔离验收：标签词条面板与词形变化。",
       isDesktopOnly: true,
     },
     null,

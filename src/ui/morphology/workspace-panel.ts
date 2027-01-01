@@ -45,7 +45,7 @@ export class WorkspacePanel {
     this.content.style.cssText = "display:flex;gap:12px;margin:8px 0";
   }
   update(draft: DocumentDraft) {
-    const { tags, warning } = workspaceTags(draft.text);
+    const { tags, warning } = workspaceTags(draft.text, true);
     const { registry, name } = this.context;
     for (const tag of draft.original.inheritedTags ?? []) tags.add(tag);
     const parts = registry.partIds.filter((id) => tags.has(name(id)));
@@ -125,7 +125,7 @@ export class WorkspacePanel {
     this.content.empty();
     if (!parts.length) {
       this.content.setText(
-        "在正文或 tags 属性中添加词性标签即可展开对应的表。",
+        "输入词性标签并按 Enter，例如「名词」或「动词」，即可展开对应的表。",
       );
       return;
     }

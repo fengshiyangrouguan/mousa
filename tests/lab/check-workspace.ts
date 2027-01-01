@@ -12,6 +12,8 @@ import { greekSpellings } from "../../src/languages/ancient-greek/input";
 import { projectSpace } from "../../src/domain/morphology/projection";
 import { isOpenList } from "../../src/domain/morphology/record-draft";
 import { records } from "../../src/adapters/markdown/word-records";
+import { tagFields } from "../../src/adapters/markdown/workspace-tags";
+import { workspaceFacts } from "../../src/adapters/markdown/workspace-reading";
 import { originRecords } from "../../src/adapters/markdown/origins";
 
 /** 只在内存副本中逐格尝试移到同一切片的空位，验证引用，不推断任何实际的语言知识。 */
@@ -21,6 +23,7 @@ const load = (raw: string) => loadWorkspaceNote(raw, rules.registry, rules);
 const stats = {
   files: 0,
   exact: 0,
+  tagRoundTrips: 0,
   moves: 0,
   words: 0,
   origins: 0,
@@ -42,6 +45,35 @@ for (const file of readdirSync(root).filter((f) => f.endsWith(".md"))) {
       true,
     );
     stats.exact++;
+    // 在内存中模拟从旧分类行保存到原生属性，再重读整个词条。比较事实而非行号，
+    // 因为插入属性会改变正文偏移，但绝不能改变义项、词次、形态引用或首见。
+    if (!doc.inheritedTags) {
+      const trial = new DocumentDraft({ id: file, ...doc });
+      const fields = tagFields(trial.text);
+      trial.text = fields.write(fields.tags);
+      const saved = saveWorkspaceNote(raw, raw, trial, rules);
+      const next = tagFields(load(saved).text);
+      assert.deepEqual(next.tags, fields.tags);
+      assert.equal(next.write(next.tags), trial.text);
+      const facts = (text: string) => {
+        const f = workspaceFacts(text, rules);
+        return [
+          f.id,
+          f.forms,
+          f.meanings.map(({ id, zh, en }) => [id, zh, en]),
+          f.words.map(({ id, ordinal, form, sense, label }) => [
+            id,
+            ordinal,
+            form,
+            sense,
+            label,
+          ]),
+          originRecords(text),
+        ];
+      };
+      assert.deepEqual(facts(saved), facts(raw));
+      stats.tagRoundTrips++;
+    }
     for (const space of doc.morphology?.spaces ?? [])
       for (const cell of space.cells) {
         const { layout } = space.template;

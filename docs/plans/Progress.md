@@ -1,5 +1,7 @@
 # 形态重构实施记录
 
+> **验收副本 0.16.0**：[精读标签表单](P5.5-R.md) 取代了弹窗内的 Markdown 工作台。分类存入笔记属性 `tags`，个人笔记回到词条页编辑。以下旧版工作台记录用于历史对照，正式插件尚未切换。
+
 [架构冻结稿](../Morphology-Refactor.md) · [决策记录](../decisions/README.md)
 
 Git 标签 `pre-morphology-v03` 固定开发快照，包括阅读模式原地转换及其并发保护。它不是 Obsidian 正式插件版本，也不是整个知识库备份。对照旧入口可执行 `git show pre-morphology-v03:main.ts`。

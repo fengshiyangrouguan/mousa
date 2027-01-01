@@ -12,10 +12,7 @@ import { greekContext } from "../../src/languages/ancient-greek/pack";
 import { registerNoteMenu } from "../../src/adapters/obsidian/note-callout";
 import { MarkdownView, Modal, Notice, Plugin } from "obsidian";
 
-import {
-  DocumentPane,
-  type Candidate,
-} from "../../src/ui/lexicon/document-pane";
+import { WordForm, type Candidate } from "../../src/ui/lexicon/word-form";
 import { DocumentSession } from "../../src/application/document-session";
 
 // 首次打开时用内存样例，明确点击保存后才生成实验文件。
@@ -98,11 +95,10 @@ class PickAnalysis extends Modal {
     this.done(this.result);
   }
 }
-class Probe extends Modal {
+class WordModal extends Modal {
   private closed = false;
-  private savedEntry = false;
   private readonly entryPath?: string;
-  private pane?: DocumentPane;
+  private pane?: WordForm;
   // 只读快照用于验证；关闭后绝不以旧快照覆盖文件或恢复用户的其他编辑。
   private readonly origin;
   constructor(
@@ -116,22 +112,16 @@ class Probe extends Modal {
     this.origin = {
       text: source.getViewData(),
       file: source.file,
-      // 阅读模式下编辑器可能尚未初始化，滚动位置也不是 CodeMirror 的像素偏移。
-      position:
-        source.getMode() === "preview"
-          ? { mode: "preview" as const, scroll: source.previewMode.getScroll() }
-          : {
-              mode: "source" as const,
-              scroll: source.editor.getScrollInfo(),
-              cursor: source.editor.getCursor(),
-            },
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.15.0 · 词条工作台");
+    this.setTitle(
+      this.at ? `${this.at.form} · 第 ${this.at.ordinal} 词` : "编辑词条",
+    );
+    this.modalEl.addClass("mousa-word-modal");
     void this.start().catch((error) =>
       this.contentEl.createEl("p", {
-        text: `载入实验词条失败：${String(error)}`,
+        text: `载入词条失败：${String(error)}`,
       }),
     );
   }
@@ -189,7 +179,7 @@ class Probe extends Modal {
         if (suggestions.length === 1) selected = suggestions[0];
       }
       const token = tokens(at.sentence).find((w) => w.ordinal === at.ordinal)!;
-      const line = this.contentEl.createEl("p");
+      const line = this.contentEl.createEl("p", { cls: "mw-sentence" });
       line.appendText(at.sentence.slice(0, token.start));
       line.createEl("mark", { text: at.form });
       line.appendText(at.sentence.slice(token.end));
@@ -205,22 +195,13 @@ class Probe extends Modal {
       { ...greekContext(), formAxis: "mood" },
       this.entryPath ? selected!.label : initial,
     );
-    const pane = (this.pane = new DocumentPane(
-      body,
-      this.source,
-      session,
-      candidates,
-      (draft) => panel.update(draft),
+    const pane = (this.pane = new WordForm(body, session, candidates, (draft) =>
+      panel.update(draft),
     ));
-    this.contentEl.createEl("button", {
-      text: this.entryPath ? "取消" : "取消并核对原文",
-    }).onclick = () => this.close();
-    const save = this.contentEl.createEl("button", {
-      text: at
-        ? "保存词条与本次关联"
-        : this.entryPath
-          ? "保存词条"
-          : "保存当前实验词条",
+    const actions = this.contentEl.createDiv({ cls: "mw-actions" });
+    actions.createEl("button", { text: "取消" }).onclick = () => this.close();
+    const save = actions.createEl("button", {
+      text: at ? "保存词条与本次关联" : "保存词条",
       cls: "mod-cta",
     });
     save.disabled = true;
@@ -264,7 +245,6 @@ class Probe extends Modal {
             : undefined,
         );
         if (!path) return;
-        this.savedEntry = !!this.entryPath;
         new Notice(`已保存 ${path}`);
         this.close();
       } catch (error) {
@@ -277,53 +257,16 @@ class Probe extends Modal {
     if (selected) await pane.show(selected);
     save.disabled = false;
   }
-  refresh() {
-    this.pane?.refresh();
-  }
   onClose() {
     if (this.closed) return;
     this.closed = true;
-    void this.verify()
-      .catch((error) => new Notice(`核对失败：${String(error)}`))
-      .finally(this.done);
-  }
-  private async verify() {
-    const wasActive = await this.pane?.release();
-    const { file, text, position } = this.origin;
-    const source = this.source;
-    if (
-      !file ||
-      source.leaf.view !== source ||
-      source.file !== file ||
-      (!this.savedEntry && source.getViewData() !== text)
-    )
-      throw new Error("源视图或正文已变动，未尝试覆盖");
-    if (wasActive)
-      this.app.workspace.setActiveLeaf(source.leaf, { focus: true });
-    if (this.app.workspace.getActiveViewOfType(MarkdownView) === source) {
-      if (position.mode === "preview") {
-        if (source.getMode() === "preview")
-          source.previewMode.applyScroll(position.scroll);
-        return;
-      }
-      if (source.getMode() !== "source") return;
-      const { cursor, scroll } = position;
-      source.editor.focus();
-      source.editor.setCursor(cursor);
-      source.editor.scrollTo(scroll.left, scroll.top);
-    }
-    if (this.at || this.entryPath) return;
-    // 给可能的延时自动保存留出时间。只比较，不回滚，避免掩盖实验失败。
-    await new Promise((resolve) => window.setTimeout(resolve, 3200));
-    const disk = await this.app.vault.read(file);
-    if (disk.replace(/\r\n/g, "\n") !== text || source.getViewData() !== text)
-      throw new Error("磁盘内容或原文与打开时不一致");
-    new Notice("已关闭草稿，原文及磁盘核对一致。");
+    this.pane?.release();
+    this.done();
   }
 }
 
 export default class WorkspaceLab extends Plugin {
-  private probe?: Probe;
+  private probe?: WordModal;
   onload() {
     if (copyPath) {
       const actual = (
@@ -335,7 +278,7 @@ export default class WorkspaceLab extends Plugin {
     registerNoteMenu(this);
     const launch = (source: MarkdownView, word?: PassageWord) => {
       if (this.probe) return;
-      this.probe = new Probe(
+      this.probe = new WordModal(
         source,
         () => {
           this.probe = undefined;
@@ -348,13 +291,10 @@ export default class WorkspaceLab extends Plugin {
     const reload = registerReader(this, launch, () => !!this.probe);
     registerEntryPage(this, launch, reload);
     this.register(() => this.probe?.close());
-    this.registerEvent(
-      this.app.workspace.on("editor-change", () => this.probe?.refresh()),
-    );
     if (copyPath) return;
     this.addCommand({
       id: "draft",
-      name: "打开隔离草稿",
+      name: "打开词条面板",
       editorCallback: () => {
         const source = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (
