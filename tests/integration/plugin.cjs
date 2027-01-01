@@ -790,6 +790,25 @@ lemma: εἰμί
     assert.match(plugin._popover.textContent, /live, dwell/);
     assert.doesNotMatch(plugin._popover.textContent, /sense-01/);
   }
+  // 模拟迟到的读取：两个词即使指向同一词条，旧锚点也不能在新卡挂载后重新生效。
+  {
+    const read = vault.cachedRead;
+    let finish;
+    vault.cachedRead = () => new Promise(resolve => { finish = resolve; });
+    const slow = plugin.showPopover(marks[0]);
+    vault.cachedRead = read;
+    await plugin.showPopover(marks[1]);
+    const current = plugin._popover;
+    assert(current && marks[1].classList.contains("mousa-active"));
+    finish(verb.raw);
+    await slow;
+    assert.equal(plugin._popover, current);
+    assert(!marks[0].classList.contains("mousa-active"));
+    assert.equal(document.querySelectorAll(".mousa-hover-card").length, 1);
+    plugin.removePopover();
+    assert(!current.isConnected && !marks[1].classList.contains("mousa-active"));
+    console.log("PASS 悬浮卡片拒绝迟到的异步结果并清理旧锚点");
+  }
   verb.raw = "## 释义\n**01**　释义：  \n英文释义： ^sense-01";
   await plugin.showPopover(marks[0]);
   assert.match(plugin._popover.textContent, /尚未填写释义/);

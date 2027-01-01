@@ -9,15 +9,15 @@ import { mountRelations, cleanLegacy } from "./ui/relations/relation-bar";
 import { parentPicker, type Parent } from "./ui/relations/parent-picker";
 import { sourceLine } from "./adapters/markdown/origins";
 import {
-  hasNominalFields,
   gridDraft,
   cardFields,
   morphologyGrid,
-  senses,
 } from "./ui/lexicon/word-card";
 import { usage, supplement, searchKey } from "./adapters/markdown/supplements";
 import { records, sameOccurrence, type WordRecord } from "./adapters/markdown/word-records";
-import { collectOnly, markDual } from "./ui/lexicon/form-table";
+import { collectOnly, hasNominalFields } from "./legacy/lexicon-policy";
+import { senses } from "./adapters/markdown/senses";
+import { markDual } from "./ui/lexicon/form-table";
 import { projection, renderBlock } from "./ui/reading/reading-renderer";
 import { SourceIndex } from "./application/source-index";
 import { editorBridge } from "./adapters/obsidian/editor-bridge";
@@ -30,7 +30,8 @@ import {
   type Row,
   type PickRange,
 } from "./ui/reading/interaction";
-import { positionBrowserSelectionPill } from "./ui/reading/selection-position";
+import { HoverCard } from "./ui/reading/hover-card";
+import { presentHover, type HoverEntry } from "./presentation/models/hover-card";
 import type { MarkdownFileInfo } from "obsidian";
 import type { Word } from "./legacy/core";
 type Intent = { pick: PickRange; editor?: MarkdownFileInfo };
@@ -45,10 +46,6 @@ type TaskContext = {
   addEvent: (event: string) => void | Promise<void>;
 };
 import { ReaderHover } from "./ui/reading/reader-hover";
-import {
-  overlayDocumentFor,
-  readerRectInDocument,
-} from "./ui/reading/reader-frame-geometry";
 import {
   stems,
   paradigms,
@@ -124,10 +121,12 @@ function analyses(labels: Iterable<string>) {
 }
 export default class Mousa extends Plugin {
   // 阅读模式中只添加临时 DOM 装饰，不写回课文 Markdown。
-  _popover: HTMLElement | null = null;
+  private readonly hoverCard = new HoverCard();
+  get _popover() {
+    return this.hoverCard.element;
+  }
   private hover!: ReaderHover;
 
-  private cardVersion = 0;
   // 两种视图只负责采集位置；以下操作不依赖活动标签页、全局光标或当前 DOM 选区。
   private blocks = new WeakMap<
     Element,
@@ -138,7 +137,6 @@ export default class Mousa extends Plugin {
   private refreshEditor?: () => void;
   private sections = new Set<(db: Relations) => void>();
   private dataVersion = 0;
-  private cardAnchor?: HTMLElement;
   private closeTools = () => {
     this.hover.dispose();
     this.removePopover();
@@ -381,9 +379,8 @@ export default class Mousa extends Plugin {
     selected?: Word,
     hit?: ReturnType<Index["resolve"]>,
   ) {
-    this.removePopover();
-    const version = this.cardVersion,
-      intent = selection || this.intents.get(target);
+    const display = this.hoverCard.begin(target, !!selection, anchor);
+    const intent = selection || this.intents.get(target);
     const sentence = !!selection && !selected;
     const path = selection
       ? selected?.target
@@ -400,27 +397,6 @@ export default class Mousa extends Plugin {
         : this.readingDB?.index.get(form || "")) || [];
     const file = path && this.v().getAbstractFileByPath(path);
     if (!(file instanceof TFile) && !intent) return;
-    const hostDoc = overlayDocumentFor(target),
-      hostWin = hostDoc.defaultView || window;
-    const card = hostDoc.createElement("div");
-    card.className = "mousa-hover-card";
-    card.dataset.mousaKey = target.dataset.mousaKey || "";
-    const actions = hostDoc.createElement("div");
-    actions.className = "mousa-tools";
-    actions.setAttribute("role", "toolbar");
-    actions.setAttribute("aria-label", sentence ? "例句操作" : "词汇操作");
-    const button = (label: string, fn: () => Promise<unknown>) => {
-      const button = hostDoc.createElement("button");
-      button.type = "button";
-      button.textContent = label;
-      button.addEventListener("mousedown", (ev) => ev.preventDefault());
-      button.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this.closeTools();
-        void fn().catch(problem);
-      });
-      actions.append(button);
-    };
     const anchorLink = selected?.target?.includes("#")
       ? selected.target.slice(selected.target.indexOf("#"))
       : target.dataset.mousaAnchor || "";
@@ -432,47 +408,14 @@ export default class Mousa extends Plugin {
             "tab",
           )
         : this.openFile(file);
-    if (intent) {
-      if (sentence) {
-        button("摘录例句", () => this.runTool(intent, "extract"));
-        button("查看关联例句", () => this.runTool(intent, "related"));
-      } else if (file instanceof TFile) {
-        button("打开词条", () => openEntry(file));
-        const labels = analyses(
-          matches
-            .filter((h) => h.entry.name === file.basename)
-            .map((h) => h.label),
-        );
-        button(labels.length > 1 ? "词形消歧与义项" : "编辑词条", () =>
-          this.runTool(intent, "edit"),
-        );
-      } else {
-        const names = [...new Set(matches.map((h) => h.entry.name))];
-        const ambiguous = names.length > 1;
-        if (ambiguous) {
-          const hint = hostDoc.createElement("div");
-          hint.className = "mousa-hover-meta";
-          hint.textContent = "候选：" + names.join(" / ") + " · 或新建词条";
-          card.append(hint);
-        }
-        button(ambiguous ? "选择词条" : "新建或关联词条", () =>
-          this.runTool(intent, "word"),
-        );
-      }
-      // 未识别的新词只有创建入口；有明确目标的词或已有冲突定位的词才能管理关联。
-      if (
-        !sentence &&
-        activeWord &&
-        (file instanceof TFile ||
-          this.readingDB?.index.entries.some((e) =>
-            e.occurrences.some(
-              sameOccurrence(intent.pick.first.id, activeWord),
-            ),
-          ))
-      )
-        button("管理关联", () => this.manageWord(intent));
-      card.append(actions);
-    }
+    const canManage = !!(
+      intent && !sentence && activeWord &&
+      (file instanceof TFile ||
+        this.readingDB?.index.entries.some((e) =>
+          e.occurrences.some(sameOccurrence(intent.pick.first.id, activeWord)),
+        ))
+    );
+    let detail: HoverEntry | undefined;
     if (file instanceof TFile) {
       const raw = await this.v().cachedRead(file),
         data = meta(raw);
@@ -487,27 +430,6 @@ export default class Mousa extends Plugin {
           : "");
       // 自动扫描只应用默认义项，不批量写入人工绑定；历史未编号词条仍可显示原有释义。
       const list = senses(raw);
-      const selectedSense = list.find((s) => s.id === (bound || "01"));
-      const zh = selectedSense
-          ? selectedSense.zh
-          : list.length
-            ? ""
-            : meaning(entry),
-        en = selectedSense
-          ? selectedSense.en
-          : list.length
-            ? ""
-            : meaning(entry, true);
-      const line = (text: string, cls: string) => {
-        const el = hostDoc.createElement("div");
-        el.className = cls;
-        el.textContent = text;
-        card.append(el);
-      };
-      line(
-        form && form !== lemma ? `${form} → ${lemma}` : lemma,
-        "mousa-hover-form",
-      );
       const edgeFile = this.v().getAbstractFileByPath(relations);
       const parentNames =
         edgeFile instanceof TFile
@@ -515,19 +437,6 @@ export default class Mousa extends Plugin {
               (e) => e.to,
             )
           : [];
-      const info = [
-        data.词性,
-        ...(hasNominalFields(data.词性) ? [data.性, data.变格法] : []),
-        ...new Set(parentNames),
-        selectedSense ? `义项 ${selectedSense.id}` : "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      if (info) line(info, "mousa-hover-meta");
-      if (zh || !en) line(zh || "（尚未填写释义）", "mousa-hover-gloss");
-      if (en) line(en, "mousa-hover-meta");
-      const explanation = usage(raw, form || "");
-      if (explanation) line("使用说明：" + explanation, "mousa-hover-meta");
       const evidence = matches.filter((h) => h.entry.name === file.basename);
       const labels = analyses(
         evidence.length
@@ -536,67 +445,44 @@ export default class Mousa extends Plugin {
               ?.forms.get(formKey(form || ""))
               ?.keys() || [],
       );
-      const chosen = selection ? hit?.label : target.dataset.mousaAnalysis;
-      const shown = chosen && labels.includes(chosen) ? [chosen] : labels;
-      if (shown.length)
-        line(
-          (shown.length > 1 ? "候选：" : "") + shown.join(" / "),
-          "mousa-hover-analysis",
-        );
-      // 仅在证据一致时解释规则，避免把可能的后附行为说成已确定的语法分析。
-      const relevant = evidence.filter(
-        (h) =>
-          !h.candidateOnly &&
-          (!chosen || !labels.includes(chosen) || h.label === chosen),
-      );
-      const paths = relevant.flatMap((h) => h.variants);
-      if (paths.length && paths.every((v) => v.enclitic))
-        line(
-          "后附词 · Enclitic" +
-            (paths.every((v) => v.steps.includes("后附失重音"))
-              ? " · 失重音"
-              : ""),
-          "mousa-hover-meta",
-        );
-      if (relevant.length && relevant.every((h) => h.host))
-        line("附加锐音 · 后接 " + relevant[0].host, "mousa-hover-meta");
-      card.classList.add("has-entry");
-      if (!intent) card.addEventListener("click", () => void openEntry(file));
+      detail = {
+        form, lemma, bound, labels, evidence,
+        parents: parentNames,
+        senses: list,
+        attributes: [
+          data.词性,
+          ...(hasNominalFields(data.词性) ? [data.性, data.变格法] : []),
+        ],
+        fallback: list.length
+          ? { zh: "", en: "" }
+          : { zh: meaning(entry), en: meaning(entry, true) },
+        explanation: usage(raw, form || ""),
+        chosen: selection ? hit?.label : target.dataset.mousaAnalysis,
+      };
     }
-    if (
-      !target.isConnected ||
-      version !== this.cardVersion ||
-      this.readingStopped
-    )
-      return;
-    this._popover = card;
-    if (!selection) {
-      this.cardAnchor = target;
-      target.classList.add("mousa-active");
-    }
-    hostDoc.body.append(card);
-    card.addEventListener("mouseenter", () => this.hover.keepOpen());
-    card.addEventListener("mouseleave", () => this.hover.scheduleHide());
-    const rect = readerRectInDocument(
-      anchor || target.getBoundingClientRect(),
-      target.ownerDocument,
-      hostDoc,
-    );
-    const pos = positionBrowserSelectionPill(
-      rect,
-      card.getBoundingClientRect(),
-      { width: hostWin.innerWidth, height: hostWin.innerHeight },
-      { x: 0, y: 0 },
-    );
-    card.style.left = `${pos.left}px`;
-    card.style.top = `${pos.top}px`;
+    if (this.readingStopped) return;
+    // 主类只负责取得证据和执行动作。选哪些行由展示层决定，节点和定位归阅读视图。
+    const model = presentHover({
+      mode: !intent ? "passive" : sentence ? "sentence" : "word",
+      candidates: matches.map((h) => h.entry.name),
+      canManage, entry: detail,
+    });
+    display(model, {
+      enter: () => this.hover.keepOpen(),
+      leave: () => this.hover.scheduleHide(),
+      run: (action) => {
+        if (intent) this.closeTools();
+        if (action === "open") {
+          if (file instanceof TFile) void openEntry(file).catch(problem);
+        } else if (intent) {
+          const task = action === "manage" ? this.manageWord(intent) : this.runTool(intent, action);
+          void task.catch(problem);
+        }
+      },
+    });
   }
   removePopover() {
-    this.cardVersion++;
-    this.cardAnchor?.classList.remove("mousa-active");
-    this.cardAnchor = undefined;
-    this._popover?.remove();
-    this._popover = null;
+    this.hoverCard.remove();
   }
   private bindWord(node: HTMLElement, pick: PickRange) {
     node.addEventListener("mouseenter", (e) => {

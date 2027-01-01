@@ -1,6 +1,3 @@
-// 仅收录是一种完整的学习结果，不代表等待分析。
-export const collectOnly = "仅收录";
-
 // 与样式表使用同一个开关。未装 Style Settings 时不折叠任何列。
 export function showDual(doc: Document) {
   const classes = doc.body.classList;

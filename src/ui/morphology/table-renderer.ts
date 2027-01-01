@@ -1,3 +1,4 @@
+import { formatCoordinate } from "../../presentation/formatters/morphology";
 import type { MorphologyData } from "../../domain/morphology/data";
 import { projectSpace } from "../../domain/morphology/projection";
 import { featureLabel, type Labels } from "../../presentation/localization";
@@ -67,9 +68,7 @@ export function renderMorphology(
       add(
         row,
         "th",
-        space.template.analysisOrder
-          .map((id) => label(id, ref.coordinate[id]))
-          .join(" · "),
+        formatCoordinate(space.template, ref.coordinate, labels),
       ).scope = "row";
       add(row, "td", space.get(ref.coordinate)?.pattern ?? "");
     }
@@ -85,9 +84,7 @@ export function renderMorphology(
         button.type = "button";
         button.setAttribute(
           "aria-label",
-          space.template.analysisOrder
-            .map((axis) => label(axis, coordinate[axis]))
-            .join(" · "),
+          formatCoordinate(space.template, coordinate, labels),
         );
         const update = () => {
           const pressed = interaction.selected(coordinate);

@@ -9,11 +9,11 @@ import {
 import { createLexeme } from "../../domain/lexicon/lexeme";
 import { recordDraft } from "../../domain/morphology/record-draft";
 import { greekSpellings } from "../../languages/ancient-greek/input";
-import { openMorphologyEditor } from "../../ui/lexicon/morphology-editor";
+import { openMorphologyEditor } from "../../ui/morphology/table-editor";
 import { problem } from "../../ui/components/box";
 import { decodeMorphology } from "../markdown/morphology-codec";
 import { greekContext } from "../../languages/ancient-greek/pack";
-import { renderMorphology } from "../../ui/lexicon/morphology-view";
+import { renderMorphology } from "../../ui/morphology/table-renderer";
 
 /** 宿主提供围栏内部文本。只在能取得整篇原文时检查重复围栏，绝不为渲染读写文件。 */
 export function registerMorphology(

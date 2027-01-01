@@ -1,6 +1,7 @@
+import { formatCoordinate } from "../../presentation/formatters/morphology";
 import type { App } from "obsidian";
 import { Box } from "../components/box";
-import { previewSelection, renderMorphology } from "./morphology-view";
+import { previewSelection, renderMorphology } from "./table-renderer";
 import { featureLabel, type Labels } from "../../presentation/localization";
 import {
   isOpenList,
@@ -87,11 +88,7 @@ export function openMorphologyEditor(
       : selected.size
         ? `已选 ${selected.size} 格：` +
           [...selected.values()]
-            .map((at) =>
-              space.template.analysisOrder
-                .map((axis) => label(axis, at[axis]))
-                .join(" · "),
-            )
+            .map((at) => formatCoordinate(space.template, at, labels))
             .join("；")
         : "点击 ＋ 选择一个或多个空格位，可跨切片选择。";
   }

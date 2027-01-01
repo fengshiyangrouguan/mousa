@@ -1,26 +1,9 @@
+import { hasNominalFields } from "../../legacy/lexicon-policy";
 import { sourceLine } from "../../adapters/markdown/origins";
 import { formKey } from "../../languages/ancient-greek/normalization";
 import { showDual } from "./form-table";
+import { senses } from "../../adapters/markdown/senses";
 
-// 义项的身份只由稳定块号决定，不能依赖译文、排序或当前下拉框序号。
-export function senses(raw: string) {
-  const section =
-    /^## 释义[ \t]*\r?\n([\s\S]*?)(?=^##? |^<!-- (?:mousa:|lex-index:)|$(?![\s\S]))/m.exec(
-      raw,
-    );
-  if (!section) return [];
-  return [
-    ...section[0].matchAll(
-      /^\*\*(\d+)\*\*[ \t　]*释义[：:]([^\r\n]*)\r?\n英文释义[：:]([^\r\n]*?)\s*\^sense-(\d+)[ \t]*$/gm,
-    ),
-  ].map((m) => ({
-    id: m[4],
-    zh: m[2].trim(),
-    en: m[3].trim(),
-    from: section.index + m.index!,
-    length: m[0].length,
-  }));
-}
 function insertSection(raw: string, block: string) {
   const at = raw.search(/^<!-- (?:lex-index:start|mousa:word|lexis:paradigm)/m);
   const p = at < 0 ? raw.length : at;
@@ -174,11 +157,6 @@ export function morphologyGrid(
 
 // 同一张卡片既能新建词条，也能给已有词条增补义项。控件用词性声明驱动，
 // 切换词性时不向新模板写入上一类词的隐藏字段。
-// 录入表单与悬浮卡共用同一个判断。代词与形容词、冠词一样，性只属于具体格位，
-// 不给整个词条指定单一的性或变格法；此处不改变变格表和范式关联。
-export const hasNominalFields = (kind: string) =>
-  ["名词", "数词"].includes(kind);
-
 export function cardFields(root: HTMLElement, form: string) {
   const panel = root.createEl("div");
   panel.addClass("mousa-fields");

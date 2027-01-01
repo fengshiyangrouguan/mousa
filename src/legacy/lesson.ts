@@ -2,9 +2,9 @@ import { key, target } from "../adapters/markdown/links";
 export { key, target };
 import { hostForm } from "../languages/ancient-greek/context-resolver";
 import catalog from "../../markers.json";
-import { senses } from "../ui/lexicon/word-card";
+import { senses } from "../adapters/markdown/senses";
 import { records, sameOccurrence } from "../adapters/markdown/word-records";
-import { collectOnly } from "../ui/lexicon/form-table";
+import { collectOnly } from "./lexicon-policy";
 import {
   type Entry,
   type Word,
