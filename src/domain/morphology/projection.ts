@@ -14,6 +14,7 @@ export function* projectSpace(space: MorphologySpace, focus?: Coordinate) {
   if (focus) {
     if (
       Object.keys(focus).length !== fixed.length ||
+      !space.template.allows(focus) ||
       fixed.some((axis) => !values(axis).includes(focus[axis]))
     )
       throw Error("切片坐标不完整或超出模板范围");

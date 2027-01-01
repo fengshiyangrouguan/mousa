@@ -142,7 +142,7 @@ export function mountMorphologyEditor(
   };
   const selected = new Map<string, Coordinate>();
   let activePart = "";
-  let mood = "";
+  let formValue = "";
   // 主词性只影响旧版索引。切换侧栏不等于重分类，也不改写已录入的空间。
   let parts: string[] = [];
   let visible = false;
@@ -236,7 +236,7 @@ export function mountMorphologyEditor(
     const key = (at: Coordinate) =>
       JSON.stringify(analysisOrder.map((id) => at[id]));
     const fixed = [...layout.slices, ...layout.sections].filter(
-      (axis) => !mood || axis !== "mood",
+      (axis) => axis !== layout.formAxis,
     );
     const selectors = fixed.map((axis) => {
       const values = axes.find((a) => a.id === axis)!.values.map((v) => v.id);
@@ -251,10 +251,23 @@ export function mountMorphologyEditor(
       return field;
     });
     function paint() {
-      const focus = Object.fromEntries(
-        fixed.map((axis, i) => [axis, selectors[i].value]),
-      );
-      if (mood) focus.mood = mood;
+      // 优先保留上游选择。每个选项都必须至少能补成一个合法坐标；
+      // 切换形式时只重置失效的下游项，不清除已在其他切片勾选的格位。
+      const focus: Record<string, string> = layout.formAxis
+        ? { [layout.formAxis]: formValue }
+        : {};
+      fixed.forEach((axis, i) => {
+        const field = selectors[i];
+        const options = Array.from(field.options);
+        for (const option of options)
+          option.disabled = !space.template.allows({
+            ...focus,
+            [axis]: option.value,
+          });
+        if (!options.some((o) => o.value === field.value && !o.disabled))
+          field.value = options.find((o) => !o.disabled)!.value;
+        focus[axis] = field.value;
+      });
       renderMorphology(
         grid,
         { spaces: [space] },
@@ -313,25 +326,28 @@ export function mountMorphologyEditor(
       ? (current() ?? edit?.data.facts.get(edit.hits[0]?.ref ?? ""))
       : undefined;
     const options = spaces.flatMap((s) => {
-      const axis =
-        s.template.layout.slices.includes("mood") &&
-        s.template.axes.find((a) => a.id === "mood");
+      const axis = s.template.axes.find(
+        (a) => a.id === s.template.layout.formAxis,
+      );
       return axis
-        ? axis.values.map((v) => ({
-            space: s,
-            mood: v.id,
-            title: label("mood", v.id),
-          }))
-        : [{ space: s, mood: "", title: name(s.template.id) }];
+        ? axis.values
+            .filter((v) => s.template.allows({ [axis.id]: v.id }))
+            .map((v) => ({
+              space: s,
+              value: v.id,
+              title: label(axis.id, v.id),
+            }))
+        : [{ space: s, value: "", title: name(s.template.id) }];
     });
     const start = options.findIndex(
       (o) =>
         o.space.id === hit?.spaceId &&
-        (!o.mood || o.mood === hit.coordinate.mood),
+        (!o.value ||
+          o.value === hit.coordinate[o.space.template.layout.formAxis!]),
     );
     const pick = (index: number) => {
       const o = options[index];
-      mood = o.mood;
+      formValue = o.value;
       showSpace(o.space);
     };
     if (options.length > 1) {

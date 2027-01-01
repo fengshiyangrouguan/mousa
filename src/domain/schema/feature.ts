@@ -9,6 +9,7 @@ export interface FeatureDefinition {
   readonly id: string;
   readonly mode: "enum" | "open";
   readonly values: readonly FeatureValue[];
+  readonly optionalValue?: string;
 }
 export interface DimensionDefinition {
   readonly feature: string;
@@ -41,7 +42,7 @@ export class FeatureRegistry {
   ) {
     checkId(languageId, "语言包");
     if (!features.length) throw new Error(`${languageId}：缺少特征`);
-    for (const { id, mode, values } of features) {
+    for (const { id, mode, values, optionalValue } of features) {
       checkId(id, languageId);
       const path = `${languageId}.${id}`;
       if (this.definitions.has(id)) throw new Error(`${path}：重复特征`);
@@ -56,10 +57,17 @@ export class FeatureRegistry {
         ids.add(value);
         return Object.freeze({ id: value });
       });
+      if (optionalValue !== undefined && !ids.has(optionalValue))
+        throw Error(`${path}：可折叠的取值未定义`);
       // 复制后再冻结，防止一个模板排序或加载器复用输入对象时污染其他调用方。
       this.definitions.set(
         id,
-        Object.freeze({ id, mode, values: Object.freeze(copy) }),
+        Object.freeze({
+          id,
+          mode,
+          ...(optionalValue ? { optionalValue } : {}),
+          values: Object.freeze(copy),
+        }),
       );
     }
   }

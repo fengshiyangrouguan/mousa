@@ -4,7 +4,7 @@ import type {
   CellReference,
   MorphologyData,
 } from "../../domain/morphology/data";
-import { renderMorphology } from "./table-renderer";
+import { renderMorphology, unavailableCell } from "./table-renderer";
 
 /** 独立词条页与紧凑编辑器是两种投影。只读取同一批空间，不生成 Markdown 副本。 */
 export function renderEntryTables(
@@ -102,6 +102,10 @@ export function renderEntryTables(
         for (const outer of model.groups)
           for (const col of model.visible) {
             const coordinate = model.address(row, outer, col);
+            if (!space.template.allows(coordinate)) {
+              unavailableCell(tr);
+              continue;
+            }
             const cell = space.get(coordinate);
             const td = tr.insertCell();
             td.textContent = cell?.pattern ?? "";

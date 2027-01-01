@@ -51,11 +51,13 @@ function morphology(input: unknown, index: number): MorphologyTemplate {
     "layout",
     "initialization",
     "analysisOrder",
+    "exclude",
   ]);
   const layout = object(row.layout, `${path}.layout`, [
     "rows",
     "columns",
     "slices",
+    "formAxis",
     "sections",
   ]);
   let initialization: MorphologyTemplate["initialization"];
@@ -75,11 +77,26 @@ function morphology(input: unknown, index: number): MorphologyTemplate {
   return {
     id: id(row.id, path),
     initialization,
+    exclude:
+      row.exclude === undefined
+        ? []
+        : list(row.exclude, `${path}.exclude`).map((item, i) => {
+            const at = `${path}.exclude[${i}]`;
+            const fields = object(item, at, Object.keys(item ?? {}));
+            return Object.fromEntries(
+              Object.entries(fields).map(([key, value]) => [
+                id(key, at),
+                ids(value, `${at}.${key}`),
+              ]),
+            );
+          }),
     dimensions: list(row.dimensions, path).map((v) =>
       axis(v, `${path}.dimensions`),
     ),
     analysisOrder: ids(row.analysisOrder, `${path}.analysisOrder`),
     layout: {
+      formAxis:
+        layout.formAxis === undefined ? undefined : id(layout.formAxis, path),
       rows: id(layout.rows, path),
       columns:
         layout.columns === undefined ? undefined : id(layout.columns, path),

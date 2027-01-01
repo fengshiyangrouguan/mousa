@@ -6,6 +6,5 @@ export const greekEntryLayout: EntryLayout = {
     mood: ["indicative", "imperative", "subjunctive", "optative"],
     gender: ["masculine", "feminine", "neuter"],
   },
-  optional: { axis: "number", value: "dual" },
   titles: new Set(["participle", "infinitive"]),
 };

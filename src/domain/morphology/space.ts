@@ -67,6 +67,8 @@ export class MorphologySpace {
       )
         throw new Error(`${this.id}.${axis.id}：非法坐标值`);
     }
+    if (!this.template.allows(at))
+      throw Error(`${this.id}：模板不允许该组合 ${coordinateKey(at)}`);
   }
 
   get(at: Coordinate): MorphologyCell | undefined {

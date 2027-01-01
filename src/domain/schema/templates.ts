@@ -1,3 +1,4 @@
+import { compileCombinations, type Exclusion } from "./combinations";
 import { resolveProperty, type ResolvedProperty } from "./property";
 import {
   checkId,
@@ -9,6 +10,8 @@ import {
 
 /** 布局只规定“如何读表”，不能用于恢复坐标。单列列表不需要虚构第二条轴。 */
 export interface MorphologyLayout {
+  /** 将一条切片轴提升到「形式」导航，不改变坐标身份。 */
+  readonly formAxis?: string;
   readonly rows: string;
   readonly columns?: string;
   readonly sections: readonly string[];
@@ -16,6 +19,7 @@ export interface MorphologyLayout {
 }
 export interface MorphologyTemplate {
   readonly id: string;
+  readonly exclude?: readonly Exclusion[];
   readonly dimensions: readonly DimensionDefinition[];
   readonly layout: MorphologyLayout;
   readonly analysisOrder: readonly string[];
@@ -36,6 +40,7 @@ export interface ResolvedTemplate {
   readonly languageId: string;
   readonly version: string;
   readonly id: string;
+  readonly allows: ReturnType<typeof compileCombinations>;
   readonly axes: readonly FeatureDefinition[];
   readonly layout: MorphologyLayout;
   readonly analysisOrder: readonly string[];
@@ -102,6 +107,14 @@ export class TemplateRegistry {
           !axes[0].values.some((v) => v.id === initialization.value))
       )
         throw new Error(`${path}.initialization：必须给出完整的预置坐标`);
+      if (layout.formAxis && !layout.slices.includes(layout.formAxis))
+        throw Error(`${path}.layout.formAxis：必须是切片轴`);
+      const allows = compileCombinations(axes, input.exclude ?? [], path);
+      if (
+        initialization &&
+        !allows({ [initialization.axis]: initialization.value })
+      )
+        throw Error(`${path}：初始化坐标被排除`);
       this.templates.set(
         id,
         Object.freeze({
@@ -109,6 +122,7 @@ export class TemplateRegistry {
           version,
           languageId: features.languageId,
           axes: Object.freeze(axes),
+          allows,
           analysisOrder: Object.freeze([...analysisOrder]),
           layout: Object.freeze({
             ...layout,

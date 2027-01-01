@@ -1,0 +1,5 @@
+# 由调用者给出待检验的两端，不能把紧邻关系当成已经确认的修饰关系。
+- id: adjective-noun
+  modifier: adjective
+  head: noun
+  features: [gender, number, case]

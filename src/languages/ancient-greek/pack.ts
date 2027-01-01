@@ -1,3 +1,5 @@
+import agreement from "../../../language-packs/grc/agreement.yaml";
+import { loadAgreements } from "../../adapters/language-pack/agreement";
 import { parse } from "yaml";
 import editor from "../../../language-packs/grc/locales/editor.zh-CN.yaml";
 import manifest from "../../../language-packs/grc/manifest.yaml";
@@ -14,6 +16,7 @@ function load() {
   const names = new Map(Object.entries<string>(parse(editor)));
   return {
     registry,
+    agreements: loadAgreements(registry, agreement),
     name: (id: string) => names.get(id) ?? id,
     labels: loadLabels(registry.features, chinese),
   };

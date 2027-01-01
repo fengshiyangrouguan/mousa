@@ -14,8 +14,6 @@ interface PanelContext {
   registry: TemplateRegistry;
   name: (id: string) => string;
   labels: Labels;
-  /** 语言布局指定把哪条轴折进分表菜单，核心模板不需要认识语气。 */
-  formAxis: string;
 }
 interface Navigation {
   // 点中已存格只是浏览；没有实际修改时，不注册编辑事件，也不令候选变脏。
@@ -97,9 +95,7 @@ export class WorkspacePanel {
           state.part = part;
           state.forms.set(
             part,
-            layout.slices.includes(this.context.formAxis)
-              ? id + ":" + at[this.context.formAxis]
-              : id,
+            layout.formAxis ? id + ":" + at[layout.formAxis] : id,
           );
           state.focus.set(
             space.id,
@@ -118,7 +114,7 @@ export class WorkspacePanel {
     this.draw(draft, parts, state);
   }
   private draw(draft: DocumentDraft, parts: string[], state: Navigation) {
-    const { registry, labels, name, formAxis } = this.context;
+    const { registry, labels, name } = this.context;
     const label = (axis: string, value?: string) =>
       featureLabel(labels, labels, axis, value);
     const redraw = () => this.draw(draft, parts, state);
@@ -167,16 +163,16 @@ export class WorkspacePanel {
     }
     // 形式只是一层导航：限定动词按语气列出，其他空间直接按模板名列出。
     const forms = registry.part(part).morphology.flatMap((t) => {
-      const axis =
-        t.layout.slices.includes(formAxis) &&
-        t.axes.find((a) => a.id === formAxis);
+      const axis = t.axes.find((a) => a.id === t.layout.formAxis);
       return axis
-        ? axis.values.map((v) => ({
-            key: t.id + ":" + v.id,
-            title: label(formAxis, v.id),
-            template: t,
-            value: v.id,
-          }))
+        ? axis.values
+            .filter((v) => t.allows({ [axis.id]: v.id }))
+            .map((v) => ({
+              key: t.id + ":" + v.id,
+              title: label(axis.id, v.id),
+              template: t,
+              value: v.id,
+            }))
         : [{ key: t.id, title: name(t.id), template: t, value: "" }];
     });
     const current =
@@ -200,16 +196,24 @@ export class WorkspacePanel {
     const { layout, axes } = current.template;
     const focus = state.focus.get(space.id) ?? {};
     state.focus.set(space.id, focus);
+    const prefix: Record<string, string> = layout.formAxis
+      ? { [layout.formAxis]: current.value }
+      : {};
     for (const id of [...layout.slices, ...layout.sections]) {
-      if (current.value && id === formAxis) {
+      if (current.value && id === layout.formAxis) {
         focus[id] = current.value;
         continue;
       }
       const axis = axes.find((a) => a.id === id)!;
-      focus[id] ??= axis.values[0].id;
+      // 验收面板也沿用模板约束，不能让旧的选择残留到新切片中。
+      const valid = axis.values.filter((v) =>
+        current.template.allows({ ...prefix, [id]: v.id }),
+      );
+      if (!valid.some((v) => v.id === focus[id])) focus[id] = valid[0].id;
+      prefix[id] = focus[id];
       chooser(
         label(id),
-        axis.values.map((v) => [v.id, label(id, v.id)]),
+        valid.map((v) => [v.id, label(id, v.id)]),
         focus[id],
         (value) => (focus[id] = value),
       );

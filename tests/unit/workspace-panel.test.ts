@@ -89,11 +89,7 @@ Object.assign(win.HTMLElement.prototype, {
     this.textContent = text;
   },
 });
-const panel = new WorkspacePanel(
-  root,
-  { ...context, formAxis: "mood" },
-  "ἀγρῷ",
-);
+const panel = new WorkspacePanel(root, context, "ἀγρῷ");
 const draft = new DocumentDraft({ id: "field", text: "#名词 #动词 #形容词" });
 panel.update(draft);
 const click = (name: string) =>

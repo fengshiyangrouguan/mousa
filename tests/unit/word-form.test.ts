@@ -76,11 +76,7 @@ async function test() {
   };
   const session = new DocumentSession();
   const body = root.createDiv();
-  const panel = new WorkspacePanel(
-    root,
-    { ...rules, formAxis: "mood" },
-    "ἀγρῷ",
-  );
+  const panel = new WorkspacePanel(root, rules, "ἀγρῷ");
   const form = new WordForm(body, session, [first, next], (draft) =>
     panel.update(draft),
   );

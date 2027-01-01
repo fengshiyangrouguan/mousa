@@ -91,7 +91,12 @@ export function renderMorphology(
   for (const space of data.spaces) {
     const { layout } = space.template;
     const open = isOpenList(space);
+    const optional = (id?: string) =>
+      space.template.axes.find((a) => a.id === id)?.optionalValue;
+    const optionalColumn = optional(layout.columns),
+      optionalRow = optional(layout.rows);
     function drawCell(tr: HTMLTableRowElement, coordinate: Coordinate) {
+      if (!space.template.allows(coordinate)) return unavailableCell(tr);
       const cell = space.get(coordinate);
       const td = add(tr, "td", cell?.pattern ?? "");
       if (cell?.note) td.title = cell.note;
@@ -150,8 +155,8 @@ export function renderMorphology(
         caption.join(" · "),
         open ? headers : [label(layout.rows), ...headers],
       );
-      if (layout.columns === "number") {
-        const dual = columns.indexOf("dual");
+      if (optionalColumn) {
+        const dual = columns.indexOf(optionalColumn);
         if (dual >= 0)
           body
             .parentElement!.querySelectorAll("th")
@@ -159,16 +164,15 @@ export function renderMorphology(
       }
       rendered = true;
       for (const id of rows) {
+        if (!space.template.allows({ ...at, [layout.rows]: id })) continue;
         const tr = add(body, "tr");
         if (!open) add(tr, "th", label(layout.rows, id)).scope = "row";
-        if (layout.rows === "number" && id === "dual")
-          tr.classList.add("mousa-dual-cell");
+        if (id === optionalRow) tr.classList.add("mousa-dual-cell");
         const base = { ...at, [layout.rows]: id };
         if (layout.columns) {
           for (const col of columns) {
             const td = drawCell(tr, { ...base, [layout.columns]: col });
-            if (layout.columns === "number" && col === "dual")
-              td.classList.add("mousa-dual-cell");
+            if (col === optionalColumn) td.classList.add("mousa-dual-cell");
           }
         } else {
           const cell = space.get(base);
@@ -189,4 +193,13 @@ export function renderMorphology(
     if (!rendered) add(fragment, "p", `${space.id} · 暂无已录入的切片`);
   }
   el.replaceChildren(fragment);
+}
+
+/** 复合表中的局部缺口仍占据一列，保证后续格位对齐；绝不注册编辑或键盘事件。 */
+export function unavailableCell(tr: HTMLTableRowElement) {
+  const td = tr.insertCell();
+  td.textContent = "—";
+  td.title = "此组合不适用";
+  td.setAttribute("aria-disabled", "true");
+  return td;
 }

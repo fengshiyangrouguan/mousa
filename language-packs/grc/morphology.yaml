@@ -30,15 +30,22 @@
 # 有限动词按前三轴切片。不定式与分词是另两个空间，不用虚构“无人称”占位值。
 - id: finite-verb
   dimensions: [tense, voice, mood, person, number]
-  layout: { slices: [tense, voice, mood], rows: person, columns: number }
+  layout: { formAxis: mood, slices: [tense, voice, mood], rows: person, columns: number }
+  # 每条规则内各轴同时命中才排除。将来仍保留祈愿式；不根据时态强推语态。
+  exclude:
+    - { tense: [imperfect, pluperfect], mood: [subjunctive, optative, imperative] }
+    - { tense: [future, future-perfect], mood: [subjunctive, imperative] }
+    - { mood: [imperative], person: [first] }
   analysisOrder: [tense, voice, mood, person, number]
 
 - id: infinitive
   dimensions: [tense, voice]
+  exclude: [{ tense: [imperfect, pluperfect] }]
   layout: { rows: tense, columns: voice }
   analysisOrder: [tense, voice]
 
 - id: participle
   dimensions: [tense, voice, gender, case, number]
+  exclude: [{ tense: [imperfect, pluperfect] }]
   layout: { slices: [tense, voice], sections: [gender], rows: case, columns: number }
   analysisOrder: [tense, voice, gender, case, number]

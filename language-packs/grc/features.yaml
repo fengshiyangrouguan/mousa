@@ -8,6 +8,8 @@
 - id: number
   mode: enum
   values: [singular, dual, plural]
+  # 只影响紧凑表格的显示，绝不能改变已保存的合法坐标。
+  optionalValue: dual
 - id: declension
   mode: enum
   values: [first, second, third, indeclinable]

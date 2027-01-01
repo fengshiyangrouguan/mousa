@@ -192,7 +192,7 @@ class WordModal extends Modal {
     const body = this.contentEl.createDiv();
     const panel = new WorkspacePanel(
       this.contentEl,
-      { ...greekContext(), formAxis: "mood" },
+      greekContext(),
       this.entryPath ? selected!.label : initial,
     );
     const pane = (this.pane = new WordForm(body, session, candidates, (draft) =>

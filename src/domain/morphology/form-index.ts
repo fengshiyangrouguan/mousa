@@ -1,3 +1,4 @@
+import { agreementCandidates, type AgreementRule } from "./agreement";
 import type { Lexeme } from "../lexicon/lexeme";
 import type { CellReference } from "./data";
 import { coordinateKey, type Coordinate, type MorphologyCell } from "./space";
@@ -108,5 +109,25 @@ export class FormIndex<V extends { surface: string }> {
         context,
       ),
     }));
+  }
+
+  /** 两个词位由调用方指定，不猜测句中距离或方向。空间所属词性由外部解析，
+   * 不把多标签词条的第一词性强加给每个格位。保留候选及下标，供解释冲突使用。 */
+  analyzePair(
+    rule: AgreementRule,
+    modifier: string,
+    head: string,
+    owner: (fact: FormFact) => string | undefined,
+  ) {
+    const modifiers = this.analyze(modifier).filter(
+      (h) => owner(h.fact) === rule.modifier,
+    );
+    const heads = this.analyze(head).filter((h) => owner(h.fact) === rule.head);
+    const suggestions = agreementCandidates(
+      rule,
+      modifiers.map((h) => h.features),
+      heads.map((h) => h.features),
+    );
+    return { modifiers, heads, suggestions };
   }
 }

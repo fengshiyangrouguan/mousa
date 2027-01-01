@@ -1264,6 +1264,17 @@ spaces:
     assert(noun.raw.includes("外部修改"));
     console.log("PASS 结构化名词通性单选、空格位保护、过期快照拒绝和局部追加");
     start("λύω", "动词", "λύεται");
+    // 通过实际 P5 导航切换，确认不可用的组合不会成为可点击的空白答案。
+    choose("形式", "命令式");
+    const tenseOption = (id) => box.querySelector(`.mousa-axes option[value="${id}"]`);
+    assert(tenseOption("imperfect").disabled && tenseOption("future").disabled);
+    assert(!box.querySelector('button[aria-label*="第一人称"]'));
+    assert(box.querySelector('button[aria-label*="第二人称"]'));
+    choose("形式", "祈愿式");
+    assert(!tenseOption("future").disabled);
+    choose("形式", "直陈式");
+    assert(!tenseOption("imperfect").disabled);
+    console.log("PASS P6 编辑器形式联动与命令式人称过滤");
     choose("语态", "中动");
     const middle = "现在 · 中动 · 直陈式 · 第三人称 · 单数";
     const input = byLabel("填入词形");
