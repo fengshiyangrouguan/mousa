@@ -1,3 +1,4 @@
+import { markPreview, releasePreview } from "./preview";
 import {
   Decoration,
   EditorView,
@@ -5,7 +6,14 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 import { StateEffect } from "@codemirror/state";
-import { editorInfoField, MarkdownView, Modal, Notice, Plugin } from "obsidian";
+import {
+  editorInfoField,
+  MarkdownRenderChild,
+  MarkdownView,
+  Modal,
+  Notice,
+  Plugin,
+} from "obsidian";
 import { HoverCard } from "../../src/ui/reading/hover-card";
 import type { HoverModel } from "../../src/presentation/models/hover-card";
 import {
@@ -28,6 +36,24 @@ export function registerReader(
   let generation = 0,
     stopped = false;
   const views = new Set<EditorView>();
+  const previews = new Set<MarkdownRenderChild>();
+  const paints = new Set<() => void>();
+  // 两个视图共享命中规则，只有装饰的载体不同。
+  function wordClass(word: PassageWord) {
+    try {
+      const { chosen, candidates } = resolveWord(index, word);
+      const kind = chosen?.manual
+        ? "bound"
+        : chosen
+          ? "auto"
+          : candidates.length
+            ? "ambiguous"
+            : "";
+      return kind ? `mousa-lab-word mousa-lab-${kind}` : "mousa-lab-word";
+    } catch {
+      return "mousa-lab-word mousa-lab-ambiguous";
+    }
+  }
   const refresh = StateEffect.define<void>();
   const card = new HoverCard();
   let timer: number | undefined;
@@ -51,6 +77,7 @@ export function registerReader(
     if (stopped || turn !== generation) return;
     index = notes.index;
     stop();
+    for (const paint of paints) paint();
     for (const view of views)
       if (view.state.field(editorInfoField, false)?.file?.path === lesson)
         view.dispatch({ effects: refresh.of() });
@@ -66,6 +93,7 @@ export function registerReader(
   document.head.append(style);
   plugin.register(() => {
     stopped = true;
+    for (const child of previews) child.unload();
     style.remove();
     stop();
   });
@@ -102,13 +130,13 @@ export function registerReader(
         });
     } else if (candidates.length)
       model.hint = "候选：" + candidates.map((c) => c.note.label).join(" / ");
-    const text = source.editor.getValue();
+    const text = source.getViewData();
     card.begin(el, false)(model, {
       enter: () => window.clearTimeout(timer),
       leave,
       run: (action) => {
         stop();
-        if (source.file?.path !== lesson || source.editor.getValue() !== text) {
+        if (source.file?.path !== lesson || source.getViewData() !== text) {
           new Notice("原句已变化，请重新选择");
           return;
         }
@@ -122,7 +150,7 @@ export function registerReader(
             await notes.load([]);
             if (
               source.file?.path !== lesson ||
-              source.editor.getValue() !== text ||
+              source.getViewData() !== text ||
               resolveWord(notes.index, word).chosen?.note.path !==
                 chosen.note.path
             )
@@ -137,6 +165,70 @@ export function registerReader(
       },
     });
   }
+  // 阅读模式使用宿主片段生命周期。保存后只刷新现存标记的样式，避免整页重排和滚动跳动。
+  plugin.registerMarkdownPostProcessor(async (root, ctx) => {
+    if (
+      ctx.sourcePath !== lesson ||
+      root.closest(".markdown-source-view,.internal-embed")
+    )
+      return;
+    const info = ctx.getSectionInfo(root);
+    const file = app.vault.getFileByPath(lesson);
+    if (!info || !file) return;
+    const child = new MarkdownRenderChild(root);
+    let disposed = false;
+    child.register(() => {
+      disposed = true;
+      previews.delete(child);
+    });
+    previews.add(child);
+    ctx.addChild(child);
+    const raw = (await app.vault.cachedRead(file)).replace(/\r\n/g, "\n");
+    if (disposed || stopped) return;
+    const marks = markPreview(root, raw, info.lineStart, info.lineEnd);
+    if (!marks.length) return;
+    const paint = () => {
+      for (const { el, word } of marks) el.className = wordClass(word);
+    };
+    paint();
+    paints.add(paint);
+    child.register(() => {
+      paints.delete(paint);
+      releasePreview(marks);
+    });
+    for (const { el, word } of marks) {
+      child.registerDomEvent(el, "mouseenter", () => {
+        stop();
+        timer = window.setTimeout(() => {
+          const source = app.workspace.getActiveViewOfType(MarkdownView);
+          if (
+            disposed ||
+            !source ||
+            source.getMode() !== "preview" ||
+            source.file !== file ||
+            !source.containerEl.contains(el)
+          )
+            return;
+          // 宿主可能保留没有改动的旧片段。按块号与词序回查，允许前面插入新行，
+          // 但不能用旧片段去写已经改过的句子。
+          const current = passage(source.getViewData()).find(
+            (w) =>
+              w.blockId === word.blockId &&
+              w.ordinal === word.ordinal &&
+              w.sentence === word.sentence &&
+              w.form === word.form,
+          );
+          if (!current) return;
+          try {
+            show(el, current, source);
+          } catch (error) {
+            new Notice(String(error));
+          }
+        }, 320);
+      });
+      child.registerDomEvent(el, "mouseleave", leave);
+    }
+  });
   plugin.registerEditorExtension(
     ViewPlugin.fromClass(
       class {
@@ -153,21 +245,8 @@ export function registerReader(
             this.path === lesson ? passage(this.view.state.doc.toString()) : [];
           this.decorations = Decoration.set(
             this.words.map((word, i) => {
-              let kind = "";
-              try {
-                const { chosen, candidates } = resolveWord(index, word);
-                kind = chosen?.manual
-                  ? "bound"
-                  : chosen
-                    ? "auto"
-                    : candidates.length
-                      ? "ambiguous"
-                      : "";
-              } catch {
-                kind = "ambiguous";
-              }
               return Decoration.mark({
-                class: `mousa-lab-word mousa-lab-${kind}`,
+                class: wordClass(word),
                 attributes: { "data-lab-index": String(i) },
               }).range(word.start, word.end);
             }),
@@ -245,10 +324,11 @@ export function registerReader(
   plugin.addCommand({
     id: "reading-summary",
     name: "查看试读词汇汇总",
-    editorCallback: async (editor) => {
-      if (app.workspace.getActiveFile()?.path !== lesson) return;
+    callback: async () => {
+      const source = app.workspace.getActiveViewOfType(MarkdownView);
+      if (source?.file?.path !== lesson) return;
       try {
-        const words = passage(editor.getValue());
+        const words = passage(source.getViewData());
         await reload();
         const modal = new Modal(app);
         modal.setTitle("试读 · 已关联词汇");

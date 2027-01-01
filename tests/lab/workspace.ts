@@ -116,14 +116,21 @@ class Probe extends Modal {
   ) {
     super(source.app);
     this.origin = {
-      text: source.editor.getValue(),
+      text: source.getViewData(),
       file: source.file,
-      scroll: source.editor.getScrollInfo(),
-      cursor: source.editor.getCursor(),
+      // 阅读模式下编辑器可能尚未初始化，滚动位置也不是 CodeMirror 的像素偏移。
+      position:
+        source.getMode() === "preview"
+          ? { mode: "preview" as const, scroll: source.previewMode.getScroll() }
+          : {
+              mode: "source" as const,
+              scroll: source.editor.getScrollInfo(),
+              cursor: source.editor.getCursor(),
+            },
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.9.0 · 词条工作台");
+    this.setTitle("P5.5 · Lab 0.10.0 · 词条工作台");
     void this.start().catch((error) =>
       this.contentEl.createEl("p", {
         text: `载入实验词条失败：${String(error)}`,
@@ -221,7 +228,7 @@ class Probe extends Modal {
                     this.closed ||
                     this.source.file !== this.origin.file ||
                     this.source.file?.path !== at.path ||
-                    this.source.editor.getValue() !== this.origin.text
+                    this.source.getViewData() !== this.origin.text
                   )
                     throw Error("课文已变化，未写入关联，请重新定位");
                 },
@@ -253,18 +260,25 @@ class Probe extends Modal {
   }
   private async verify() {
     const wasActive = await this.pane?.release();
-    const { file, text, scroll, cursor } = this.origin;
+    const { file, text, position } = this.origin;
     const source = this.source;
     if (
       !file ||
       source.leaf.view !== source ||
       source.file !== file ||
-      source.editor.getValue() !== text
+      source.getViewData() !== text
     )
       throw new Error("源视图或正文已变动，未尝试覆盖");
     if (wasActive)
       this.app.workspace.setActiveLeaf(source.leaf, { focus: true });
     if (this.app.workspace.getActiveViewOfType(MarkdownView) === source) {
+      if (position.mode === "preview") {
+        if (source.getMode() === "preview")
+          source.previewMode.applyScroll(position.scroll);
+        return;
+      }
+      if (source.getMode() !== "source") return;
+      const { cursor, scroll } = position;
       source.editor.focus();
       source.editor.setCursor(cursor);
       source.editor.scrollTo(scroll.left, scroll.top);
@@ -273,10 +287,7 @@ class Probe extends Modal {
     // 给可能的延时自动保存留出时间。只比较，不回滚，避免掩盖实验失败。
     await new Promise((resolve) => window.setTimeout(resolve, 3200));
     const disk = await this.app.vault.read(file);
-    if (
-      disk.replace(/\r\n/g, "\n") !== text ||
-      source.editor.getValue() !== text
-    )
+    if (disk.replace(/\r\n/g, "\n") !== text || source.getViewData() !== text)
       throw new Error("磁盘内容或原文与打开时不一致");
     new Notice("已关闭草稿，原文及磁盘核对一致。");
   }
