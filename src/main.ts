@@ -1,3 +1,4 @@
+import { registerNoteMenu } from "./adapters/obsidian/note-callout";
 import { readingIndex } from "./application/reading-index";
 
 import { lessonEntry } from "./adapters/markdown/lesson-entry";
@@ -809,6 +810,7 @@ export default class Mousa extends Plugin {
     b.open();
   }
   async onload() {
+    registerNoteMenu(this);
     registerMorphology(this, lex, (file, raw) =>
       this.hasPendingEdits(file, raw),
     );

@@ -26,12 +26,7 @@ export function saveSense(
   if (old && old.zh === zh && old.en === en) return { raw, id: old.id };
   if (list.some((s) => s !== old && s.zh === zh && s.en === en))
     throw Error("已有相同释义，请直接选择对应义项");
-  const next =
-    Math.max(
-      0,
-      ...[...raw.matchAll(/\^sense-(\d+)/g)].map((m) => Number(m[1])),
-    ) + 1;
-  const id = old?.id || String(next).padStart(2, "0");
+  const id = old?.id || nextSenseId(raw);
   const nl = raw.includes("\r\n") ? "\r\n" : "\n";
   const block = `**${id}**　释义：${zh}  ${nl}英文释义：${en} ^sense-${id}`;
   if (old)
@@ -45,4 +40,42 @@ export function saveSense(
   else raw = insertSection(raw, "## 释义" + nl + nl + block);
 
   return { raw, id };
+}
+
+// 不复用仍然出现在历史链接中的块号。空块只存在于草稿，不能绕开 saveSense 的保存校验。
+function nextSenseId(raw: string) {
+  let max = 0;
+  for (const hit of raw.matchAll(/\^sense-(\d+)/g))
+    max = Math.max(max, Number(hit[1]));
+  if (!Number.isSafeInteger(max + 1)) throw Error("义项编号超出范围");
+  return String(max + 1).padStart(2, "0");
+}
+
+/** 只返回一次局部插入，避免整篇 setValue 清空撤销栈或改动周围的个人笔记。 */
+export function planBlankSense(raw: string) {
+  const list = senses(raw);
+  const heading = [...raw.matchAll(/^## 释义[ \t]*(?=\r?$)/gm)];
+  if (heading.length > 1) throw Error("存在多个释义章节，请先合并");
+  const id = nextSenseId(raw);
+  const nl = raw.includes("\r\n") ? "\r\n" : "\n";
+  const last = list.at(-1);
+  const tail = raw.search(
+    /^<!-- (?:lex-index:start|mousa:word|lexis:paradigm)/m,
+  );
+  const at = last
+    ? last.from + last.length
+    : heading.length
+      ? heading[0].index! + heading[0][0].length
+      : tail < 0
+        ? raw.length
+        : tail;
+  const prefix =
+    (at ? nl + nl : "") +
+    (heading.length ? "" : "## 释义" + nl + nl) +
+    `**${id}**　释义：`;
+  const insert =
+    prefix +
+    `<br>${nl}英文释义： ^sense-${id}` +
+    (!heading.length && tail >= 0 ? nl + nl : "");
+  return { id, at, insert, cursor: at + prefix.length };
 }

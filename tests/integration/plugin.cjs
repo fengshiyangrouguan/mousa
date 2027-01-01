@@ -958,7 +958,7 @@ lemma: εἰμί
   });
   mock.MarkdownRenderChild = class {};
   const dispose = [],
-    events = [];
+    editorMenus = [];
   const noop = () => {};
   Object.assign(plugin, {
     register: (fn) => dispose.push(fn),
@@ -990,7 +990,7 @@ lemma: εἰμί
   const onFile = () => fileHooks.forEach((fn) => fn());
   plugin.app.workspace.on = (e, fn) => {
     if (e === "file-open") fileHooks.push(fn);
-    events.push(e);
+    if (e === "editor-menu") editorMenus.push(fn);
   };
   plugin.app.workspace.onLayoutReady = noop;
   await plugin.onload();
@@ -1469,7 +1469,17 @@ lemma: πῦρ
       );
   }
   console.log("PASS: Style Settings 12 组独立开关、颜色、8 种纹理及预览命令");
-  assert(!events.includes("editor-menu"));
+  // 右键仅允许通用 Markdown 工具，不恢复旧的词条管理菜单。
+  const titles = [];
+  for (const register of editorMenus) register({
+    addItem: (build) => build({
+      setTitle(title) { titles.push(title); return this; },
+      setIcon() { return this; },
+      onClick() { return this; },
+    }),
+  }, {});
+  assert.deepEqual(titles, ["插入一条注释"]);
+  console.log("PASS: 右键只提供 Note，不恢复旧词条菜单");
   await plugin.loadReading();
   // 一个段落中混合有义项别名、未收录词与普通已知词。显式目标必须比自动匹配优先。
   const mixed = document.createElement("p");
