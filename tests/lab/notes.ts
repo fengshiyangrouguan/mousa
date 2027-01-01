@@ -1,3 +1,7 @@
+import {
+  newEntryText,
+  templatePath,
+} from "../../src/adapters/markdown/workspace-template";
 import type { CellReference } from "../../src/domain/morphology/data";
 import {
   editWorkspaceCell,
@@ -66,6 +70,33 @@ export class LabNotes {
       )
         throw Error("词条有尚未同步的修改，请先保存并重新打开工作台");
     }
+  }
+  /** 草稿原文和保存校验的快照必须来自同一次展开。新会话再读取最新文件，
+   * 当前会话即使切换词条或修改模板也不重建已经写过的草稿。 */
+  newCandidate(lemma: string, warn: (message: string) => void): Candidate {
+    const seed = {
+      id: "new",
+      label: "新建词条",
+      keys: [],
+      isNew: true,
+      text: "",
+      senseId: "01",
+    };
+    let prepared: Promise<Candidate> | undefined;
+    const prepare = async () => {
+      const { vault } = this.app;
+      const raw = await newEntryText(
+        async () => {
+          const file = vault.getFileByPath(templatePath);
+          return file ? vault.read(file) : undefined;
+        },
+        lemma,
+        warn,
+      );
+      this.snapshots.set(seed.id, { raw });
+      return { ...seed, text: raw };
+    };
+    return { ...seed, prepare: () => (prepared ??= prepare()) };
   }
   async load(seeds: Candidate[]) {
     this.index.length = 0;

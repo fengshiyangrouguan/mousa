@@ -20,14 +20,6 @@ import { DocumentSession } from "../../src/application/document-session";
 // 首次打开时用内存样例，明确点击保存后才生成实验文件。
 const examples: Candidate[] = [
   {
-    id: "new",
-    label: "新建词条",
-    keys: [],
-    isNew: true,
-    senseId: "01",
-    text: "# ἀγρῷ\n\n## 释义\n\n**01**　释义：<br>\n英文释义： ^sense-01\n",
-  },
-  {
     id: "field",
     label: "ἀγρός",
     keys: ["ἀγρός", "ἀγρῷ"],
@@ -135,7 +127,7 @@ class Probe extends Modal {
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.12.0 · 词条工作台");
+    this.setTitle("P5.5 · Lab 0.13.0 · 词条工作台");
     void this.start().catch((error) =>
       this.contentEl.createEl("p", {
         text: `载入实验词条失败：${String(error)}`,
@@ -150,18 +142,16 @@ class Probe extends Modal {
         .normalize("NFD")
         .replace(/\u0300/g, "\u0301")
         .normalize("NFC") ?? "ἀγρῷ";
-    const candidates = await notes.load(
-      examples.map((seed) =>
-        seed.isNew
-          ? { ...seed, text: seed.text.replace("ἀγρῷ", initial) }
-          : seed,
-      ),
-    );
+    const candidates = await notes.load(examples);
+    const fresh = this.entryPath
+      ? undefined
+      : notes.newCandidate(initial, (message) => new Notice(message));
+    if (fresh) candidates.unshift(fresh);
     if (this.closed) return;
     const session = new DocumentSession(at);
     let selected: Candidate | undefined = this.entryPath
       ? candidates[0]
-      : candidates[1];
+      : candidates.find((c) => c.id === "field");
     if (
       this.entryPath &&
       (!selected ||
@@ -175,7 +165,7 @@ class Probe extends Modal {
         ? candidates.find((c) => c.id === chosen.note.id)
         : hits.length
           ? undefined
-          : candidates[0];
+          : fresh;
       if (selected && chosen?.manual?.sense)
         selected = { ...selected, senseId: chosen.manual.sense };
       if (!chosen && !hits.length) {

@@ -16,6 +16,8 @@ export interface Candidate extends DocumentTarget {
   label: string;
   keys: string[];
   isNew?: boolean;
+  /** 延迟到第一次真正打开候选时再创建草稿，避免编辑旧笔记时访问新建模板。 */
+  prepare?: () => Promise<Candidate>;
 }
 
 /** 只负责工作台正文区，不打开文件、不提交词次。候选由外层提供，实验数据不会进入正式词典。 */
@@ -151,6 +153,8 @@ export class DocumentPane {
     try {
       let page = this.views.get(target.id);
       if (!page) {
+        if (target.prepare) target = await target.prepare();
+        if (this.closed) return;
         const host = this.container.createDiv({
           cls: "workspace-leaf-content",
         });

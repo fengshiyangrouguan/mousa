@@ -51,6 +51,15 @@ function nextSenseId(raw: string) {
   return String(max + 1).padStart(2, "0");
 }
 
+/** 新建词条与手动新增义项共用相同的空白格式和稳定锚点。 */
+export function blankSense(id: string, nl = "\n") {
+  const prefix = `**${id}**　释义：`;
+  return {
+    text: prefix + `<br>${nl}英文释义： ^sense-${id}`,
+    cursor: prefix.length,
+  };
+}
+
 /** 只返回一次局部插入，避免整篇 setValue 清空撤销栈或改动周围的个人笔记。 */
 export function planBlankSense(raw: string) {
   const list = senses(raw);
@@ -70,12 +79,9 @@ export function planBlankSense(raw: string) {
         ? raw.length
         : tail;
   const prefix =
-    (at ? nl + nl : "") +
-    (heading.length ? "" : "## 释义" + nl + nl) +
-    `**${id}**　释义：`;
+    (at ? nl + nl : "") + (heading.length ? "" : "## 释义" + nl + nl);
+  const blank = blankSense(id, nl);
   const insert =
-    prefix +
-    `<br>${nl}英文释义： ^sense-${id}` +
-    (!heading.length && tail >= 0 ? nl + nl : "");
-  return { id, at, insert, cursor: at + prefix.length };
+    prefix + blank.text + (!heading.length && tail >= 0 ? nl + nl : "");
+  return { id, at, insert, cursor: at + prefix.length + blank.cursor };
 }

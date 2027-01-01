@@ -24,7 +24,7 @@ fs.writeFileSync(
       id,
       name: "Moûsa Lab",
       author: "Moûsa",
-      version: "0.12.0",
+      version: "0.13.0",
       minAppVersion: "1.6.0",
       description: "验证隔离编辑器，手动保存仅写入 Moûsa Lab 词条目录。",
       isDesktopOnly: true,
@@ -40,5 +40,13 @@ fs.writeFileSync(
 fs.writeFileSync(
   path.join(dir, "第二变格法.md"),
   "# 第二变格法\n\n#名词 #阳性\n",
+);
+// 新实验库仅初始化一次。升级已有实验库时不得覆盖学习者改写过的模板。
+const templates = path.join(dir, "90 Templates");
+fs.mkdirSync(templates);
+fs.copyFileSync(
+  path.resolve(__dirname, "../src/adapters/markdown/workspace-template.md"),
+  path.join(templates, "词条模板.md"),
+  fs.constants.COPYFILE_EXCL,
 );
 console.log(dir);
