@@ -2,7 +2,7 @@
 
 [API 索引](API.md) · [P1 定义层](Schema.md) · [实施边界](../plans/Progress.md)
 
-从 [Mousa.onload](../../src/main.ts#L887) 进入，先跟 `registerMorphology(this)`，不要从 `wordAt()` 开始。前者负责新代码块的只读显示，后者还是旧表录入流程。这里有意让两者分开：显示一张表不需要写文件，而保存一次编辑必须确认用户操作的是哪个版本的笔记。
+从 [Mousa.onload](../../src/main.ts#L887) 进入，先跟 `registerMorphology(...)`，不要从 `wordAt()` 开始。前者负责新代码块显示和 [P3 实验录入](EntryEditor.md)，后者还是旧表录入流程。这里有意让两者分开：显示一张表不需要写文件，而保存一次编辑必须确认用户操作的是哪个版本的笔记。
 
 ## 先做一次可重复的观察
 
@@ -49,7 +49,7 @@ views:
 
 ## 从编辑意图到安全写回
 
-[区块适配器](../../src/adapters/markdown/morphology-block.ts) 的 `locateMorphology(raw)` 只定位顶格、独立的围栏，跳过前置属性、独立注释和更长围栏里的示例。`readMorphology` 对缺块返回 `undefined`，对坏块抛错。`createMorphologyBlock` 只给新笔记生成一个区块，不会接管旧文本。`editMorphology` 则要求已有唯一可用区块。下面是 P3 可调用的保存方式，不是已经连到按钮上的命令：
+[区块适配器](../../src/adapters/markdown/morphology-block.ts) 的 `locateMorphology(raw)` 只定位顶格、独立的围栏，跳过前置属性、独立注释和更长围栏里的示例。`readMorphology` 对缺块返回 `undefined`，对坏块抛错。`createMorphologyBlock` 只给新笔记生成一个区块，不会接管旧文本。`editMorphology` 则要求已有唯一可用区块。下面是简化的调用示例。P3 实际按钮通过 `recordDraft` 分配局部 ID 并检查拼写：
 
 ```ts
 // snapshot 是打开编辑器时保存的整篇原文；弹窗确认前不进行任何写入。
