@@ -1,6 +1,9 @@
 import { entryTables, type EntryLayout } from "../../presentation/entry-tables";
 import { featureLabel, type Labels } from "../../presentation/localization";
-import type { MorphologyData } from "../../domain/morphology/data";
+import type {
+  CellReference,
+  MorphologyData,
+} from "../../domain/morphology/data";
 import { renderMorphology } from "./table-renderer";
 
 /** 独立词条页与紧凑编辑器是两种投影。只读取同一批空间，不生成 Markdown 副本。 */
@@ -11,6 +14,7 @@ export function renderEntryTables(
   layout: EntryLayout,
   expanded: boolean,
   owner: (id: string) => string | undefined,
+  bindCell?: (td: HTMLTableCellElement, ref: CellReference) => void,
 ) {
   const doc = root.ownerDocument;
   const label = (axis: string, value?: string) =>
@@ -28,7 +32,14 @@ export function renderEntryTables(
   );
   if (Object.keys(views).length) {
     const host = doc.createElement("div");
-    renderMorphology(host, { ...data, views }, context.labels, undefined, true);
+    renderMorphology(
+      host,
+      { ...data, views },
+      context.labels,
+      undefined,
+      true,
+      bindCell,
+    );
     output.append(host);
   }
   for (const space of filled) {
@@ -36,7 +47,14 @@ export function renderEntryTables(
     const prefix = part && owners.size > 1 ? context.name(part) : "";
     if (!space.template.layout.columns) {
       const host = doc.createElement("div");
-      renderMorphology(host, { spaces: [space] }, context.labels);
+      renderMorphology(
+        host,
+        { spaces: [space] },
+        context.labels,
+        undefined,
+        false,
+        bindCell,
+      );
       if (prefix) host.querySelector("table")?.createCaption().append(prefix);
       output.append(host);
       continue;
@@ -83,10 +101,12 @@ export function renderEntryTables(
         header(tr, label(model.rows, row), "row");
         for (const outer of model.groups)
           for (const col of model.visible) {
-            const cell = space.get(model.address(row, outer, col));
+            const coordinate = model.address(row, outer, col);
+            const cell = space.get(coordinate);
             const td = tr.insertCell();
             td.textContent = cell?.pattern ?? "";
             if (cell?.note) td.title = cell.note;
+            bindCell?.(td, { spaceId: space.id, coordinate });
           }
       }
     }

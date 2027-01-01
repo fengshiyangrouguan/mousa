@@ -1,3 +1,8 @@
+import type { CellReference } from "../../src/domain/morphology/data";
+import {
+  editWorkspaceCell,
+  cellSource,
+} from "../../src/adapters/markdown/workspace-cell";
 import {
   clearOccurrence,
   planOccurrence,
@@ -130,6 +135,24 @@ export class LabNotes {
         );
     return list;
   }
+  /** 与工作台共用写前缓冲区核对和 vault.process，绝不根据 DOM 文本拼装笔记。 */
+  async saveCell(
+    file: TFile,
+    source: string,
+    ref: CellReference,
+    value: string,
+  ) {
+    const path = this.entryPath;
+    if (!path || !isLabEntry(path) || file.path !== path)
+      throw Error("词条已切换，不能保存");
+    const raw = await this.app.vault.read(file);
+    const result = editWorkspaceCell(raw, source, ref, value, {
+      ...greekContext(),
+      spellings: greekSpellings,
+    });
+    if (result !== raw) await this.write({ file, path, raw }, path, result);
+    return cellSource(result);
+  }
   async clear(at: Occurrence) {
     const match = resolveWord(this.index, at).chosen;
     if (!match?.manual) throw Error("没有人工指定的关联");
@@ -179,7 +202,7 @@ export class LabNotes {
     result: string,
     check?: () => void,
   ) {
-    const { vault, workspace } = this.app;
+    const { vault } = this.app;
     if (entry.file) {
       const file = entry.file;
       if (file.path !== path || vault.getFileByPath(path) !== file)

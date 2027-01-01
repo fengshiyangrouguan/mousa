@@ -87,6 +87,21 @@ export class MorphologySpace {
     this.record([{ coordinate: to, pattern: spelling, note: next }]);
   }
 
+  /** 只供事务副本使用；跨笔记引用由调用方核对。局部异形的行号不重排，
+   * 以免删除中间一行后其他异形的持久引用发生漂移。 */
+  remove(at: Coordinate) {
+    if (!this.get(at)) throw Error("要清除的格位已不存在");
+    const init = this.template.initialization;
+    if (init && at[init.axis] === init.value && this.facts.size > 1)
+      throw Error("仍有异形，不能单独删除原型");
+    this.facts.delete(coordinateKey(at));
+    for (const [axis, values] of this.local) {
+      if (!this.cells.some((c) => c.coordinate[axis] === at[axis]))
+        values.delete(at[axis]);
+      if (!values.size) this.local.delete(axis);
+    }
+  }
+
   /** 批量选择同形格位时先校验全部输入，最后统一提交，后半段失败不能残留前半段。 */
   record(cells: readonly MorphologyCell[]) {
     const pending = new Map<string, MorphologyCell>();

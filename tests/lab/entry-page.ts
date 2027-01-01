@@ -1,5 +1,12 @@
-import { MarkdownView, MarkdownRenderChild, type Plugin } from "obsidian";
-import { isLabEntry } from "./notes";
+import {
+  MarkdownView,
+  MarkdownRenderChild,
+  Notice,
+  type Plugin,
+} from "obsidian";
+import { InlineCells } from "../../src/ui/morphology/inline-cell";
+import { comparableSource } from "../../src/adapters/markdown/workspace-cell";
+import { LabNotes, isLabEntry } from "./notes";
 import { morphologyLanguage } from "../../src/adapters/markdown/morphology-block";
 import { decodeMorphology } from "../../src/adapters/markdown/morphology-codec";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
@@ -13,10 +20,17 @@ import { normalizeProperties } from "../../src/domain/lexicon/properties";
 export function registerEntryPage(
   plugin: Plugin,
   open: (view: MarkdownView) => void,
+  reload: () => Promise<void>,
 ) {
   const { workspace } = plugin.app;
   const actions = new Map<MarkdownView, HTMLElement>();
   const paints = new Set<() => void>();
+  // DOM 在写回后由 Obsidian 重建。只在原窗格、原文件和本次写回的版本中恢复 Tab 焦点。
+  const mounted = new Map<
+    HTMLElement,
+    { source: string; cells: InlineCells }
+  >();
+  let stopped = false;
   const dual = "mousa-show-dual";
   const previous = document.body.classList.contains(dual);
   const style = document.createElement("style");
@@ -32,6 +46,11 @@ export function registerEntryPage(
     actions.get(view)?.remove();
     actions.delete(view);
     view.contentEl.classList.remove("mousa-lab-legacy");
+  }
+  function ready() {
+    if (![...mounted.values()].some((m) => m.cells.editing)) return true;
+    new Notice("请先确认或取消当前格位");
+    return false;
   }
   function sync() {
     const visible = new Set<MarkdownView>();
@@ -56,7 +75,7 @@ export function registerEntryPage(
       actions.set(
         view,
         view.addAction("notebook-pen", "打开编辑器", () => {
-          if (isLabEntry(view.file?.path)) open(view);
+          if (isLabEntry(view.file?.path) && ready()) open(view);
         }),
       );
     }
@@ -73,6 +92,8 @@ export function registerEntryPage(
   plugin.register(() => {
     for (const view of actions.keys()) detach(view);
     style.remove();
+    stopped = true;
+    mounted.clear();
     paints.clear();
     document.body.classList.toggle(dual, previous);
   });
@@ -82,7 +103,7 @@ export function registerEntryPage(
     checkCallback: (checking) => {
       const view = workspace.getActiveViewOfType(MarkdownView);
       if (!view || !isLabEntry(view.file?.path)) return false;
-      if (!checking) open(view);
+      if (!checking && ready()) open(view);
       return true;
     },
   });
@@ -90,6 +111,7 @@ export function registerEntryPage(
     id: "toggle-dual",
     name: "切换双数显示",
     callback: () => {
+      if (!ready()) return;
       document.body.classList.toggle(dual);
       for (const paint of paints) paint();
     },
@@ -108,7 +130,8 @@ export function registerEntryPage(
       }
       try {
         const context = greekContext();
-        const data = decodeMorphology(source, context.registry);
+        const file = plugin.app.vault.getFileByPath(ctx.sourcePath);
+        let data = decodeMorphology(source, context.registry);
         const meta = ctx.frontmatter;
         const part =
           meta?.languagePack === "grc" ? meta.partOfSpeech : undefined;
@@ -126,6 +149,64 @@ export function registerEntryPage(
           );
         }
         const paint = () => {
+          const cells = new InlineCells({
+            warn: (message) => new Notice(message),
+            save: async (ref, value, next) => {
+              const view = workspace.getActiveViewOfType(MarkdownView);
+              if (
+                stopped ||
+                !file ||
+                !view ||
+                view.file !== file ||
+                !view.containerEl.contains(el) ||
+                !isLabEntry(file.path)
+              )
+                throw Error("请在原词条页编辑此格");
+              const result = await new LabNotes(
+                plugin.app,
+                ctx.sourcePath,
+              ).saveCell(file, source, ref, value);
+              void reload();
+              if (stopped || result === undefined) return;
+              const expected = comparableSource(result);
+              // 等待宿主挂载新表；若宿主复用原围栏，主动从已提交的数据重绘，
+              // 不拿过期行列下标在另一张表跳转，也不在用户切走后抢焦点。
+              const end = Date.now() + 850;
+              const resume = () => {
+                if (
+                  stopped ||
+                  view.file !== file ||
+                  workspace.getActiveViewOfType(MarkdownView) !== view
+                )
+                  return;
+                for (const [root, table] of mounted) {
+                  if (
+                    view.containerEl.contains(root) &&
+                    table.source === expected
+                  ) {
+                    if (next && !table.cells.editing) table.cells.focus(next);
+                    return;
+                  }
+                }
+                if (Date.now() < end) {
+                  window.requestAnimationFrame(resume);
+                  return;
+                }
+                if (
+                  mounted.get(el)?.cells !== cells ||
+                  cells.editing ||
+                  !view.containerEl.contains(el)
+                )
+                  return;
+                source = result;
+                data = decodeMorphology(result, context.registry);
+                paint();
+                if (next) mounted.get(el)?.cells.focus(next);
+              };
+              window.requestAnimationFrame(resume);
+            },
+          });
+          mounted.set(el, { source: comparableSource(source), cells });
           renderEntryTables(
             el,
             data,
@@ -136,6 +217,7 @@ export function registerEntryPage(
               const space = data.spaces.find((s) => s.id === id)!;
               return workspaceOwner(context.registry, space) ?? part;
             },
+            cells.bind,
           );
           if (tags.length) {
             const summary = el.ownerDocument.createElement("p");
@@ -146,9 +228,13 @@ export function registerEntryPage(
         paint();
         paints.add(paint);
         const child = new MarkdownRenderChild(el);
-        child.register(() => paints.delete(paint));
+        child.register(() => {
+          paints.delete(paint);
+          mounted.delete(el);
+        });
         ctx.addChild(child);
       } catch (error) {
+        mounted.delete(el);
         raw();
         const message = el.ownerDocument.createElement("p");
         message.textContent = `词形表读取失败：${String(error)}`;

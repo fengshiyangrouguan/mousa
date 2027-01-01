@@ -135,7 +135,7 @@ class Probe extends Modal {
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.11.0 · 词条工作台");
+    this.setTitle("P5.5 · Lab 0.12.0 · 词条工作台");
     void this.start().catch((error) =>
       this.contentEl.createEl("p", {
         text: `载入实验词条失败：${String(error)}`,
@@ -337,7 +337,7 @@ export default class WorkspaceLab extends Plugin {
       this.probe.open();
     };
     const reload = registerReader(this, launch, () => !!this.probe);
-    registerEntryPage(this, launch);
+    registerEntryPage(this, launch, reload);
     this.register(() => this.probe?.close());
     this.registerEvent(
       this.app.workspace.on("editor-change", () => this.probe?.refresh()),

@@ -1,6 +1,9 @@
 import { isOpenList } from "../../domain/morphology/record-draft";
 import { formatCoordinate } from "../../presentation/formatters/morphology";
-import type { MorphologyData } from "../../domain/morphology/data";
+import type {
+  CellReference,
+  MorphologyData,
+} from "../../domain/morphology/data";
 import { projectSpace } from "../../domain/morphology/projection";
 import { featureLabel, type Labels } from "../../presentation/localization";
 
@@ -41,6 +44,7 @@ export function renderMorphology(
   labels: Labels,
   interaction?: GridInteraction,
   viewsOnly = false,
+  bindCell?: (td: HTMLTableCellElement, ref: CellReference) => void,
 ) {
   const label = (id: string, value?: string) =>
     featureLabel(labels, labels, id, value);
@@ -76,7 +80,8 @@ export function renderMorphology(
         "th",
         formatCoordinate(space.template, ref.coordinate, labels),
       ).scope = "row";
-      add(row, "td", space.get(ref.coordinate)?.pattern ?? "");
+      const td = add(row, "td", space.get(ref.coordinate)?.pattern ?? "");
+      bindCell?.(td, ref);
     }
   }
   if (viewsOnly) {
@@ -90,6 +95,8 @@ export function renderMorphology(
       const cell = space.get(coordinate);
       const td = add(tr, "td", cell?.pattern ?? "");
       if (cell?.note) td.title = cell.note;
+      if (!interaction && (!open || cell))
+        bindCell?.(td, { spaceId: space.id, coordinate });
       const saved = cell && interaction?.saved?.(coordinate);
       if (saved) {
         td.textContent = "";
