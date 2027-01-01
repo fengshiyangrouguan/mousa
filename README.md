@@ -6,6 +6,12 @@ Moûsa 是一款为 Obsidian 设计的古希腊语精读插件。它要解决的
 
 [P1 · 特征注册表](docs/code/Schema.md) · [P2 · 从代码块到动态表格](docs/code/Persistence.md) · [P3 · 从点击到写入](docs/code/EntryEditor.md) · [P3.5 · 展示与渲染](docs/code/Rendering.md) · [P4 · 索引与课文消歧](docs/code/StructuredIndex.md) · [形态架构 v0.3](docs/Morphology-Refactor.md) · [实施记录与源码地图](docs/plans/Progress.md) · [为什么这样设计](docs/decisions/README.md)
 
+## 设计哲学：省去重复劳动，把判断留给学习者
+
+能用笔记、标签、双链和文本块表达的知识，优先交给 Obsidian。Moûsa 负责把原句、词形、义项和首见联系起来，不要求用户为每个词填完一张表。外部分析可以提供候选，是否采用由学习者决定。评审新功能时，先问原生工具或已有服务能否胜任、它究竟省掉了哪一步，以及停用插件后笔记是否仍可理解。
+
+[下一阶段：P5.5 词条工作台](docs/plans/P5.5-Workspace.md)（设计稿，未实现）将自由书写放在中心，保留可折叠的词形表。词性标签提供录入入口，未使用的形态空间不需要保存。
+
 ## 开发者入口：从 main.ts 读源码
 
 这条路线写给想自己修改插件的人。先打开 [main.ts](src/main.ts)，搜索 `export default class Mousa`，然后**跳到 `async onload()`**。文件开头的工具函数在启动时大多只是被定义，按行从头读很容易错过是谁在什么时候调用它们。建议把源码和下面的章节并排打开。
