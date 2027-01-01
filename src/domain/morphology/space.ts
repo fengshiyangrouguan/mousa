@@ -10,7 +10,7 @@ export interface MorphologyCell {
 }
 
 /** 仅在当前空间内使用。跨词条引用还需带词条 ID 与空间 ID。 */
-function key(at: Coordinate): string {
+export function coordinateKey(at: Coordinate): string {
   return JSON.stringify(
     Object.keys(at)
       .sort()
@@ -71,7 +71,7 @@ export class MorphologySpace {
 
   get(at: Coordinate): MorphologyCell | undefined {
     this.validate(at);
-    return this.facts.get(key(at));
+    return this.facts.get(coordinateKey(at));
   }
 
   /** 批量选择同形格位时先校验全部输入，最后统一提交，后半段失败不能残留前半段。 */
@@ -81,7 +81,7 @@ export class MorphologySpace {
       this.validate(coordinate);
       if (typeof pattern !== "string" || !pattern.trim())
         throw new Error("词形表达式不能为空");
-      const address = key(coordinate);
+      const address = coordinateKey(coordinate);
       if (pending.has(address) || this.facts.has(address))
         throw new Error(`${this.id}：坐标已填写，拒绝覆盖`);
       // 原样保存括号、星号和斜杠，不让索引展开结果取代手写形式。
