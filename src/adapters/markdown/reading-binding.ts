@@ -1,0 +1,45 @@
+import type { StructuredReading } from "../../application/reading-index";
+import type { Hit } from "../../languages/ancient-greek/form-index";
+import { encodeOrigin } from "./origins";
+import { records } from "./word-records";
+
+/** 一次人工消歧只改当前词次。首见是单独的学习事实，改绑不能顺便把原有历史搬走。 */
+export function bindReading(
+  data: StructuredReading,
+  word: { form: string; ordinal: number },
+  block: string,
+  source: string,
+  choice: {
+    entry: Hit["entry"];
+    ref: string;
+    sense: string;
+    learnForm: boolean;
+    learnSense: boolean;
+  },
+) {
+  const { entry, ref, sense, learnForm, learnSense } = choice;
+  if (
+    entry.structured !== data ||
+    (ref && !data.facts.has(ref)) ||
+    (!ref && learnForm)
+  )
+    throw Error("请选择有效的格位");
+  if (!data.lexeme.senses.some((s) => s.id === sense))
+    throw Error("请选择有效的义项");
+  const { raw } = data;
+  const nl = raw.includes("\r\n") ? "\r\n" : "\n";
+  const existing = records(raw, "mousa:word").filter(
+    (r) => r.id === block && r.ordinal === word.ordinal,
+  );
+  if (existing.length > 1) throw Error("本词次有多条人工记录，请先清理");
+  const line = `<!-- mousa:word ${JSON.stringify([block, word.ordinal, word.form, ref, sense]).replace(/-->/g, "--\\u003e")} -->`;
+  const old = existing[0];
+  let result = old
+    ? raw.slice(0, old.from) + line + nl + raw.slice(old.to)
+    : raw + (raw.endsWith("\n") ? "" : nl) + line + nl;
+  if (learnForm && !data.origins.has(ref))
+    result += encodeOrigin(["form", ref, source, block, word.ordinal]) + nl;
+  if (learnSense && !entry.senseUnits.has(sense))
+    result += encodeOrigin(["sense", sense, source, block, word.ordinal]) + nl;
+  return result;
+}

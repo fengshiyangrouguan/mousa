@@ -48,3 +48,11 @@ export function sourceLine(
     raw.slice(p)
   );
 }
+
+/** 保留注释的精确字符范围，撤销时不重新序列化 YAML、释义或其他首见事件。 */
+export function* originRecords(raw: string) {
+  for (const m of raw.matchAll(/^<!-- mousa:first (.+) -->(?:\r?\n|$)/gm)) {
+    const origin = parseOrigin(m[1]);
+    if (origin) yield { origin, from: m.index!, to: m.index! + m[0].length };
+  }
+}

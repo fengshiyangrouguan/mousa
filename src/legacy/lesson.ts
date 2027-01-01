@@ -1,3 +1,4 @@
+import { readingIndex } from "../application/reading-index";
 import { key, target } from "../adapters/markdown/links";
 export { key, target };
 import { hostForm } from "../languages/ancient-greek/context-resolver";
@@ -10,7 +11,6 @@ import {
   type Word,
   formKey,
   Index,
-  parseEntry,
   strip,
   sentences,
   tokens,
@@ -74,6 +74,52 @@ export function isLessonWord(
       !!learned?.has(lessonFormKey(entry.name, form)))
   );
 }
+/** 两个视图和汇总必须逐坐标判断首见。多个格位即使写法相同，也不能把先前学过的格位染成新词。 */
+export function lessonReadings(
+  index: Index,
+  entry: Entry,
+  w: Word,
+  id: string,
+  source: string,
+  sense: string,
+  learned?: ReadonlySet<string>,
+): { form: string; order: number; labels: string[]; origin?: string }[] {
+  const data = entry.structured;
+  if (!data) {
+    const declared = declaredForm(entry, w, id);
+    return isLessonWord(entry, source, sense, declared.form, learned)
+      ? [declared]
+      : [];
+  }
+  const pick = entry.occurrences.find(sameOccurrence(id, w))?.label;
+  const unit = key(source);
+  const newSense =
+    !!unit &&
+    (target(entry.firstUnit) === unit ||
+      target(entry.senseUnits.get(sense)) === unit);
+  return index.matches(w, id).flatMap((hit) => {
+    if (
+      hit.entry !== entry ||
+      !hit.ref ||
+      (pick && hit.ref !== pick) ||
+      (!pick && hit.candidateOnly)
+    )
+      return [];
+    const fact = data.facts.get(hit.ref)!;
+    const origin = data.origins.get(hit.ref);
+    const fresh = origin && target(origin[2]) === unit;
+    if (!newSense && !fresh) return [];
+    const form = fact.cell.pattern;
+    return [
+      {
+        form,
+        order: entry.formOrder.get(formKey(form)) ?? Infinity,
+        labels: [hit.label],
+        origin: fresh ? origin[3] : id,
+      },
+    ];
+  });
+}
 function* formEvents(
   raw: string,
   index: Index,
@@ -87,6 +133,7 @@ function* formEvents(
       ? index.entries.find((e) => key(e.name) === target(w.target))
       : index.resolveWord(w, id)?.entry;
     if (!entry) continue;
+    if (entry.structured) continue;
     yield {
       group: lessonFormKey(entry.name, declaredForm(entry, w, id).form),
       label,
@@ -107,9 +154,7 @@ export class Relations {
     public grammar: Doc[],
   ) {
     // 单元汇总不依赖正文双链，复用词条中的已学形式和人工定位。
-    this.index = new Index(
-      lex.flatMap((doc) => parseEntry(doc.name, doc.raw, doc.meta) ?? []),
-    );
+    this.index = readingIndex(lex);
     for (const doc of examples) {
       const area =
         doc.raw.split(/^## 原文位置\s*$/m)[1]?.split(/^## /m)[0] || "";
@@ -224,40 +269,50 @@ function vocabulary(
         : db.index.resolveWord(w, id)?.entry;
       if (!entry) continue;
       const sense = occurrenceSense(entry, id, w);
-      const declared = declaredForm(entry, w, id);
-      if (!isLessonWord(entry, name, sense, declared.form, learned)) continue;
-      const k = key(entry.name),
-        group = lessonFormKey(k, declared.form);
-      if (!words.has(k)) words.set(k, new Map());
-      const forms = words.get(k)!;
-      if (!forms.has(group)) {
-        const labels = new Map(events.get(group));
-        if (labels.size > 1) labels.delete(collectOnly);
-        forms.set(group, {
-          form: declared.form,
-          order: declared.order,
-          senses: new Set(),
-          analyses: new Set(),
-          // 旧笔记可能只有词条声明而没有学习事件；显示收录状态，不因刷新而写回历史。
-          fallback: labels.size
-            ? [...labels.keys()]
-            : entry.forms.has(formKey(w.form))
-              ? [collectOnly]
-              : [],
-          origins: new Set(labels.values()),
-        });
+      for (const declared of lessonReadings(
+        db.index,
+        entry,
+        w,
+        id,
+        name,
+        sense,
+        learned,
+      )) {
+        const k = key(entry.name),
+          group = lessonFormKey(k, declared.form);
+        if (!words.has(k)) words.set(k, new Map());
+        const forms = words.get(k)!;
+        if (!forms.has(group)) {
+          const labels = new Map(events.get(group));
+          if (labels.size > 1) labels.delete(collectOnly);
+          forms.set(group, {
+            form: declared.form,
+            order: declared.order,
+            senses: new Set(),
+            analyses: new Set(),
+            // 旧笔记可能只有词条声明而没有学习事件；显示收录状态，不因刷新而写回历史。
+            fallback: labels.size
+              ? [...labels.keys()]
+              : entry.forms.has(formKey(w.form))
+                ? [collectOnly]
+                : [],
+            origins: new Set(labels.values()),
+          });
+        }
+        const row = forms.get(group)!;
+        row.senses.add(sense);
+        if (declared.origin) row.origins.add(declared.origin);
+        else if (!row.origins.size) row.origins.add(id);
+        // 表格是当前分析的依据。若没有任何格位，才回退到课文保存的历史标注。
+        for (const label of declared.labels) row.analyses.add(label);
       }
-      const row = forms.get(group)!;
-      row.senses.add(sense);
-      if (!row.origins.size) row.origins.add(id);
-      // 表格是当前分析的依据。若没有任何格位，才回退到课文保存的历史标注。
-      for (const label of declared.labels) row.analyses.add(label);
     }
   // Map 保留首次出现顺序。续行留空重复的词条和名词属性，释义按本行实际使用的义项组合。
   const groups = new Map<string, string[][]>();
   for (const [k, forms] of words) {
     const doc = docs.get(k)!;
-    const pos = String(doc.meta.词性 || "未分类").trim();
+    const item = entries.get(k)!;
+    const pos = String(item.pos || doc.meta.词性 || "未分类").trim();
     if (!groups.has(pos)) groups.set(pos, []);
     const list = senses(doc.raw);
     let first = true;
@@ -284,8 +339,10 @@ function vocabulary(
       ];
       if (pos === "名词")
         line.push(
-          first ? String(doc.meta.性 || "—") : "",
-          first ? String(doc.meta.变格法 || "—") : "",
+          first ? String(item.structured?.gender || doc.meta.性 || "—") : "",
+          first
+            ? String(item.structured?.declension || doc.meta.变格法 || "—")
+            : "",
         );
       groups.get(pos)!.push(line);
       first = false;

@@ -5,6 +5,7 @@ import { hostForm } from "./context-resolver";
 export type Hit = {
   entry: Entry;
   label: string;
+  ref?: string;
   variants: Variant[];
   host?: string;
   candidateOnly?: boolean;
@@ -22,7 +23,10 @@ export class Index {
   // 仅为后附词建立重音对立候选，不作为直接命中；不忽略气符，也不扩大到普通词。
   private contrasts = new Map<string, Hit[]>();
   private byBlock = new Map<string, Entry[]>();
-  constructor(public entries: Entry[]) {
+  constructor(
+    public entries: Entry[],
+    public readonly issues: string[] = [],
+  ) {
     for (const entry of entries)
       for (const id of new Set(entry.occurrences.map((o) => o.id))) {
         if (!this.byBlock.has(id)) this.byBlock.set(id, []);
@@ -32,7 +36,14 @@ export class Index {
       for (const [form, labels] of e.forms) {
         if (!this.exact.has(form)) this.exact.set(form, []);
         for (const [label, variants] of labels)
-          this.exact.get(form)!.push({ entry: e, label, variants });
+          this.exact
+            .get(form)!
+            .push({
+              entry: e,
+              label: e.structured?.labels.get(label) ?? label,
+              ref: e.structured ? label : undefined,
+              variants,
+            });
       }
     const groups = new Map<string, Hit[]>();
     for (const [key, hits] of this.exact) {
@@ -118,7 +129,7 @@ export class Index {
       (h) =>
         !picks.length ||
         (picks[0].entry === h.entry &&
-          (!picks[0].label || picks[0].label === h.label)),
+          (!picks[0].label || picks[0].label === (h.ref ?? h.label))),
     );
     if (!picks.length && this.contrasts.has(formKey(next))) return direct;
     if (
@@ -131,7 +142,11 @@ export class Index {
       ...(this.exact.get(base) || [])
         .filter(
           (h) =>
-            !direct.some((d) => d.entry === h.entry && d.label === h.label),
+            !direct.some(
+              (d) =>
+                d.entry === h.entry &&
+                (d.ref ?? d.label) === (h.ref ?? h.label),
+            ),
         )
         .map((h) => ({ ...h, host: next })),
     ];
@@ -139,8 +154,17 @@ export class Index {
   resolveWord(word: Pick<Word, "form" | "ordinal" | "next">, id = "") {
     const picks = this.picks(word.form, id, word.ordinal);
     if (picks.length > 1) return;
-    if (picks.length) return picks[0];
+    if (picks.length && !picks[0].entry.structured) return picks[0];
     const matches = this.matches(word, id);
+    if (picks.length) {
+      // 不能把已删除的格位自动改绑到同形的另一个格位。
+      const { entry, label } = picks[0];
+      if (!label && matches.some((h) => h.entry === entry))
+        return { entry, label: "" };
+      const chosen = matches.find((h) => h.entry === entry && h.ref === label);
+      if (!chosen) return;
+      return { entry, label: chosen.label };
+    }
     if (
       !matches.some((h) => !h.candidateOnly) ||
       new Set(matches.map((h) => h.entry)).size !== 1

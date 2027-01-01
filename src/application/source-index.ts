@@ -24,7 +24,7 @@ export class SourceIndex {
 
   // 只处理 Moûsa 写入的单行属性和「原文位置」，不碰译文、正文链接、个人笔记及词形分析。
   // 返回 null 表示有锚点但无法安全决定来源；跨句例句必须全部指向同一篇课文。
-  repair(raw: string, example: boolean): string | null {
+  repair(raw: string, example: boolean, originsOnly = false): string | null {
     const head = raw.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/)?.[0];
     if (!head) return raw;
     // 不同义项、异形可能来自不同课文。每一行单独按稳定句块查找，不能统一套用词条首见单元。
@@ -43,6 +43,7 @@ export class SourceIndex {
             : path.split("/").pop()!.slice(0, -3);
         return encodeOrigin([kind, ref, dest, id, ordinal]);
       });
+    if (originsOnly) return raw;
     const area = example
       ? raw.match(/^## 原文位置[ \t]*\r?\n[\s\S]*?(?=^## |(?![\s\S]))/m)?.[0]
       : head.match(/^首见例句:[^\r\n]*/m)?.[0];

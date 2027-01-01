@@ -1372,7 +1372,137 @@ spaces:
     await ok();
     assert.equal(spaces(active)[0].cells.length, 1);
     assert.equal(spaces(active)[0].openValues, undefined);
-    for (const f of [noun,verb,adjective,adverb,active]) files.delete(f.path);
+    // P4：沿真实课文入口选择已有格位，首见只在主动勾选时建立，不按拼写数量计数。
+    const conjunction = active;
+    noun.raw = noun.raw
+      .replace("释义：<br>", "释义：第一义<br>")
+      .replace(
+        "## 形态",
+        "**02**　释义：第二义<br>\n英文释义： ^sense-02\n\n## 形态",
+      );
+    const lesson = await paste("结构索引课", "ἰατρῷ ἰατρός.");
+    const id = lesson.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
+    const at = lesson.raw.indexOf("ἰατρῷ");
+    const db = await plugin.index();
+    assert.deepEqual(db.issues, []);
+    assert.equal(db.get("ἰατρῷ")[0].label, "与格 · 单数");
+    assert.equal(db.get("καλὸν").filter((h) => h.entry.structured).length, 2);
+    await plugin.refresh();
+    assert(!lesson.raw.includes("[[ἰατρός]]"));
+    const bind = async () => plugin.word(view(lesson, at, at + 5), true);
+    await bind();
+    const panel = [...box.querySelectorAll("fieldset")].find((p) =>
+      p.textContent.includes("本课首次学习"),
+    );
+    assert(panel, box.textContent);
+    const selects = panel.querySelectorAll("select");
+    assert.equal(selects[1].value, "01");
+    selects[1].value = "02";
+    selects[1].onchange();
+    panel.querySelectorAll("input").forEach((e) => (e.checked = true));
+    await ok();
+    assert(!noun.raw.includes("与格 · 单数"));
+    assert.equal(noun.raw.split("<!-- mousa:first").length, 3);
+    await plugin.refresh();
+    assert(lesson.raw.includes("[[ἰατρός]]"), lesson.raw);
+    assert(lesson.raw.includes("通性 | 第二变格法"));
+    assert(lesson.raw.includes("第二义 | 与格 · 单数"));
+    assert(!lesson.raw.includes("第一义"));
+    const reading = await plugin.relations();
+    plugin.readingDB = reading;
+    const el = document.createElement("p");
+    document.body.append(el);
+    const line = "ἰατρῷ ἰατρός.";
+    el.textContent = line;
+    const cleanup = plugin.renderReading(
+      el,
+      reading.index,
+      lesson.path,
+      { line, id, offset: at },
+      reading,
+    );
+    assert.equal(el.querySelectorAll(".mousa-new").length, 1);
+    const point = { id, line, at: 0 };
+    await plugin.showPopover(
+      el.firstChild,
+      { pick: { source: lesson.path, first: point, last: { ...point, at: 5 } } },
+      undefined,
+      { ordinal: 1, form: "ἰατρῷ", target: "" },
+      reading.index.resolve("ἰατρῷ", id, 1),
+    );
+    for (const text of ["第二义", "通性", "第二变格法", "与格 · 单数"])
+      assert(
+        plugin._popover.textContent.includes(text),
+        plugin._popover.textContent,
+      );
+    cleanup();
+    el.remove();
+    plugin.removePopover();
+    await bind();
+    noun.raw += "\n外部编辑";
+    await assert.rejects(ok(), /已更新|变化/);
+    const duplicate = await vault.create("02 Lexicon/冲突.md", noun.raw);
+    assert.equal((await plugin.index()).get("ἰατρῷ").length, 0);
+    await assert.rejects(plugin.refresh(), /重复词条/);
+    files.delete(duplicate.path);
+    const manage = () =>
+      plugin.manageWord({
+        pick: { source: lesson.path, first: point, last: { ...point, at: 5 } },
+        editor: view(lesson),
+      });
+    await manage();
+    const revoke = () =>
+      [...box.querySelectorAll("button")].filter(
+        (b) => b.textContent === "撤销这条首见",
+      );
+    assert.equal(revoke().length, 2);
+    await revoke()[0].onclick();
+    await ok();
+    assert.equal(noun.raw.split("<!-- mousa:first").length, 2);
+    assert(noun.raw.includes("<!-- mousa:word"));
+    await plugin.refresh();
+    assert(lesson.raw.includes("第二义 | 与格 · 单数"));
+    files.delete(lesson.path);
+    const homonym = await paste("形容词消歧课", "καλὸν καλόν.");
+    const block = homonym.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
+    const selectFirst = async () => {
+      const at = homonym.raw.indexOf("καλὸν");
+      await plugin.word(view(homonym, at, at + 5), true);
+      const field = [...box.querySelectorAll("fieldset")].find((e) =>
+        e.textContent.includes("本课首次学习"),
+      );
+      assert(field, box.textContent);
+      return field;
+    };
+    let field = await selectFirst();
+    assert.equal(field.querySelector("select").value, "");
+    assert(field.querySelector("input").disabled);
+    await ok();
+    assert.equal((await plugin.index()).resolve("καλὸν", block, 1).label, "");
+    assert(!adjective.raw.includes("mousa:first"));
+    field = await selectFirst();
+    const slot = field.querySelector("select");
+    slot.selectedIndex = [...slot.options].findIndex((o) =>
+      o.textContent.includes("宾格"),
+    );
+    slot.onchange();
+    field.querySelector("input").checked = true;
+    await ok();
+    const fresh = await plugin.index();
+    assert(fresh.resolve("καλὸν", block, 1).label.includes("宾格"));
+    assert.equal(fresh.resolve("καλόν", block, 2).label, "");
+    await plugin.refresh();
+    assert(homonym.raw.includes("中性 · 宾格 · 单数"));
+    assert(!homonym.raw.includes("主格"));
+    files.delete(homonym.path);
+    console.log(
+      "PASS 仅绑义项、同形多解逐词次确认、格位首见不串格、撤销首见与义项独立",
+    );
+    active = conjunction;
+    console.log(
+      "PASS 结构化词次关联、独立首见、实时汇总、高亮、悬浮和重复 ID 保护",
+    );
+    for (const f of [noun, verb, adjective, adverb, active]) files.delete(f.path);
     active = previous;
     console.log("PASS 一维原型初始化、额外拼写、用法说明和大小写重音去重");
   }

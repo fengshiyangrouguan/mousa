@@ -1,20 +1,32 @@
+import { readingIndex } from "./application/reading-index";
+import { bindingFields } from "./ui/reading/binding-fields";
+import { bindReading } from "./adapters/markdown/reading-binding";
 import { registerMorphology } from "./adapters/obsidian/morphology";
-import { assertLegacyWritable, skipLegacyProcessing } from "./adapters/markdown/morphology-block";
+import {
+  assertLegacyWritable,
+  skipLegacyProcessing,
+} from "./adapters/markdown/morphology-block";
 import { Box, problem } from "./ui/components/box";
-import { field, remember, verbTable, record, append } from "./adapters/markdown/legacy-writer";
+import {
+  field,
+  remember,
+  verbTable,
+  record,
+  append,
+} from "./adapters/markdown/legacy-writer";
 import { mountCoverage } from "./ui/reading/coverage";
 import { patterns } from "./languages/ancient-greek/pattern-parser";
 import { GraphStore } from "./adapters/obsidian/relation-graph";
 import { mountRelations, cleanLegacy } from "./ui/relations/relation-bar";
 import { parentPicker, type Parent } from "./ui/relations/parent-picker";
-import { sourceLine } from "./adapters/markdown/origins";
-import {
-  gridDraft,
-  cardFields,
-  morphologyGrid,
-} from "./ui/lexicon/word-card";
+import { sourceLine, originRecords } from "./adapters/markdown/origins";
+import { gridDraft, cardFields, morphologyGrid } from "./ui/lexicon/word-card";
 import { usage, supplement, searchKey } from "./adapters/markdown/supplements";
-import { records, sameOccurrence, type WordRecord } from "./adapters/markdown/word-records";
+import {
+  records,
+  sameOccurrence,
+  type WordRecord,
+} from "./adapters/markdown/word-records";
 import { collectOnly, hasNominalFields } from "./legacy/lexicon-policy";
 import { senses } from "./adapters/markdown/senses";
 import { markDual } from "./ui/lexicon/form-table";
@@ -31,7 +43,10 @@ import {
   type PickRange,
 } from "./ui/reading/interaction";
 import { HoverCard } from "./ui/reading/hover-card";
-import { presentHover, type HoverEntry } from "./presentation/models/hover-card";
+import {
+  presentHover,
+  type HoverEntry,
+} from "./presentation/models/hover-card";
 import type { MarkdownFileInfo } from "obsidian";
 import type { Word } from "./legacy/core";
 type Intent = { pick: PickRange; editor?: MarkdownFileInfo };
@@ -89,7 +104,6 @@ import {
   norm,
   formKey,
   strip,
-  Entry,
 } from "./legacy/core";
 const lex = "02 Lexicon/",
   texts = "01 Reading/",
@@ -104,7 +118,7 @@ const day = () => {
 };
 const uid = () => crypto.randomUUID().slice(0, 12);
 const meta = (raw: string) =>
-  parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
+  parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
 const safe = (s: string) => {
   s = norm(s);
   if (!s || /[\\/:*?"<>|#^[\]\r\n]/.test(s) || s.endsWith("."))
@@ -265,7 +279,7 @@ export default class Mousa extends Plugin {
     const patch = async (
       file: TFile,
       snapshot: string,
-      rec: WordRecord,
+      rec: Pick<WordRecord, "from" | "to" | "label">,
       replacement = "",
     ) => {
       await ctx.check();
@@ -292,7 +306,7 @@ export default class Mousa extends Plugin {
       detail: string,
       file: TFile,
       snapshot: string,
-      rec: WordRecord,
+      rec: Pick<WordRecord, "from" | "to" | "label">,
     ) => {
       b.button(title, async () => {
         const confirm = new Box(this.app, title);
@@ -315,15 +329,19 @@ export default class Mousa extends Plugin {
       const file = this.file(lex + entry.name + ".md");
       const raw = await this.v().read(file);
       for (const rec of records(raw, "mousa:word").filter(match)) {
+        const label =
+          entry.structured && rec.label
+            ? (entry.structured.labels.get(rec.label) ?? "已失效格位")
+            : rec.label;
         b.note(
-          `${entry.name} · ${rec.label || "仅指定词条"}${rec.sense ? " · 义项 " + rec.sense : ""}`,
+          `${entry.name} · ${label || "仅指定词条"}${rec.sense ? " · 义项 " + rec.sense : ""}`,
         );
         remove(
           "取消本次人工关联",
           `移除对 ${entry.name} 的本次指定，恢复自动匹配。不会删除学习记录，仍可能高亮。`,
           file,
           raw,
-          rec,
+          { ...rec, label },
         );
       }
     }
@@ -332,7 +350,34 @@ export default class Mousa extends Plugin {
       await this.wordAt(ctx, true);
     });
     b.contentEl.createEl("h4", { text: "本次学习记录" });
-    if (!events.length)
+    let structuredEvents = 0;
+    for (const entry of index.entries) {
+      const data = entry.structured;
+      if (!data) continue;
+      for (const { origin, from, to } of originRecords(data.raw)) {
+        const [kind, ref, unit, block, ordinal] = origin;
+        if (
+          block !== id ||
+          ordinal !== w.ordinal ||
+          key(unit) !== key(ctx.f.basename)
+        )
+          continue;
+        const label =
+          kind === "sense"
+            ? "义项 " + ref
+            : (data.labels.get(ref) ?? "已失效格位");
+        b.note(`${entry.name} · ${label}`);
+        remove(
+          "撤销这条首见",
+          "仅移除这条首见，不删除形态知识或人工关联。",
+          this.file(lex + entry.name + ".md"),
+          data.raw,
+          { from, to, label },
+        );
+        structuredEvents++;
+      }
+    }
+    if (!events.length && !structuredEvents)
       b.note("这次出现没有学习记录。其他位置的记录不会在这里显示。");
     // 修改学习历史与修改当前消歧分开进行。只允许选择此词条已收录的分析，不创建虚假格位。
     const labels = analyses(
@@ -409,7 +454,9 @@ export default class Mousa extends Plugin {
           )
         : this.openFile(file);
     const canManage = !!(
-      intent && !sentence && activeWord &&
+      intent &&
+      !sentence &&
+      activeWord &&
       (file instanceof TFile ||
         this.readingDB?.index.entries.some((e) =>
           e.occurrences.some(sameOccurrence(intent.pick.first.id, activeWord)),
@@ -420,6 +467,11 @@ export default class Mousa extends Plugin {
       const raw = await this.v().cachedRead(file),
         data = meta(raw);
       const entry = { name: file.basename, raw, meta: data };
+      const indexed =
+        hit?.entry.name === file.basename
+          ? hit.entry
+          : this.readingDB?.index.entries.find((e) => e.name === file.basename);
+      const structured = indexed?.structured;
       const lemma = data.lemma || file.basename;
       const bound =
         anchorLink.match(/^#\^sense-(\d+)$/)?.[1] ||
@@ -438,25 +490,48 @@ export default class Mousa extends Plugin {
             )
           : [];
       const evidence = matches.filter((h) => h.entry.name === file.basename);
-      const labels = analyses(
-        evidence.length
-          ? evidence.map((h) => h.label)
-          : parseEntry(file.basename, raw, data)
-              ?.forms.get(formKey(form || ""))
-              ?.keys() || [],
-      );
+      const boundRef =
+        structured && intent && activeWord
+          ? indexed?.occurrences.find(
+              sameOccurrence(intent.pick.first.id, activeWord),
+            )?.label
+          : undefined;
+      const labels = structured
+        ? evidence.map((h) => h.label)
+        : analyses(
+            evidence.length
+              ? evidence.map((h) => h.label)
+              : parseEntry(file.basename, raw, data)
+                  ?.forms.get(formKey(form || ""))
+                  ?.keys() || [],
+          );
       detail = {
-        form, lemma, bound, labels, evidence,
+        form,
+        lemma,
+        bound,
+        labels,
+        evidence,
         parents: parentNames,
         senses: list,
-        attributes: [
-          data.词性,
-          ...(hasNominalFields(data.词性) ? [data.性, data.变格法] : []),
-        ],
+        attributes: structured
+          ? [indexed!.pos, structured.gender, structured.declension]
+          : [
+              data.词性,
+              ...(hasNominalFields(data.词性) ? [data.性, data.变格法] : []),
+            ],
         fallback: list.length
           ? { zh: "", en: "" }
           : { zh: meaning(entry), en: meaning(entry, true) },
-        explanation: usage(raw, form || ""),
+        explanation: structured
+          ? [
+              ...new Set(
+                evidence
+                  .filter((h) => h.ref && (!boundRef || h.ref === boundRef))
+                  .map((h) => structured.facts.get(h.ref!)?.cell.note)
+                  .filter((note) => note && !labels.includes(note)),
+              ),
+            ].join("；")
+          : usage(raw, form || ""),
         chosen: selection ? hit?.label : target.dataset.mousaAnalysis,
       };
     }
@@ -465,7 +540,8 @@ export default class Mousa extends Plugin {
     const model = presentHover({
       mode: !intent ? "passive" : sentence ? "sentence" : "word",
       candidates: matches.map((h) => h.entry.name),
-      canManage, entry: detail,
+      canManage,
+      entry: detail,
     });
     display(model, {
       enter: () => this.hover.keepOpen(),
@@ -475,7 +551,10 @@ export default class Mousa extends Plugin {
         if (action === "open") {
           if (file instanceof TFile) void openEntry(file).catch(problem);
         } else if (intent) {
-          const task = action === "manage" ? this.manageWord(intent) : this.runTool(intent, action);
+          const task =
+            action === "manage"
+              ? this.manageWord(intent)
+              : this.runTool(intent, action);
           void task.catch(problem);
         }
       },
@@ -566,30 +645,30 @@ export default class Mousa extends Plugin {
       .filter((f) => f.path.startsWith(prefix));
   }
   async index() {
-    const entries: Entry[] = [];
-    for (const f of this.files(lex)) {
-      const raw = await this.v().cachedRead(f),
-        e = parseEntry(f.basename, raw, meta(raw));
-      if (e) entries.push(e);
-    }
-    return new Index(entries);
+    return readingIndex(await this.documents(lex));
+  }
+  private async documents(dir: string): Promise<Doc[]> {
+    return Promise.all(
+      this.files(dir).map(async (f) => {
+        const raw = await this.v().cachedRead(f);
+        try {
+          return { name: f.basename, raw, meta: meta(raw) };
+        } catch (error) {
+          if (dir !== lex) throw error;
+          return { name: f.basename, raw, meta: {}, error: String(error) };
+        }
+      }),
+    );
   }
   async openFile(f: TFile) {
     await this.app.workspace.getLeaf("tab").openFile(f);
   }
   // 所有查询和汇总共用按需构建的关系索引。只访问学习目录，不读取日记或其他仓库。
   async relations() {
-    const docs = async (dir: string) =>
-      Promise.all(
-        this.files(dir).map(async (f) => {
-          const raw = await this.v().cachedRead(f);
-          return { name: f.basename, raw, meta: meta(raw) };
-        }),
-      );
     return new Relations(
-      await docs(examples),
-      await docs(lex),
-      await docs(grammar),
+      await this.documents(examples),
+      await this.documents(lex),
+      await this.documents(grammar),
     );
   }
   // 阅读模式的后台编辑器可能为空，也可能还是切换前的旧文本，不能用它判断是否有未保存的输入。
@@ -684,8 +763,25 @@ export default class Mousa extends Plugin {
     const skipped: string[] = [];
     for (const file of [...this.files(lex), ...this.files(examples)]) {
       const raw = await vault.cachedRead(file);
-      if (skipLegacyProcessing(raw)) continue;
-      const updated = index.repair(raw, file.path.startsWith(examples));
+      // 结构化笔记只允许修复隐藏来源，不让旧属性修复逻辑进入 YAML 形态块。
+      const structured = skipLegacyProcessing(raw);
+      if (structured) {
+        if (!raw.includes("<!-- mousa:first ")) continue;
+        try {
+          const one = readingIndex([
+            { name: file.basename, raw, meta: meta(raw) },
+          ]);
+          if (!one.entries[0]?.structured) continue;
+        } catch {
+          skipped.push(file.basename);
+          continue;
+        }
+      }
+      const updated = index.repair(
+        raw,
+        file.path.startsWith(examples),
+        structured,
+      );
       if (updated === raw) continue;
       if (updated === null || this.hasPendingEdits(file, raw)) {
         skipped.push(file.basename);
@@ -725,6 +821,11 @@ export default class Mousa extends Plugin {
         await this.repairSources(report);
       }
       const db = await this.relations();
+      // 可以继续阅读其余词条，但不能用残缺快照覆盖课文中上一次完整的汇总。
+      if (db.index.issues.length)
+        throw Error(
+          "词典索引不完整，已暂停写入汇总：" + db.index.issues.join("；"),
+        );
       for (const f of this.files(texts)) {
         const raw = await this.v().cachedRead(f);
         if (!raw.includes(start)) continue;
@@ -771,7 +872,9 @@ export default class Mousa extends Plugin {
     b.open();
   }
   async onload() {
-    registerMorphology(this,lex,(file,raw)=>this.hasPendingEdits(file,raw));
+    registerMorphology(this, lex, (file, raw) =>
+      this.hasPendingEdits(file, raw),
+    );
     this.readingStopped = false;
     // 设置完全由 Style Settings 保存。预览复用课文的样式，不写入词条或插件数据。
     this.addCommand({
@@ -1048,7 +1151,8 @@ export default class Mousa extends Plugin {
         .some((x) => x !== f && norm(x.basename) === norm(f.basename))
     )
       throw Error("有同名笔记，请先改名以免来源链接歧义");
-    const front = raw.match(/^---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/)?.[0] || "";
+    const front =
+      raw.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/)?.[0] || "";
     if (!front && raw.startsWith("---")) throw Error("请检查文首属性区");
     const info = meta(raw),
       body = raw.slice(front.length).trim(),
@@ -1261,6 +1365,7 @@ export default class Mousa extends Plugin {
       !edit &&
       exact.length === 1 &&
       current === exact[0] &&
+      !resolved?.entry.structured &&
       known.length === 1
     ) {
       new Notice(
@@ -1403,7 +1508,12 @@ export default class Mousa extends Plugin {
       control.parentElement!.hidden = !visible;
       control.disabled = !visible;
     };
+    const binding = b.contentEl.createEl("fieldset");
+    let commitBinding: (() => Promise<void>) | undefined;
     const change = async () => {
+      binding.empty();
+      binding.hidden = true;
+      commitBinding = undefined;
       const id = ++seq;
       ready = false;
       show(description, false);
@@ -1437,6 +1547,64 @@ export default class Mousa extends Plugin {
             "{{title}}",
           );
       if (seq !== id) return;
+      const structured = old
+        ? idx.entries.find((e) => e.name === existing.value)?.structured
+        : undefined;
+      if (structured) {
+        if (data !== structured.raw) throw Error("词条已更新，请重试");
+        const name = existing.value,
+          file = this.file(lex + name + ".md");
+        const candidates = hits.filter(
+          (h) => h.entry.structured === structured,
+        );
+        show(written, false);
+        info.hidden = false;
+        info.textContent = candidates.length
+          ? "只绑定本次出现；勾选首见才会计入本课生词。"
+          : "请先打开结构化词条，在形态表补充该词形。";
+        save.textContent = "保存本次关联";
+        save.disabled = !candidates.length;
+        if (!candidates.length) return;
+        binding.hidden = false;
+        const choice = bindingFields(
+          binding,
+          structured,
+          candidates,
+          candidates[0].entry.occurrences.find(sameOccurrence(row.id, w)),
+        );
+        commitBinding = async () => {
+          const updated = bindReading(
+            structured,
+            w,
+            row.id,
+            f.basename,
+            choice(),
+          );
+          const now = await this.index();
+          if (now.issues.length) throw Error(now.issues.join("；"));
+          if (
+            now.entries.some(
+              (e) =>
+                e.name !== name &&
+                e.occurrences.some(sameOccurrence(row.id, w)),
+            )
+          )
+            throw Error("请先取消其他词条的人工关联");
+          await check();
+          if (
+            seq !== id ||
+            this.v().getAbstractFileByPath(lex + name + ".md") !== file ||
+            this.hasPendingEdits(file, data)
+          )
+            throw Error("词条已变化，请重新选择");
+          await this.v().process(file, (current) => {
+            if (current !== data) throw Error("词条已更新，请重试");
+            return updated;
+          });
+        };
+        ready = true;
+        return;
+      }
       assertLegacyWritable(data);
       original = data;
       dictionary = String(meta(data).lemma || "");
@@ -1549,6 +1717,7 @@ export default class Mousa extends Plugin {
     const save = b.button("创建词条", async () => {
       await check();
       if (!ready) throw Error("正在读取模板");
+      if (commitBinding) return commitBinding();
       const old = existing.selectedIndex > 0,
         l = norm(lemma.value),
         name = old

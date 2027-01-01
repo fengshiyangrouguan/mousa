@@ -5,8 +5,8 @@ import {
   target,
   Relations,
   occurrenceSense,
+  lessonReadings,
   isLessonWord,
-  declaredForm,
 } from "../../legacy/lesson";
 
 // 阅读模式来自 DOM Range，编辑模式来自 CodeMirror。两者在此处以后只传句块和 UTF-16 范围。
@@ -56,13 +56,22 @@ export function wordData(
       entry,
       source,
       entry &&
-        isLessonWord(
-          entry,
-          source,
-          occurrenceSense(entry, id, word),
-          learned?.size ? declaredForm(entry, word, id).form : word.form,
-          learned,
-        ),
+        (!entry.structured && !learned?.size
+          ? isLessonWord(
+              entry,
+              source,
+              occurrenceSense(entry, id, word),
+              word.form,
+            )
+          : lessonReadings(
+              index,
+              entry,
+              word,
+              id,
+              source,
+              occurrenceSense(entry, id, word),
+              learned,
+            ).length > 0),
     ),
     "data-mousa-key": `${id}:${word.ordinal}:${word.form}`,
     "data-mousa-file": file,
