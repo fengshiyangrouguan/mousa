@@ -1123,6 +1123,12 @@ async function ok() {
     if (e === "editor-menu") editorMenus.push(fn);
   };
   plugin.app.workspace.onLayoutReady = noop;
+  vault.adapter.read = async path => {
+    assert.equal(path, "mock/note-targets.yaml");
+    return fs.readFileSync("note-targets.yaml", "utf8");
+  };
+  vault.createFolder = async (path) => assert.equal(path, "03 Morphology/Stems");
+  plugin.app.metadataCache.fileToLinktext = file => file.basename;
   await plugin.onload();
   // 走实际注册入口，验证内嵌的语言包、双数显示钩子、纯文本输出和出错时的可恢复性。
   {
@@ -1651,29 +1657,73 @@ spaces:
       );
   }
   console.log("PASS: Style Settings 12 组独立开关、颜色、8 种纹理及预览命令");
-  // 右键仅允许通用 Markdown 工具，不恢复旧的词条管理菜单。
-  const titles = [];
-  for (const register of editorMenus)
-    register(
-      {
-        addItem: (build) =>
+  global.MutationObserver = window.MutationObserver;
+  global.Window = window.Window;
+  window.requestAnimationFrame = () => 1;
+  window.cancelAnimationFrame = noop;
+  // 使用真实注册入口和内存仓库；右键位置不能随弹窗打开后的光标变化。
+  {
+    const source = await vault.create("右键测试.md", "例：γραφ 后文");
+    const actions = (v) => {
+      const items = new Map();
+      function menu(map) {
+        return { addItem(build) {
+          let title;
           build({
-            setTitle(title) {
-              titles.push(title);
-              return this;
+            setTitle(t) { title = t; return this; },
+            setIcon() { return this; },
+            onClick(fn) { map.set(title, fn); return this; },
+            setSubmenu() {
+              const children = new Map();
+              map.set(title, children);
+              return menu(children);
             },
-            setIcon() {
-              return this;
-            },
-            onClick() {
-              return this;
-            },
-          }),
-      },
-      {},
-    );
-  assert.deepEqual(titles, ["插入一条注释"]);
-  console.log("PASS: 右键只提供 Note，不恢复旧词条菜单");
+          });
+        }};
+      }
+      Object.assign(v.editor, {setCursor: noop, focus: noop});
+      for (const register of editorMenus) register(menu(items), v.editor, v);
+      assert.deepEqual([...items.keys()], ["插入一条注释", "新建并链接笔记"]);
+      return items.get("新建并链接笔记");
+    };
+    const v = view(source, 2, 6);
+    const entries = actions(v);
+    assert.deepEqual([...entries.keys()], ["词干", "词根", "特征", "知识点"]);
+    v.editor.getCursor = () => 0;
+    entries.get("词干")();
+    assert.equal(controls()[0].value, "γραφ");
+    controls()[0].value = "γραφ-.md";
+    await ok();
+    assert.equal(source.raw, "例：[[γραφ-|γραφ]] 后文");
+    const dest = files.get("03 Morphology/Stems/γραφ-.md");
+    assert.match(dest.raw, /^---\n学习日期: \d{4}-\d{2}-\d{2}\ntags:\n  - 词干\n---\n$/);
+    dest.raw = "我自己的记录";
+    // jsdom 没有布局引擎，替代坐标测量；CM 视图查找、编辑器匹配和事件捕获走正式路径。
+    const clicked = view(source, 0);
+    const cmTest = new EditorView({
+      parent: document.body,
+      state: EditorState.create({ doc: source.raw, extensions: [mock.editorInfoField.init(() => clicked)] }),
+    });
+    cmTest.posAtCoords = ({ x, y }) => x === 50 && y === 30 ? 2 : null;
+    cmTest.contentDOM.dispatchEvent(new window.MouseEvent("contextmenu", {
+      bubbles: true, button: 2, clientX: 50, clientY: 30,
+    }));
+    actions(clicked).get("词干")();
+    controls()[0].value = "γραφ-";
+    await ok();
+    cmTest.destroy();
+    assert.equal(dest.raw, "我自己的记录");
+    assert.ok(source.raw.startsWith("例：[[γραφ-]]"));
+    actions(view(source)).get("知识点")();
+    controls()[0].value = "禁止错位";
+    source.raw = "已经改过原文";
+    await assert.rejects(ok, /原笔记已改变/);
+    assert.equal(source.raw, "已经改过原文");
+    assert(!files.has("04 Grammar/禁止错位.md"));
+    files.delete(source.path);
+    files.delete(dest.path);
+    console.log("PASS: 右键子菜单、选区别名、最小属性、同名复用与原文变更保护");
+  }
   await plugin.loadReading();
   // 一个段落中混合有义项别名、未收录词与普通已知词。显式目标必须比自动匹配优先。
   const mixed = document.createElement("p");
@@ -1825,10 +1875,6 @@ spaces:
     "PASS: 阅读模式悬停录入、跨单元词性色、单词/多词工具栏、跨句摘录与精确波浪线",
   );
   // 宿主只模拟 editorInfoField；装饰和事务使用真实的 CodeMirror 实现。
-  global.MutationObserver = window.MutationObserver;
-  global.Window = window.Window;
-  window.requestAnimationFrame = () => 1;
-  window.cancelAnimationFrame = noop;
   const cm = new EditorView({
     state: EditorState.create({
       doc: sample.raw,

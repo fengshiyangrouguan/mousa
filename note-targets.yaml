@@ -1,0 +1,14 @@
+# Moûsa 右键菜单，按列表顺序显示。folder 从库根开始，tags 不加 #。
+# 保存为 UTF-8，重新启用插件后生效。可自行增加条目。
+- label: 词干
+  folder: 03 Morphology/Stems
+  tags: [词干]
+- label: 词根
+  folder: 03 Morphology/Roots
+  tags: [词根]
+- label: 特征
+  folder: 03 Morphology/Features
+  tags: [特征]
+- label: 知识点
+  folder: 04 Grammar
+  tags: [知识点]

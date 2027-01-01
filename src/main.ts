@@ -1,4 +1,5 @@
 import { meta, indexEntry } from "./adapters/obsidian/entry-snapshot";
+import { registerLinkedNotes } from "./adapters/obsidian/linked-notes";
 import { registerNoteMenu } from "./adapters/obsidian/note-callout";
 import { readingIndex, type Index } from "./application/reading-index";
 
@@ -761,6 +762,7 @@ export default class Mousa extends Plugin {
   }
   async onload() {
     registerNoteMenu(this);
+    const captureNotePosition = await registerLinkedNotes(this);
     registerMorphology(
       this,
       lex,
@@ -852,6 +854,7 @@ export default class Mousa extends Plugin {
     this.refreshEditor = bridge.refresh;
     this.registerEditorExtension(bridge.extension);
     const listen = (doc: Document) => {
+      if (captureNotePosition) this.registerDomEvent(doc, "contextmenu", captureNotePosition, true);
       this.registerDomEvent(doc, "keydown", (e) => {
         if (e.key === "Escape") this.closeTools();
       });
