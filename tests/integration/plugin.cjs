@@ -830,6 +830,15 @@ lemma: εἰμί
       assert.equal(!!control("变格法"), option.value === "名词");
     }
     const search = box.querySelector("input[type=search]");
+    // οἶκος 和已录入的 οἶκον 中间都有 κ，但不能据此命中单字母。
+    for (const [input, expected] of [["κ", false], ["κον", true]]) {
+      search.value = input;
+      search.oninput();
+      const list = control("关联词条");
+      assert.equal(list.options[0].value, "新建词条");
+      assert.equal(Array.from(list.options).some(o => o.value === "οἶκος"), expected);
+      assert.equal(list.selectedIndex, -1);
+    }
     search.value = "oikon";
     search.oninput();
     assert.equal(control("关联词条").selectedIndex, -1);

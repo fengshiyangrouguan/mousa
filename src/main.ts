@@ -13,6 +13,7 @@ import { mountCoverage } from "./ui/reading/coverage";
 import { GraphStore } from "./adapters/obsidian/relation-graph";
 import { mountRelations, cleanLegacy } from "./ui/relations/relation-bar";
 import { originRecords } from "./adapters/markdown/origins";
+import { lexemeQuery } from "./ui/lexicon/search";
 import { usage, searchKey } from "./adapters/markdown/supplements";
 import {
   records,
@@ -1470,14 +1471,14 @@ export default class Mousa extends Plugin {
     };
     // 动态缩小原下拉框的候选范围。检索本身不指定词条，避免同形多解时误存第一项。
     search.oninput = () => {
-      const query = searchKey(search.value),
+      const { key: query, matches } = lexemeQuery(search.value),
         prior = existing.value;
       existing.empty();
       for (const name of names)
         if (
           !query ||
           name === names[0] ||
-          (keys.get(name) || [searchKey(name)]).some((k) => k.includes(query))
+          (keys.get(name) || [searchKey(name)]).some(matches)
         )
           existing.createEl("option", { text: name, value: name });
       existing.size = query
