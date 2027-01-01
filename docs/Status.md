@@ -14,7 +14,7 @@
 
 ### 1.0.1 · 新建并链接笔记
 
-编辑器右键菜单读取 [note-targets.yaml](../note-targets.yaml)，注册四种可扩展的笔记入口。[Markdown 层](../src/adapters/markdown/linked-note.ts)负责目录校验、选区边界和最小属性；[宿主层](../src/adapters/obsidian/linked-notes.ts)负责捕获右键位置、显示子菜单并在写入前检查原文。仅复用目标目录中已有的笔记，不按全库同名猜测归属。使用方法见[首页](../README.md#右键新建并链接笔记)。
+编辑器右键菜单读取 [note-targets.yaml](../note-targets.yaml)，注册六种可扩展的笔记入口。[Markdown 层](../src/adapters/markdown/linked-note.ts)负责目录校验、选区边界和最小属性；[宿主层](../src/adapters/obsidian/linked-notes.ts)负责捕获右键位置、显示子菜单并在写入前检查原文。仅复用目标目录中已有的笔记，不按全库同名猜测归属。使用方法见[首页](../README.md#右键新建并链接笔记)。
 
 ### 从原文建立可定位的阅读笔记
 

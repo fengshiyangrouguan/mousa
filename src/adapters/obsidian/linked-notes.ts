@@ -18,7 +18,7 @@ import {
   type NoteTarget,
 } from "../markdown/linked-note";
 
-/** 本地注册表优先；只安装 main.js 的用户也能直接用内置的四项。 */
+/** 本地注册表优先；只安装 main.js 的用户也能直接用内置的默认菜单。 */
 export async function registerLinkedNotes(plugin: Plugin) {
   const { app } = plugin,
     { vault } = app;

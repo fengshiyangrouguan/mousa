@@ -1688,7 +1688,7 @@ spaces:
     };
     const v = view(source, 2, 6);
     const entries = actions(v);
-    assert.deepEqual([...entries.keys()], ["词干", "词根", "特征", "知识点"]);
+    assert.deepEqual([...entries.keys()], ["词干", "词根", "特征", "知识点", "词缀", "语音规律"]);
     v.editor.getCursor = () => 0;
     entries.get("词干")();
     assert.equal(controls()[0].value, "γραφ");

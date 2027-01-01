@@ -9155,7 +9155,7 @@ var import_view = require("@codemirror/view");
 var import_obsidian3 = require("obsidian");
 
 // note-targets.yaml
-var note_targets_default = "# Mo\xFBsa \u53F3\u952E\u83DC\u5355\uFF0C\u6309\u5217\u8868\u987A\u5E8F\u663E\u793A\u3002folder \u4ECE\u5E93\u6839\u5F00\u59CB\uFF0Ctags \u4E0D\u52A0 #\u3002\n# \u4FDD\u5B58\u4E3A UTF-8\uFF0C\u91CD\u65B0\u542F\u7528\u63D2\u4EF6\u540E\u751F\u6548\u3002\u53EF\u81EA\u884C\u589E\u52A0\u6761\u76EE\u3002\n- label: \u8BCD\u5E72\n  folder: 03 Morphology/Stems\n  tags: [\u8BCD\u5E72]\n- label: \u8BCD\u6839\n  folder: 03 Morphology/Roots\n  tags: [\u8BCD\u6839]\n- label: \u7279\u5F81\n  folder: 03 Morphology/Features\n  tags: [\u7279\u5F81]\n- label: \u77E5\u8BC6\u70B9\n  folder: 04 Grammar\n  tags: [\u77E5\u8BC6\u70B9]\r\n";
+var note_targets_default = "# Mo\xFBsa \u53F3\u952E\u83DC\u5355\uFF0C\u6309\u5217\u8868\u987A\u5E8F\u663E\u793A\u3002folder \u4ECE\u5E93\u6839\u5F00\u59CB\uFF0Ctags \u4E0D\u52A0 #\u3002\n# \u4FDD\u5B58\u4E3A UTF-8\uFF0C\u91CD\u65B0\u542F\u7528\u63D2\u4EF6\u540E\u751F\u6548\u3002\u53EF\u81EA\u884C\u589E\u52A0\u6761\u76EE\u3002\n- label: \u8BCD\u5E72\n  folder: 03 Morphology/Stems\n  tags: [\u8BCD\u5E72]\n- label: \u8BCD\u6839\n  folder: 03 Morphology/Roots\n  tags: [\u8BCD\u6839]\n- label: \u7279\u5F81\n  folder: 03 Morphology/Features\n  tags: [\u7279\u5F81]\n- label: \u77E5\u8BC6\u70B9\n  folder: 04 Grammar\n  tags: [\u77E5\u8BC6\u70B9]\r\n- label: \u8BCD\u7F00\n  folder: 03 Morphology/Affixes\n  tags: [\u8BCD\u7F00, \u6784\u8BCD]\n- label: \u8BED\u97F3\u89C4\u5F8B\n  folder: 04 Grammar/Phonology\n  tags: [\u77E5\u8BC6\u70B9, \u8BED\u97F3\u5B66]\r\n";
 
 // src/ui/components/box.ts
 var import_obsidian2 = require("obsidian");

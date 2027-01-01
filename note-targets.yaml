@@ -12,3 +12,9 @@
 - label: 知识点
   folder: 04 Grammar
   tags: [知识点]
+- label: 词缀
+  folder: 03 Morphology/Affixes
+  tags: [词缀, 构词]
+- label: 语音规律
+  folder: 04 Grammar/Phonology
+  tags: [知识点, 语音学]
