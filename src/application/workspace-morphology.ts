@@ -49,3 +49,27 @@ export function collectWorkspaceFacts(
   if (spaces.length === (existing?.spaces.length ?? 0)) return existing;
   return { ...existing, spaces };
 }
+
+/** P5 兼容性检查只读。优先使用显式归属；历史空间必须与原词性声明一致，
+ * 不凭模板名猜词性，也不能把同一词性下两份同模板的记录静默折叠成一个页面。 */
+export function inspectOwnership(
+  registry: TemplateRegistry,
+  previousPart: string,
+  data: MorphologyData,
+) {
+  const declared = registry.part(previousPart).morphology;
+  const assigned = new Map<string, string>();
+  const pages = new Set<string>();
+  for (const space of data.spaces) {
+    const explicit = workspaceOwner(registry, space);
+    if (!explicit && !declared.some((t) => t.id === space.template.id))
+      throw Error(`历史空间 ${space.id} 与原词性不符`);
+    const part = explicit ?? previousPart;
+    const key = JSON.stringify([part, space.template.id]);
+    if (pages.has(key))
+      throw Error(`同一词性存在重复模板：${space.template.id}`);
+    pages.add(key);
+    assigned.set(space.id, part);
+  }
+  return assigned;
+}

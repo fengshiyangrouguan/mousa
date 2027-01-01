@@ -124,3 +124,74 @@ async function roundtrip() {
   console.log("PASS: Lab 保存路径、重读词形检索键、隐藏机器块与并发写保护");
 }
 void roundtrip();
+
+// 同一套格位选择既能修正拼写，也能新增同形或移动原格，三者都在副本上验证。
+const from = form.coordinates[0];
+const to = { case: "genitive", number: "singular" };
+const correction = new DocumentDraft({ ...original, ...snapshot });
+const edit = (
+  move: boolean,
+  coordinates: typeof form.coordinates,
+  pattern = "ἀγροῦ",
+) => {
+  correction.setForm("noun", {
+    ...form,
+    source: { at: from, move },
+    coordinates,
+    pattern,
+  });
+  return loadWorkspaceNote(
+    saveWorkspaceNote(first, first, correction, rules),
+    rules.registry,
+  ).morphology!.spaces[0];
+};
+assert.equal(edit(false, []).get(from)?.pattern, "ἀγροῦ");
+assert.equal(edit(false, [to], "ἀγρῷ").cells.length, 2);
+const moved = edit(true, [to]);
+assert.equal(moved.get(from), undefined);
+assert.equal(moved.get(to)?.pattern, "ἀγροῦ");
+assert.throws(() => edit(true, []), /一个空格/);
+assert.throws(() => edit(true, [to, from]), /一个空格/);
+assert.equal(snapshot.morphology!.spaces[0].get(from)?.pattern, "ἀγρῷ");
+const conflict = new DocumentDraft({
+  ...original,
+  ...loadWorkspaceNote(second, rules.registry),
+});
+conflict.setForm("noun", {
+  ...form,
+  source: { at: from, move: true },
+  coordinates: [{ case: "dative", number: "plural" }],
+});
+assert.throws(
+  () => saveWorkspaceNote(second, second, conflict, rules),
+  /不能覆盖/,
+);
+const protectedNote =
+  first + '<!-- mousa:word ["block",1,"ἀγρῷ","ref","01"] -->\n';
+assert.throws(
+  () => saveWorkspaceNote(protectedNote, protectedNote, correction, rules),
+  /历史引用/,
+);
+console.log("PASS: 同形追加、原格修改和移格分离，目标冲突及历史引用阻止误写");
+const openStored = saveWorkspaceNote(openRaw, openRaw, open, rules);
+const revised = new DocumentDraft({ id: "o", ...saved });
+const changeOpen = (pattern: string) => {
+  revised.setForm("adverb", {
+    spaceId: "pos:adverb:variant",
+    coordinates: [],
+    source: {
+      at: saved.morphology!.spaces[0].cells[1].coordinate,
+      move: false,
+    },
+    pattern,
+    note: "修改后的分析",
+  });
+  return saveWorkspaceNote(openStored, openStored, revised, rules);
+};
+assert.throws(() => changeOpen("οὐ"), /重复/);
+assert.equal(
+  loadWorkspaceNote(changeOpen("οὐκ"), rules.registry).morphology!.spaces[0]
+    .cells[1].note,
+  "修改后的分析",
+);
+console.log("PASS: 开放词形可修改分析，但不能覆盖原型");

@@ -1,10 +1,14 @@
+import type { MorphologyData } from "../../domain/morphology/data";
 import type { DocumentDraft } from "../../application/document-session";
 import {
   workspaceOwner,
   workspaceSpace,
 } from "../../application/workspace-morphology";
 import type { TemplateRegistry } from "../../domain/schema/templates";
-import type { MorphologySpace } from "../../domain/morphology/space";
+import {
+  coordinateKey,
+  type MorphologySpace,
+} from "../../domain/morphology/space";
 import {
   isOpenList,
   recordDraft,
@@ -36,7 +40,7 @@ export function loadWorkspaceNote(raw: string, registry: TemplateRegistry) {
 
 /** 先在解码副本上验证全部页。即使最后一页失败，界面持有的原表也不改变。 */
 function applyEdits(
-  data: { spaces: MorphologySpace[] },
+  data: { spaces: MorphologySpace[]; views?: MorphologyData["views"] },
   draft: DocumentDraft,
   rules: WorkspaceRules,
 ) {
@@ -58,6 +62,49 @@ function applyEdits(
       data.spaces.push(space);
     }
     if (!form.pattern.trim()) throw Error(`请填写 #${name(part)} 的词形`);
+    if (form.source) {
+      const { at, move } = form.source;
+      const old = space.get(at);
+      if (!old) throw Error("原格已不存在，请重新载入");
+      const incoming = spellings(form.pattern);
+      if (!incoming.size) throw Error("词形拼写无效");
+      if (move) {
+        if (isOpenList(space) || form.coordinates.length !== 1)
+          throw Error("改格请选择一个空格，或再点原格恢复");
+        const to = form.coordinates[0];
+        if (coordinateKey(at) === coordinateKey(to))
+          throw Error("请指定不同的目标格位");
+        if (
+          Object.values(data.views ?? {})
+            .flat()
+            .some(
+              (ref) =>
+                ref.spaceId === space.id &&
+                coordinateKey(ref.coordinate) === coordinateKey(at),
+            )
+        )
+          throw Error("原格被形态视图引用，不能直接移动");
+        space.correct(at, to, form.note, form.pattern.trim());
+        continue;
+      }
+      if (isOpenList(space)) {
+        if (form.coordinates.length)
+          throw Error("开放词形不允许移动到其他格位");
+        for (const cell of space.cells)
+          if (
+            cell !== old &&
+            [...spellings(cell.pattern)].some((v) => incoming.has(v))
+          )
+            throw Error("拼写与其他异形重复，请核对原型和异形");
+      }
+      // 原格保持选中：校正其拼写或说明。另选的空格依旧交给统一录入逻辑。
+      if (
+        old.pattern !== form.pattern.trim() ||
+        (form.note !== undefined && form.note !== (old.note ?? ""))
+      )
+        space.correct(at, at, form.note, form.pattern.trim());
+      if (!form.coordinates.length) continue;
+    }
     if (isOpenList(space) && !space.cells.length && template.initialization) {
       const lemma = /^#\s+([^\r\n]+)/m.exec(draft.text)?.[1].trim();
       if (!lemma) throw Error("开放词形需要用一级标题填写词典形");
@@ -113,6 +160,12 @@ export function saveWorkspaceNote(
     current,
   );
   if (!draft.editedParts.length) return joined;
+  // Lab 没有正式词条 ID，不能安全迁移旧版首见及人工绑定。宁可拒绝，也不制造悬空引用。
+  if (
+    [...draft.edits()].some(({ form }) => form.source) &&
+    /^<!-- (?:mousa:(?:first|word)|lexis:form)\b/m.test(snapshot)
+  )
+    throw Error("此词条含历史引用，请在原编辑器中纠错");
   if (loaded.morphology)
     return editMorphology(joined, joined, registry, (data) =>
       applyEdits(data, draft, rules),

@@ -18,6 +18,8 @@ interface PanelContext {
   formAxis: string;
 }
 interface Navigation {
+  // 点中已存格只是浏览；没有实际修改时，不注册编辑事件，也不令候选变脏。
+  inspected: Map<string, Coordinate>;
   part?: string;
   forms: Map<string, string>;
   focus: Map<string, Record<string, string>>;
@@ -68,6 +70,7 @@ export class WorkspacePanel {
     this.last = draft;
     this.signature = key;
     const state = this.nav.get(draft) ?? {
+      inspected: new Map(),
       part: undefined,
       forms: new Map(),
       focus: new Map(),
@@ -174,21 +177,63 @@ export class WorkspacePanel {
     const open = isOpenList(space);
     // 无坐标的开放表以实际输入作为录入信号；浏览时只给占位提示。
     const initial = open ? "" : this.initial;
-    pattern.value = previous?.pattern ?? initial;
+    const source = previous?.source?.at ?? state.inspected.get(space.id);
+    const original = source && space.get(source);
+    let moving = previous?.source?.move ?? false;
+    pattern.value = previous?.pattern ?? original?.pattern ?? initial;
     pattern.placeholder = this.initial;
     const note = open
       ? body
           .createEl("label", { text: " 分析 " })
           .createEl("input", { type: "text" })
       : undefined;
-    if (note) note.value = previous?.note ?? "";
+    if (note) note.value = previous?.note ?? original?.note ?? "";
     const selected = new Map<string, Coordinate>(
       (previous?.coordinates ?? []).map((c) => [coordinateKey(c), c]),
     );
+    const hint = body.createEl("small");
+    hint.style.display = "block";
+    if (original) {
+      // 已存格处于选择状态时给出退出路径，避免把随后录入的另一种拼写误写回原格。
+      const reset = body.createEl("button", { text: "取消本表选择" });
+      reset.onclick = () => {
+        state.inspected.delete(space.id);
+        draft.clearForm(part, space.id);
+        redraw();
+      };
+    }
     const grid = body.createDiv();
     grid.style.cssText = "overflow:auto;max-height:26vh";
+    const explain = () => {
+      hint.setText(
+        !original
+          ? space.cells.length
+            ? "点已存词形可修改。"
+            : ""
+          : moving
+            ? selected.size === 1
+              ? "保存时将原词形移到所选位置。"
+              : "请选择一个空格作为新位置，或点回原格恢复。"
+            : open
+              ? "正在编辑已存词形，再点一次退出。"
+              : selected.size
+                ? "保留原格，另存所选同形格位。"
+                : "修改拼写，或再点一次原格后改格。",
+      );
+    };
+    const previewSaved = () => {
+      const active = grid.querySelector<HTMLButtonElement>(
+        'button[data-saved][aria-pressed="true"]',
+      );
+      if (active) active.textContent = pattern.value.trim() || "✓";
+    };
     const update = () => {
-      if (!selected.size && pattern.value === initial && !note?.value)
+      if (
+        !moving &&
+        !selected.size &&
+        pattern.value === (original?.pattern ?? initial) &&
+        (note?.value ?? "") === (original?.note ?? "")
+      )
         draft.clearForm(part, space.id);
       else
         draft.setForm(part, {
@@ -196,17 +241,40 @@ export class WorkspacePanel {
           pattern: pattern.value,
           coordinates: [...selected.values()],
           note: note?.value,
+          source: source ? { at: source, move: moving } : undefined,
         });
       previewSelection(grid, pattern.value);
+      previewSaved();
+      explain();
     };
     pattern.oninput = update;
     if (note) note.oninput = update;
-    if (open) {
-      if (space.cells.length)
-        renderMorphology(grid, { spaces: [space] }, labels);
-      return;
-    }
+    explain();
+    if (open && !space.cells.length) return;
     renderMorphology(grid, { spaces: [space] }, labels, {
+      saved: (at) => {
+        const same = !!source && coordinateKey(source) === coordinateKey(at);
+        return {
+          active: same && !moving,
+          removed: same && moving,
+          choose: () => {
+            if (same && !open) {
+              moving = !moving;
+              update();
+            } else {
+              if (draft.form(part, space.id)) {
+                hint.setText(
+                  "当前表还有修改，请先保存或还原输入，再选择其他已存词形。",
+                );
+                return;
+              }
+              if (same) state.inspected.delete(space.id);
+              else state.inspected.set(space.id, at);
+            }
+            redraw();
+          },
+        };
+      },
       focus,
       draftPattern: () => pattern.value,
       selected: (c) => selected.has(coordinateKey(c)),
@@ -216,6 +284,7 @@ export class WorkspacePanel {
         update();
       },
     });
+    previewSaved();
     // 紧凑表的切片信息已在上方控件里，不重复显示标题。双数只是隐藏，不改坐标。
     grid.querySelector("caption")?.remove();
     if (!body.ownerDocument.body.classList.contains("mousa-show-dual"))

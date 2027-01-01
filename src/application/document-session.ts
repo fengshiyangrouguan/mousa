@@ -1,3 +1,4 @@
+import type { Coordinate } from "../domain/morphology/space";
 import type { MorphologyData } from "../domain/morphology/data";
 import type { FormDraft } from "../domain/morphology/record-draft";
 
@@ -17,11 +18,16 @@ export interface DocumentTarget {
   readonly morphology?: MorphologyData;
 }
 
+/** 原格与新选空格分开存储。只取消原格并不表示删除，保存时必须有唯一落点。 */
+export interface WorkspaceForm extends FormDraft {
+  source?: { at: Coordinate; move: boolean };
+}
+
 /** 每一个候选独占自己的正文和格位。原生编辑器负责撤销历史，会话不复制编辑器对象。 */
 export class DocumentDraft {
   text: string;
   senseId?: string;
-  private readonly pages = new Map<string, Map<string, FormDraft>>();
+  private readonly pages = new Map<string, Map<string, WorkspaceForm>>();
   constructor(readonly original: DocumentTarget) {
     this.text = original.text;
     this.senseId = original.senseId;
@@ -34,8 +40,8 @@ export class DocumentDraft {
   form(tag: string, spaceId: string) {
     return this.pages.get(tag)?.get(spaceId);
   }
-  setForm(tag: string, form: FormDraft) {
-    const page = this.pages.get(tag) ?? new Map<string, FormDraft>();
+  setForm(tag: string, form: WorkspaceForm) {
+    const page = this.pages.get(tag) ?? new Map<string, WorkspaceForm>();
     page.set(form.spaceId, structuredClone(form));
     this.pages.set(tag, page);
   }

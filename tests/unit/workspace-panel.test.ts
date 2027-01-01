@@ -1,3 +1,4 @@
+import { workspaceSpace } from "../../src/application/workspace-morphology";
 import assert from "node:assert/strict";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
 import { workspaceTags } from "../../src/adapters/markdown/workspace-tags";
@@ -119,3 +120,28 @@ panel.update(draft);
 click("ἀγρῷ");
 assert.deepEqual(draft.editedParts, []);
 console.log("PASS: 标签侧栏与紧凑选表、切换恢复、多选与移除标签不丢草稿");
+
+// 直接点击已存按钮，确认未更改时不产生提交。再次点击才开始移格。
+const stored = workspaceSpace(context.registry, "noun", "nominal");
+const at = { case: "nominative", number: "singular" };
+stored.record([{ coordinate: at, pattern: "ἀγρός" }]);
+const loaded = new DocumentDraft({
+  id: "existing",
+  text: "#名词",
+  morphology: { spaces: [stored] },
+});
+panel.update(loaded);
+click("ἀγρός");
+assert.equal(root.querySelector("input")!.value, "ἀγρός");
+assert(!loaded.dirty);
+click("ἀγρός");
+assert(loaded.form("noun", stored.id)?.source?.move);
+root
+  .querySelectorAll<HTMLButtonElement>("tbody tr")[1]
+  .querySelector("button")!
+  .click();
+assert.equal(loaded.form("noun", stored.id)?.coordinates[0].case, "genitive");
+click("取消本表选择");
+assert(!loaded.dirty);
+assert.equal(root.querySelector("input")!.value, "ἀγρῷ");
+console.log("PASS: 点击已存格载入原词，取消再选新格，退出不改动已存数据");
