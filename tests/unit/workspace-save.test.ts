@@ -121,6 +121,12 @@ async function roundtrip() {
   const before = disk;
   await assert.rejects(lab.save(edit), /变化/);
   assert.equal(disk, before);
+  const native = new LabNotes(app, file.path);
+  disk += "\n## 课后\n用户笔记\n";
+  assert(await native.organize(file as import("obsidian").TFile));
+  assert(disk.indexOf("用户笔记") < disk.indexOf("```mousa-morphology"));
+  assert.equal(await native.organize(file as import("obsidian").TFile), false);
+  console.log("PASS: 原生保存后仅在需要时整理机器区，重复事件不重写");
   console.log("PASS: Lab 保存路径、重读词形检索键、隐藏机器块与并发写保护");
 }
 void roundtrip();

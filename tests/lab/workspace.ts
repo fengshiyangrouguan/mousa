@@ -1,3 +1,4 @@
+import { copyPath } from "./scope";
 import { registerReader } from "./reader-ui";
 import { resolveWord, type PassageWord } from "./reading";
 import type { Analysis } from "../../src/adapters/markdown/workspace-reading";
@@ -127,7 +128,7 @@ class Probe extends Modal {
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.14.0 · 词条工作台");
+    this.setTitle("P5.5 · Lab 0.15.0 · 词条工作台");
     void this.start().catch((error) =>
       this.contentEl.createEl("p", {
         text: `载入实验词条失败：${String(error)}`,
@@ -142,7 +143,7 @@ class Probe extends Modal {
         .normalize("NFD")
         .replace(/\u0300/g, "\u0301")
         .normalize("NFC") ?? "ἀγρῷ";
-    const candidates = await notes.load(examples);
+    const candidates = await notes.load(copyPath ? [] : examples);
     const fresh = this.entryPath
       ? undefined
       : notes.newCandidate(initial, (message) => new Notice(message));
@@ -160,12 +161,23 @@ class Probe extends Modal {
     )
       throw Error("词条已变化，请重新打开");
     if (at) {
-      const { chosen, candidates: hits } = resolveWord(notes.index, at);
+      const {
+        chosen,
+        analysis,
+        candidates: hits,
+      } = resolveWord(notes.index, at);
       selected = chosen
         ? candidates.find((c) => c.id === chosen.note.id)
         : hits.length
           ? undefined
           : fresh;
+      // 明确指定优先；唯一自动命中也可预定位。仅绑定义项或同形未决时不替用户选格。
+      if (
+        selected &&
+        analysis?.cell &&
+        (!chosen?.manual || chosen.manual.label)
+      )
+        selected = { ...selected, initialCell: analysis.cell };
       if (selected && chosen?.manual?.sense)
         selected = { ...selected, senseId: chosen.manual.sense };
       if (!chosen && !hits.length) {
@@ -313,6 +325,13 @@ class Probe extends Modal {
 export default class WorkspaceLab extends Plugin {
   private probe?: Probe;
   onload() {
+    if (copyPath) {
+      const actual = (
+        this.app.vault.adapter as { getBasePath?: () => string }
+      ).getBasePath?.();
+      if (actual?.replace(/\\/g, "/").toLowerCase() !== copyPath.toLowerCase())
+        throw Error("验收插件只能在指定的迁移副本中启用");
+    }
     registerNoteMenu(this);
     const launch = (source: MarkdownView, word?: PassageWord) => {
       if (this.probe) return;
@@ -332,6 +351,7 @@ export default class WorkspaceLab extends Plugin {
     this.registerEvent(
       this.app.workspace.on("editor-change", () => this.probe?.refresh()),
     );
+    if (copyPath) return;
     this.addCommand({
       id: "draft",
       name: "打开隔离草稿",

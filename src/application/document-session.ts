@@ -1,5 +1,5 @@
 import type { Coordinate } from "../domain/morphology/space";
-import type { MorphologyData } from "../domain/morphology/data";
+import type { CellReference, MorphologyData } from "../domain/morphology/data";
 import type { FormDraft } from "../domain/morphology/record-draft";
 
 /** 没有原句表示从独立词条进入，不得凭空补造课文事件。 */
@@ -16,6 +16,8 @@ export interface DocumentTarget {
   readonly text: string;
   readonly senseId?: string;
   readonly morphology?: MorphologyData;
+  /** 仅用于课文入口的初始焦点，不是草稿变更，也不单独持久化。 */
+  readonly initialCell?: CellReference;
   /** 旧版属性只投影为界面标签，不把同一信息再写一遍到笔记。 */
   readonly inheritedTags?: readonly string[];
   readonly owners?: ReadonlyMap<string, string>;

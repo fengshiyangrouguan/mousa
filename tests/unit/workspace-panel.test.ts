@@ -52,12 +52,19 @@ for (const nl of ["\n", "\r\n"]) {
   assert.equal(split.join("新正文", raw), "新正文" + nl + block);
   assert.throws(() => split.join("新正文", raw + "!"), /已经变化/);
   assert.throws(() => split.join("````", raw), /遮蔽/);
+  const mixed = raw + nl + "个人章节";
+  const parsed = workspaceBody(mixed, context.registry);
+  assert.equal(parsed.body, body + "个人章节");
+  const sorted = parsed.join(parsed.body, mixed);
+  assert.equal(sorted, body + "个人章节" + nl + block + nl);
+  const again = workspaceBody(sorted, context.registry);
+  assert.equal(again.join(again.body, sorted), sorted);
   assert.throws(
-    () => workspaceBody(raw + nl + "个人章节", context.registry),
-    /连续尾部/,
+    () => workspaceBody("````" + nl + raw + nl + "````", context.registry),
+    /遮蔽/,
   );
 }
-console.log("PASS: 机器尾部原样往返，拒绝正文夹层、围栏遮蔽及并发覆盖");
+console.log("PASS: 夹层记录保存时归尾且幂等，拒绝围栏遮蔽及并发覆盖");
 
 // 用最少的 Obsidian DOM 辅助方法复现工作台，不模拟业务逻辑。
 const { JSDOM } = require("jsdom");
@@ -160,3 +167,33 @@ root.querySelectorAll("tbody tr")[2].querySelector("button")!.click();
 assert.equal(legacy.form("noun", "nominal")?.coordinates[0].case, "dative");
 assert.equal(legacy.form("noun", "pos:noun:nominal"), undefined);
 console.log("PASS: 原属性调出旧空间，界面改格不新建第二份同模板空间");
+
+// 多词性、非默认语气和切片同时定位，首次单击进入移格，再点恢复。
+const verb = workspaceSpace(context.registry, "verb", "finite-verb");
+const coordinate = {
+  tense: "future",
+  voice: "middle",
+  mood: "optative",
+  person: "second",
+  number: "plural",
+};
+verb.record([{ coordinate, pattern: "λύετε" }]);
+const linked = new DocumentDraft({
+  id: "linked",
+  text: "#名词 #动词",
+  morphology: { spaces: [stored, verb] },
+  initialCell: { spaceId: verb.id, coordinate },
+});
+panel.update(linked);
+assert.equal(
+  root.querySelector('td button[aria-pressed="true"]')?.textContent,
+  "λύετε",
+);
+assert(!linked.dirty);
+click("λύετε");
+assert(linked.form("verb", verb.id)?.source?.move);
+root.querySelector<HTMLButtonElement>("button[data-saved]")!.click();
+assert(!linked.dirty);
+console.log(
+  "PASS: 课文已知坐标预定位词性、语气、时态和语态，单击取消、再点恢复",
+);

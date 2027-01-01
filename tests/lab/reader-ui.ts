@@ -1,3 +1,4 @@
+import { isLesson } from "./scope";
 import { markPreview, releasePreview } from "./preview";
 import {
   Decoration,
@@ -17,7 +18,6 @@ import {
 import { HoverCard } from "../../src/ui/reading/hover-card";
 import type { HoverModel } from "../../src/presentation/models/hover-card";
 import {
-  lesson,
   passage,
   resolveWord,
   type PassageWord,
@@ -79,7 +79,7 @@ export function registerReader(
     stop();
     for (const paint of paints) paint();
     for (const view of views)
-      if (view.state.field(editorInfoField, false)?.file?.path === lesson)
+      if (isLesson(view.state.field(editorInfoField, false)?.file?.path))
         view.dispatch({ effects: refresh.of() });
   }
   const style = document.createElement("style");
@@ -136,12 +136,12 @@ export function registerReader(
       leave,
       run: (action) => {
         stop();
-        if (source.file?.path !== lesson || source.getViewData() !== text) {
+        if (source.file?.path !== word.path || source.getViewData() !== text) {
           new Notice("原句已变化，请重新选择");
           return;
         }
         if (action === "open" && chosen) {
-          void app.workspace.openLinkText(chosen.note.path, lesson, true);
+          void app.workspace.openLinkText(chosen.note.path, word.path, true);
           return;
         }
         if (action === "manage" && chosen) {
@@ -149,7 +149,7 @@ export function registerReader(
             const notes = new LabNotes(app);
             await notes.load([]);
             if (
-              source.file?.path !== lesson ||
+              source.file?.path !== word.path ||
               source.getViewData() !== text ||
               resolveWord(notes.index, word).chosen?.note.path !==
                 chosen.note.path
@@ -168,12 +168,12 @@ export function registerReader(
   // 阅读模式使用宿主片段生命周期。保存后只刷新现存标记的样式，避免整页重排和滚动跳动。
   plugin.registerMarkdownPostProcessor(async (root, ctx) => {
     if (
-      ctx.sourcePath !== lesson ||
+      !isLesson(ctx.sourcePath) ||
       root.closest(".markdown-source-view,.internal-embed")
     )
       return;
     const info = ctx.getSectionInfo(root);
-    const file = app.vault.getFileByPath(lesson);
+    const file = app.vault.getFileByPath(ctx.sourcePath);
     if (!info || !file) return;
     const child = new MarkdownRenderChild(root);
     let disposed = false;
@@ -185,7 +185,13 @@ export function registerReader(
     ctx.addChild(child);
     const raw = (await app.vault.cachedRead(file)).replace(/\r\n/g, "\n");
     if (disposed || stopped) return;
-    const marks = markPreview(root, raw, info.lineStart, info.lineEnd);
+    const marks = markPreview(
+      root,
+      raw,
+      info.lineStart,
+      info.lineEnd,
+      ctx.sourcePath,
+    );
     if (!marks.length) return;
     const paint = () => {
       for (const { el, word } of marks) el.className = wordClass(word);
@@ -211,7 +217,7 @@ export function registerReader(
             return;
           // 宿主可能保留没有改动的旧片段。按块号与词序回查，允许前面插入新行，
           // 但不能用旧片段去写已经改过的句子。
-          const current = passage(source.getViewData()).find(
+          const current = passage(source.getViewData(), source.file?.path).find(
             (w) =>
               w.blockId === word.blockId &&
               w.ordinal === word.ordinal &&
@@ -241,8 +247,9 @@ export function registerReader(
         }
         draw() {
           this.path = this.view.state.field(editorInfoField, false)?.file?.path;
-          this.words =
-            this.path === lesson ? passage(this.view.state.doc.toString()) : [];
+          this.words = isLesson(this.path)
+            ? passage(this.view.state.doc.toString(), this.path)
+            : [];
           this.decorations = Decoration.set(
             this.words.map((word, i) => {
               return Decoration.mark({
@@ -276,7 +283,7 @@ export function registerReader(
               !el ||
               !source ||
               !source.containerEl.contains(el) ||
-              source.file?.path !== lesson ||
+              source.file?.path !== this.path ||
               blocked()
             )
               return;
@@ -295,7 +302,7 @@ export function registerReader(
             if ((event.target as Element)?.closest("[data-lab-index]")) leave();
           },
           keydown() {
-            if (this.path === lesson) stop();
+            if (isLesson(this.path)) stop();
           },
         },
       },
@@ -306,9 +313,9 @@ export function registerReader(
     name: "编辑光标处的课文词汇",
     editorCallback: (editor) => {
       const source = app.workspace.getActiveViewOfType(MarkdownView);
-      if (!source || source.file?.path !== lesson) return;
+      if (!source || !isLesson(source.file?.path)) return;
       const offset = editor.posToOffset(editor.getCursor());
-      const word = passage(editor.getValue()).find(
+      const word = passage(editor.getValue(), source.file.path).find(
         (w) => offset >= w.start && offset <= w.end,
       );
       if (!word) {
@@ -326,9 +333,9 @@ export function registerReader(
     name: "查看试读词汇汇总",
     callback: async () => {
       const source = app.workspace.getActiveViewOfType(MarkdownView);
-      if (source?.file?.path !== lesson) return;
+      if (!source || !isLesson(source.file?.path)) return;
       try {
-        const words = passage(source.getViewData());
+        const words = passage(source.getViewData(), source.file?.path);
         await reload();
         const modal = new Modal(app);
         modal.setTitle("试读 · 已关联词汇");

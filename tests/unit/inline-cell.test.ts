@@ -183,13 +183,22 @@ async function run() {
   await key("Tab");
   assert.equal(writes, 1);
   assert.equal(input().parentElement, cell().nextElementSibling);
+  // 连续两次跨列写回，每次都替换整张表，再按反向 Tab 回到原地址。
+  input().value = "λῦε";
+  await key("Tab");
+  assert.equal(
+    input().parentElement,
+    cell().nextElementSibling?.nextElementSibling,
+  );
+  await key("Tab", true);
+  assert.equal(input().value, "λῦε");
   await key("Tab", true);
   assert.equal(input().value, "λύετε");
   input().value = "";
   await key("Enter");
-  assert.equal(writes, 1);
-  await key("Enter");
   assert.equal(writes, 2);
+  await key("Enter");
+  assert.equal(writes, 3);
   assert(!readMorphology(disk, registry)!.spaces[0].get(first));
   assert.equal(warnings.length, 2);
   console.log(

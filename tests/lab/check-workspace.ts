@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
+import { workspaceOwner } from "../../src/application/workspace-morphology";
 import { DocumentDraft } from "../../src/application/document-session";
 import {
   loadWorkspaceNote,
@@ -44,7 +45,9 @@ for (const file of readdirSync(root).filter((f) => f.endsWith(".md"))) {
     for (const space of doc.morphology?.spaces ?? [])
       for (const cell of space.cells) {
         const { layout } = space.template;
-        if (isOpenList(space) || !layout.columns || !doc.owners) {
+        const owner =
+          doc.owners?.get(space.id) ?? workspaceOwner(rules.registry, space);
+        if (isOpenList(space) || !layout.columns || !owner) {
           stats.skipped++;
           continue;
         }
@@ -69,7 +72,7 @@ for (const file of readdirSync(root).filter((f) => f.endsWith(".md"))) {
           continue;
         }
         const draft = new DocumentDraft({ id: file, ...doc });
-        draft.setForm(doc.owners.get(space.id)!, {
+        draft.setForm(owner, {
           spaceId: space.id,
           pattern: cell.pattern,
           coordinates: [to],

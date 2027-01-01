@@ -8,13 +8,16 @@ export function markPreview(
   raw: string,
   first: number,
   last: number,
+  path?: string,
 ) {
   if (root.querySelector("[data-lab-preview]")) return [];
   const lines = raw.split("\n");
   if (first < 0 || first >= lines.length || last < first) return [];
   const start = first ? lines.slice(0, first).join("\n").length + 1 : 0;
   const end = start + lines.slice(first, last + 1).join("\n").length;
-  const words = passage(raw).filter((w) => w.start >= start && w.end <= end);
+  const words = passage(raw, path).filter(
+    (w) => w.start >= start && w.end <= end,
+  );
   if (!words.length) return [];
   const doc = root.ownerDocument;
   const walker = doc.createTreeWalker(root, 4 /* SHOW_TEXT */);

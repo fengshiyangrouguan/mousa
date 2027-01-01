@@ -1,4 +1,5 @@
 import {
+  TFile,
   MarkdownView,
   MarkdownRenderChild,
   Notice,
@@ -31,6 +32,46 @@ export function registerEntryPage(
     { source: string; cells: InlineCells }
   >();
   let stopped = false;
+  // 原生保存可连续触发。等本轮写盘稳定再整理，不在用户输入过程中逐键改写。
+  const pending = new Map<TFile, number>();
+  plugin.registerEvent(
+    plugin.app.vault.on("modify", (file) => {
+      if (!(file instanceof TFile) || !isLabEntry(file.path)) return;
+      window.clearTimeout(pending.get(file));
+      pending.set(
+        file,
+        window.setTimeout(async () => {
+          pending.delete(file);
+          if (stopped || !isLabEntry(file.path)) return;
+          try {
+            if (await new LabNotes(plugin.app, file.path).organize(file))
+              await reload();
+          } catch (error) {
+            new Notice(`未整理 ${file.basename}，原文保留：${String(error)}`);
+          }
+        }, 700),
+      );
+    }),
+  );
+  plugin.register(() => {
+    for (const timer of pending.values()) window.clearTimeout(timer);
+    pending.clear();
+  });
+  // 同窗格下一次保存、主动点击或切走都会使迟到的 Tab 恢复失效。
+  let focusTurn = 0;
+  plugin.registerDomEvent(
+    document,
+    "pointerdown",
+    () => {
+      focusTurn++;
+    },
+    true,
+  );
+  plugin.registerEvent(
+    workspace.on("active-leaf-change", () => {
+      focusTurn++;
+    }),
+  );
   const dual = "mousa-show-dual";
   const previous = document.body.classList.contains(dual);
   const style = document.createElement("style");
@@ -166,6 +207,7 @@ export function registerEntryPage(
                 !isLabEntry(file.path)
               )
                 throw Error("请在原词条页编辑此格");
+              const turn = ++focusTurn;
               const result = await new LabNotes(
                 plugin.app,
                 ctx.sourcePath,
@@ -175,7 +217,7 @@ export function registerEntryPage(
               const expected = comparableSource(result);
               // 等待宿主挂载新表；若宿主复用原围栏，主动从已提交的数据重绘，
               // 不拿过期行列下标在另一张表跳转，也不在用户切走后抢焦点。
-              const end = Date.now() + 850;
+              const end = Date.now() + 1500;
               const resume = () => {
                 if (
                   stopped ||
@@ -188,7 +230,8 @@ export function registerEntryPage(
                     view.containerEl.contains(root) &&
                     table.source === expected
                   ) {
-                    if (next && !table.cells.editing) table.cells.focus(next);
+                    if (turn === focusTurn && next && !table.cells.editing)
+                      table.cells.focus(next);
                     return;
                   }
                 }
@@ -205,7 +248,8 @@ export function registerEntryPage(
                 source = result;
                 data = decodeMorphology(result, context.registry);
                 paint();
-                if (next) mounted.get(el)?.cells.focus(next);
+                if (turn === focusTurn && next)
+                  mounted.get(el)?.cells.focus(next);
               };
               window.requestAnimationFrame(resume);
             },

@@ -12,6 +12,7 @@ export type Occurrence = ReadingContext & { blockId: string };
 export interface Analysis {
   ref: string;
   label: string;
+  cell?: import("../../domain/morphology/data").CellReference;
 }
 /** 先读保存后的格位再判断同形。候选来自实际拼写展开，不从词典形或检索转写猜测。 */
 export function workspaceFacts(
@@ -42,7 +43,11 @@ export function workspaceFacts(
         .join(" · ");
       for (const key of rules.spellings(cell.pattern)) {
         const list = forms.get(key) ?? [];
-        list.push({ ref, label });
+        list.push({
+          ref,
+          label,
+          cell: { spaceId: space.id, coordinate: cell.coordinate },
+        });
         forms.set(key, list);
       }
     }

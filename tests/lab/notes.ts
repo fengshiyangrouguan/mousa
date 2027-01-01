@@ -1,3 +1,5 @@
+import { copyPath } from "./scope";
+import { organizeWorkspace } from "../../src/adapters/markdown/workspace-body";
 import {
   addStudyProperties,
   localDay,
@@ -37,8 +39,8 @@ import { greekSpellings } from "../../src/languages/ancient-greek/input";
 import { senses } from "../../src/adapters/markdown/senses";
 
 /** 实验目录与正式词典没有共同的查找路径。仅处理由实验插件创建、带专用前缀的文件。 */
-const folder = "Moûsa Lab 词条";
-const prefix = "Lab - ";
+const folder = copyPath ? "02 Lexicon" : "Moûsa Lab 词条";
+const prefix = copyPath ? "" : "Lab - ";
 export function isLabEntry(path?: string) {
   if (!path?.startsWith(`${folder}/${prefix}`)) return false;
   return path.endsWith(".md") && path.split("/").length === 2;
@@ -188,6 +190,18 @@ export class LabNotes {
     if (result !== raw) await this.write({ file, path, raw }, path, result);
     return cellSource(result);
   }
+  /** Obsidian 原生编辑器写盘后，只有确实夹杂了个人正文才整理。再次触发
+   * modify 时已是标准尾部，直接返回；文件或缓冲区变更仍走同一套保护。 */
+  async organize(file: TFile) {
+    const path = file.path;
+    if (!isLabEntry(path) || this.entryPath !== path) return false;
+    const raw = await this.app.vault.read(file);
+    const result = organizeWorkspace(raw, greekContext().registry);
+    if (result === raw) return false;
+    loadWorkspaceNote(result, greekContext().registry, greekContext());
+    await this.write({ file, path, raw }, path, result);
+    return true;
+  }
   async clear(at: Occurrence) {
     const match = resolveWord(this.index, at).chosen;
     if (!match?.manual) throw Error("没有人工指定的关联");
@@ -249,6 +263,7 @@ export class LabNotes {
     check?: () => void,
   ) {
     const { vault } = this.app;
+    result = organizeWorkspace(result, greekContext().registry);
     if (entry.file) {
       const file = entry.file;
       if (file.path !== path || vault.getFileByPath(path) !== file)

@@ -3,12 +3,12 @@ import { originRecords } from "./origins";
 import { records } from "./word-records";
 import type { TemplateRegistry } from "../../domain/schema/templates";
 
-/** 先验证 P5 标准尾部的隔离往返。机器块夹在个人章节之间时不能靠猜测重新定位，
- * 因此拒绝这种布局；不把人工段落一起藏起来，也不把未知记录重排到文件末尾。 */
+/** 只收集已经通过格式解析的机器区间。正文保持顺序，机器区之间若只有空白，
+ * 连同空白作为一组搬运。已经位于末尾的标准词条必须能逐字往返。 */
 export function workspaceBody(raw: string, registry: TemplateRegistry) {
   const range = locateMorphology(raw);
   const morphology = readMorphology(raw, registry);
-  let start = raw.length;
+  const newline = raw.includes("\r\n") ? "\r\n" : "\n";
   const spans: { from: number; to: number }[] = [
     ...originRecords(raw),
     ...records(raw, "mousa:word"),
@@ -34,20 +34,72 @@ export function workspaceBody(raw: string, registry: TemplateRegistry) {
     const eol = raw.indexOf("\n", range.to);
     spans.push({ from, to: eol < 0 ? raw.length : eol + 1 });
   }
-  for (const span of spans.sort((a, b) => b.from - a.from)) {
-    if (raw.slice(span.to, start).trim() || span.to > start)
-      throw Error("机器记录不在连续尾部，保留原文，不能自动拆分");
-    start = span.from;
+  if (
+    spans.length !==
+    (raw.match(/^<!-- mousa:(?:id|first|word)\b/gm) ?? []).length +
+      Number(!!range)
+  )
+    throw Error("机器记录损坏，不能自动整理");
+  const ordered = spans.sort((a, b) => a.from - b.from);
+  // 代码示例、属性和注释中的保留标记不应被误搬。此类歧义拒写而非猜测。
+  if (ordered.length) {
+    const starts = new Set(ordered.map((x) => x.from));
+    let fence = "",
+      comment = "",
+      header = false;
+    for (const line of raw.matchAll(/^([^\r\n]*)(?:\r?\n|$)/gm)) {
+      const text = line[1];
+      if (starts.has(line.index!) && (fence || comment || header))
+        throw Error("围栏或属性遮蔽机器记录，请先核对");
+      if (!line.index && /^\uFEFF?---[ \t]*$/.test(text)) {
+        header = true;
+        continue;
+      }
+      if (header) {
+        if (/^(?:---|\.\.\.)[ \t]*$/.test(text)) header = false;
+        continue;
+      }
+      if (fence) {
+        if (new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`).test(text))
+          fence = "";
+        continue;
+      }
+      if (comment) {
+        if (text.includes(comment)) comment = "";
+        continue;
+      }
+      fence = /^ {0,3}(`{3,}|~{3,})/.exec(text)?.[1] ?? "";
+      if (!fence && /^\s*<!--/.test(text) && !text.includes("-->"))
+        comment = "-->";
+      if (
+        !fence &&
+        /^\s*%%/.test(text) &&
+        !text.trimStart().slice(2).includes("%%")
+      )
+        comment = "%%";
+    }
   }
-  const body = raw.slice(0, start),
-    tail = raw.slice(start);
+  let body = "",
+    tail = "",
+    cursor = 0;
+  for (const span of ordered) {
+    if (span.from < cursor) throw Error("机器记录区间重叠");
+    const gap = raw.slice(cursor, span.from);
+    if (tail && !gap.trim()) tail += gap;
+    else body += gap;
+    tail += raw.slice(span.from, span.to);
+    cursor = span.to;
+  }
+  const rest = raw.slice(cursor);
+  if (tail && !rest.trim()) tail += rest;
+  else body += rest;
   return {
     body,
     identity: identity?.[1],
     morphology,
     join(edited: string, current: string) {
       if (current !== raw) throw Error("原文已经变化，请保留草稿并重新核对");
-      if (edited === body) return raw;
+      if (edited === body && body + tail === raw) return raw;
       if (
         /^<!-- mousa:id\b/m.test(edited) ||
         locateMorphology(edited) ||
@@ -55,14 +107,28 @@ export function workspaceBody(raw: string, registry: TemplateRegistry) {
         [...originRecords(edited)].length
       )
         throw Error("正文中出现额外的机器记录");
-      const newline = raw.includes("\r\n") ? "\r\n" : "\n";
+
       const joined =
         edited +
         (tail && edited && !edited.endsWith("\n") ? newline : "") +
         tail;
       if (range && !locateMorphology(joined))
         throw Error("新正文遮蔽了形态块，请检查围栏和属性");
+      if (tail && joined !== raw) {
+        const check = workspaceBody(joined, registry);
+        if (
+          check.body !==
+          edited + (edited && !edited.endsWith("\n") ? newline : "")
+        )
+          throw Error("机器记录整理后正文不一致，未保存");
+      }
       return joined;
     },
   };
+}
+
+/** 单格编辑和清除词次也在同一次写入内整理尾部，不监听全库文件修改。 */
+export function organizeWorkspace(raw: string, registry: TemplateRegistry) {
+  const split = workspaceBody(raw, registry);
+  return split.join(split.body, raw);
 }

@@ -10,7 +10,7 @@ export const lesson = "试读.md";
 export type PassageWord = Occurrence & { start: number; end: number };
 /** 已转换的句块沿用 lx ID。实验库没有块号的纯文本按整行定位，不改写课文。
  * 相同的行不能安全区分时要求用户加块号，不能把词序或行号当永久身份。 */
-export function passage(raw: string) {
+export function passage(raw: string, path = lesson) {
   const rows: { id: string; text: string; at: number }[] = [];
   const count = new Map<string, number>();
   let fence = "",
@@ -38,8 +38,9 @@ export function passage(raw: string) {
     if (fence || !line.trim() || /^\s*#/.test(line) || line.includes("`"))
       continue;
     const block = / +\^(lx-[a-z0-9-]+) *$/.exec(line);
+    if (path !== lesson && !block) continue; // 验收课文只处理有真实块号的原句，排除汇总和个人笔记。
     const text = block ? line.slice(0, block.index) : line;
-    const id = block?.[1] ?? `lab:${lesson}:${text.normalize("NFC")}`;
+    const id = block?.[1] ?? `lab:${path}:${text.normalize("NFC")}`;
     count.set(id, (count.get(id) ?? 0) + 1);
     rows.push({ id, text, at: match.index! });
   }
@@ -49,7 +50,7 @@ export function passage(raw: string) {
       for (const w of tokens(row.text)) {
         if (w.target) continue;
         result.push({
-          path: lesson,
+          path,
           blockId: row.id,
           sentence: row.text,
           start: row.at + w.start,

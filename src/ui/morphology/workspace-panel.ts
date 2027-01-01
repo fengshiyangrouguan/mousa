@@ -75,12 +75,45 @@ export class WorkspacePanel {
     if (this.last === draft && this.signature === key) return;
     this.last = draft;
     this.signature = key;
-    const state = this.nav.get(draft) ?? {
+    const state: Navigation = this.nav.get(draft) ?? {
       inspected: new Map(),
       part: undefined,
       forms: new Map(),
       focus: new Map(),
     };
+    // 只在首次建立导航时定位。切换标签或输入正文不会重置用户手动取消的选择。
+    const initial = draft.original.initialCell;
+    if (initial && !this.nav.has(draft)) {
+      const space = draft.original.morphology?.spaces.find(
+        (s) => s.id === initial.spaceId,
+      );
+      if (space && space.get(initial.coordinate)) {
+        const part =
+          draft.original.owners?.get(space.id) ??
+          workspaceOwner(registry, space);
+        if (part && parts.includes(part)) {
+          const { layout, id } = space.template;
+          const at = initial.coordinate;
+          state.part = part;
+          state.forms.set(
+            part,
+            layout.slices.includes(this.context.formAxis)
+              ? id + ":" + at[this.context.formAxis]
+              : id,
+          );
+          state.focus.set(
+            space.id,
+            Object.fromEntries(
+              [...layout.slices, ...layout.sections].map((axis) => [
+                axis,
+                at[axis],
+              ]),
+            ),
+          );
+          state.inspected.set(space.id, at);
+        }
+      }
+    }
     this.nav.set(draft, state);
     this.draw(draft, parts, state);
   }
@@ -228,7 +261,7 @@ export class WorkspacePanel {
               ? "正在编辑已存词形，再点一次退出。"
               : selected.size
                 ? "保留原格，另存所选同形格位。"
-                : "修改拼写，或再点一次原格后改格。",
+                : "修改拼写，或点原格取消后选择新格。",
       );
     };
     const previewSaved = () => {
