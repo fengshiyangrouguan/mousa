@@ -74,15 +74,17 @@ export class MorphologySpace {
     return this.facts.get(coordinateKey(at));
   }
 
-  /** 仅在事务草稿中校正已有事实。目标被占用时拒绝合并，原拼写及说明原样随格位移动。 */
-  correct(from: Coordinate, to: Coordinate, note?: string) {
+  /** 仅在事务草稿中校正已有事实。目标被占用时拒绝合并，未修改的拼写及说明随格位移动。 */
+  correct(from: Coordinate, to: Coordinate, note?: string, pattern?: string) {
     const old = this.get(from);
     if (!old) throw Error("原格位不存在");
     if (this.get(to) && coordinateKey(from) !== coordinateKey(to))
       throw Error("目标格位已有词形，不能覆盖");
     const next = note === undefined ? old.note : note.trim();
+    const spelling = pattern ?? old.pattern;
+    if (!spelling.trim()) throw Error("词形表达式不能为空");
     this.facts.delete(coordinateKey(from));
-    this.record([{ coordinate: to, pattern: old.pattern, note: next }]);
+    this.record([{ coordinate: to, pattern: spelling, note: next }]);
   }
 
   /** 批量选择同形格位时先校验全部输入，最后统一提交，后半段失败不能残留前半段。 */

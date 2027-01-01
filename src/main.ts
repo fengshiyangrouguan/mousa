@@ -1406,16 +1406,25 @@ export default class Mousa extends Plugin {
             this.hasPendingEdits(target, data.raw)
           )
             throw Error("词条已变化，请重新选择");
-          await this.v().process(target, (current) => {
-            if (current !== data.raw) throw Error("词条已更新，请重试");
-            return updated.raw;
-          });
+          const lemma =
+            action.kind === "existing"
+              ? action.lemma?.normalize("NFC")
+              : undefined;
+          // 只同步以旧词头命名的文件，手动命名的同形异义词条继续沿用原路径。
+          const next =
+            lemma && lemma !== data.lexeme.lemma && name === data.lexeme.lemma
+              ? lemma
+              : name;
+          await this.saveHeadword(target, data.raw, updated.raw, next);
+          updated.name = next;
         }
         new Notice("已关联 " + updated.name);
       };
+      const status = b.select("词典形确认状态", [...states]);
+      const priorStatus = data ? meta(data.raw).状态 : undefined;
+      status.value = priorStatus === states[0] ? states[0] : states[1];
+      const initialStatus = status.value;
       if (create) {
-        const status = b.select("词典形确认状态", [...states]);
-        status.value = "已确认";
         mountMorphologyEditor(
           b,
           editorContext,
@@ -1448,7 +1457,13 @@ export default class Mousa extends Plugin {
           hits: hits.filter((h) => h.entry === entry),
           prior,
           save: (changes) =>
-            commit({ kind: "existing", name, data, ...changes }),
+            commit({
+              kind: "existing",
+              name,
+              data,
+              ...changes,
+              status: status.value === initialStatus ? undefined : status.value,
+            }),
         },
         initialForm,
       );
@@ -1570,52 +1585,73 @@ export default class Mousa extends Plugin {
     b.button("确认补正", async () => {
       const name = safe(inbox.value);
       if (!simple.test(name)) throw Error("请填一个希腊语词头");
-      const dest = lex + name + ".md";
-      if (f.path !== dest && this.v().getAbstractFileByPath(dest))
-        throw Error("已有同名词条，请先核对");
-      if ((await this.v().read(f)) !== raw) throw Error("词条已发生变化");
-      if (
+      const updated = field(field(raw, "lemma", name), "状态", choice.value);
+      await this.saveHeadword(
+        f,
+        raw,
+        updated.replace(/^# ([^\r\n]+)$/m, (line, title) =>
+          title === old ? "# " + name : line,
+        ),
+        name,
+      );
+      new Notice("已更新词头，原文显示形式保留。");
+    });
+    b.open();
+  }
+  /** 两个入口共用词头保存。先核对重名和快照，再提交；改名失败时仅回滚自己的写入。 */
+  private async saveHeadword(
+    f: TFile,
+    raw: string,
+    updated: string,
+    name: string,
+  ) {
+    const old = f.basename,
+      prev = f.path,
+      dest = old === name ? prev : lex + name + ".md";
+    if (
+      dest !== prev &&
+      (this.v().getAbstractFileByPath(dest) ||
         this.v()
           .getMarkdownFiles()
           .some(
             (other) =>
               other !== f &&
               [norm(old), norm(name)].includes(norm(other.basename)),
-          )
-      )
-        throw Error("存在同名文件，先消除歧义再补正。");
-      const prev = f.path;
-      if (dest !== prev) await this.app.fileManager.renameFile(f, dest);
-      await this.v().process(f, (s) => {
-        // 补正只修改词典属性和标题；不推断格位，不制造新的学习事件。
-        if (s !== raw) throw Error("词条已变化，请重新打开");
-        const updated = field(field(s, "lemma", name), "状态", choice.value);
-        return updated.replace(/^# ([^\r\n]+)$/m, (line, title) =>
-          title === old ? "# " + name : line,
-        );
-      });
-      // 如果用户关闭了自动更新链接，只修复本仓库中仍指向旧词头的明确维基链接，保留原词形和义项锚点。
-      if (dest !== prev)
-        for (const note of this.v()
-          .getMarkdownFiles()
-          .filter((n) => !n.path.startsWith("90 Templates/"))) {
-          const patch = (s: string) =>
-            s.replace(
-              /```[^]*?```|`[^`\n]*`|\[\[([^\]#|\n]+)(?=[#|\]])/g,
-              (whole, k) =>
-                k === old
-                  ? "[[" + name
-                  : k === prev.slice(0, -3)
-                    ? "[[" + dest.slice(0, -3)
-                    : whole,
-            );
-          const src = await this.v().read(note);
-          if (note.path.startsWith(lex) && !skipLegacyProcessing(src)) continue;
-          if (patch(src) !== src) await this.v().process(note, patch);
-        }
-      new Notice("已更新词头，原文显示形式保留。");
+          ))
+    )
+      throw Error("已有同名文件，请先核对");
+    await this.v().process(f, (current) => {
+      if (current !== raw) throw Error("词条已变化，请重新打开");
+      return updated;
     });
-    b.open();
+    if (dest === prev) return;
+    try {
+      await this.app.fileManager.renameFile(f, dest);
+    } catch (error) {
+      if (f.path === prev)
+        await this.v().process(f, (current) =>
+          current === updated ? raw : current,
+        );
+      throw error;
+    }
+    // 如果用户关闭了自动更新链接，只修复本仓库中仍指向旧词头的明确维基链接，保留原词形和义项锚点。
+    for (const note of this.v()
+      .getMarkdownFiles()
+      .filter((n) => !n.path.startsWith("90 Templates/"))) {
+      const patch = (s: string) =>
+        s.replace(
+          /```[^]*?```|`[^`\n]*`|\[\[([^\]#|\n]+)(?=[#|\]])/g,
+          (whole, k) =>
+            k === old
+              ? "[[" + name
+              : k === prev.slice(0, -3)
+                ? "[[" + dest.slice(0, -3)
+                : whole,
+        );
+      const src = await this.v().read(note);
+      if (note.path.startsWith(lex) && !skipLegacyProcessing(src)) continue;
+      if (patch(src) !== src) await this.v().process(note, patch);
+    }
   }
   async evidence(v: MarkdownView) {
     const file = v.file!;

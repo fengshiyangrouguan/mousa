@@ -35,15 +35,7 @@ export function createLexeme(
     part.properties,
     input.properties ?? {},
   );
-  const morphology = part.morphology.map((template) => {
-    const space = new MorphologySpace(template.id, template);
-    const init = template.initialization;
-    if (init)
-      space.record([
-        { coordinate: { [init.axis]: init.value }, pattern: lemma },
-      ]);
-    return space;
-  });
+  const morphology = spacesForPart(registry, partOfSpeech, [], lemma);
   return Object.freeze({
     id,
     languagePack: registry.features.languageId,
@@ -53,4 +45,26 @@ export function createLexeme(
     senses: Object.freeze([]),
     morphology: Object.freeze(morphology),
   });
+}
+
+/** 新建与更换词性共用同一套默认空间。已有模板沿用原对象，其他历史空间保留，
+ * 防止词次、首见和视图引用失效。预览不传 lemma，保存时才初始化新原型。 */
+export function spacesForPart(
+  registry: TemplateRegistry,
+  partOfSpeech: string,
+  previous: readonly MorphologySpace[],
+  lemma?: string,
+) {
+  const defaults = registry.part(partOfSpeech).morphology.map((template) => {
+    const saved = previous.find((s) => s.template.id === template.id);
+    if (saved) return saved;
+    const space = new MorphologySpace(template.id, template);
+    const init = template.initialization;
+    if (init && lemma)
+      space.record([
+        { coordinate: { [init.axis]: init.value }, pattern: lemma },
+      ]);
+    return space;
+  });
+  return [...defaults, ...previous.filter((s) => !defaults.includes(s))];
 }

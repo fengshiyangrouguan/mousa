@@ -16,10 +16,9 @@ export function updateProperties(
   raw: string,
   data: StructuredReading,
   input: Properties,
+  partId = data.lexeme.partOfSpeech,
 ) {
-  const defs = greekContext().registry.part(
-    data.lexeme.partOfSpeech,
-  ).properties;
+  const defs = greekContext().registry.part(partId).properties;
   const values = normalizeProperties(defs, input);
   if (JSON.stringify(values) === JSON.stringify(data.lexeme.properties))
     return raw;
@@ -62,6 +61,7 @@ export function correctCell(
   ref: string,
   to: Coordinate,
   note?: string,
+  pattern?: string,
 ) {
   const fact = data.facts.get(ref);
   if (!fact) throw Error("请选择需要纠正的分析");
@@ -98,7 +98,7 @@ export function correctCell(
   return editMorphology(raw, raw, greekContext().registry, (d) => {
     const space = d.spaces.find((s) => s.id === fact.spaceId);
     if (!space) throw Error("原空间已失效");
-    space.correct(fact.coordinate, to, note);
+    space.correct(fact.coordinate, to, note, pattern);
     // 视图引用的是格位，不能因更正拼写而改变主要形式的语法定义。
     if (
       next !== ref &&

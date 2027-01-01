@@ -1,3 +1,4 @@
+import { spacesForPart } from "../../domain/lexicon/lexeme";
 import type { ExistingChanges } from "../../adapters/markdown/lesson-entry";
 import type { StructuredReading } from "../../application/reading-index";
 import type { Hit } from "../../languages/ancient-greek/form-index";
@@ -80,14 +81,12 @@ export function mountMorphologyEditor(
     mode.kind === "append"
       ? undefined
       : box.input("词典形", existing?.lemma ?? initial);
-  if (lemma && existing) lemma.readOnly = true;
   const pos =
     mode.kind !== "append"
       ? box.select("词性", registry.partIds.map(name))
       : undefined;
   if (pos && existing) {
     pos.selectedIndex = registry.partIds.indexOf(existing.partOfSpeech);
-    pos.disabled = true;
   }
   const properties = root.createEl("div");
   properties.addClass("mousa-fields");
@@ -95,12 +94,7 @@ export function mountMorphologyEditor(
   const zh = existing ? undefined : lemma && box.input("释义");
   const en = existing ? undefined : lemma && box.input("英文释义");
   const binding = edit
-    ? bindingFields(
-        root.createEl("fieldset", { cls: "mousa-fields" }),
-        edit.data,
-        edit.hits,
-        edit.prior,
-      )
+    ? bindingFields(root, edit.data, edit.hits, edit.prior)
     : undefined;
   const current = () => edit?.data.facts.get(binding?.form?.value ?? "");
   // 从词条装入原始表达式，例如 ἐστί(ν)*，不能用原句表层拼写覆盖它。
@@ -155,8 +149,6 @@ export function mountMorphologyEditor(
     }
   }
   function describe() {
-    // 共用一个分析框：开放异形由人说明，其他空间由选中坐标计算。
-    // 原型和自动分析仅用于显示，不得把中文标签回写为格位的 note。
     const open = isOpenList(space);
     const hit = current();
     if (feedback && edit) {
@@ -185,30 +177,24 @@ export function mountMorphologyEditor(
       else if (!hit && edit.hits.length)
         feedback.textContent = "点已填的词形，选择本句的分析。";
       feedback.hidden = !feedback.textContent;
-      pattern.readOnly = !!removed || (!!edit.hits.length && !selected.size);
     }
     const prototype = open && isPrototype();
-    const editable = open && !prototype;
-    if (editable) {
-      if (analysis.readOnly) analysis.value = "";
-      analysis.placeholder = "可填写这个词形的使用条件";
-    } else {
-      analysis.value = prototype
-        ? label(
-            space.template.initialization!.axis,
-            space.template.initialization!.value,
-          )
-        : [...selected.values()]
-            .map((at) => formatCoordinate(space.template, at, labels))
-            .join("；");
-      if (!open && hit && !removed && !selected.size)
-        analysis.value = edit!.data.labels.get(binding!.form!.value) ?? "";
-      analysis.placeholder = "点击 ＋ 选择格位，可多选";
-    }
-    analysis.readOnly = !editable;
-    // 已有候选时用格位本身或多解选择器表达分析，不再重复一整行空文本框。
-    analysis.parentElement!.hidden =
-      !!edit?.hits.length && !open && !selected.size;
+    // 格位名称是坐标的投影，只作为提示；文本框始终属于用户。
+    // 这样既能解释原型或具体格位，也不会把派生出的中文标签写入数据。
+    const automatic = prototype
+      ? label(
+          space.template.initialization!.axis,
+          space.template.initialization!.value,
+        )
+      : [...selected.values()]
+          .map((at) => formatCoordinate(space.template, at, labels))
+          .join("；");
+    analysis.placeholder =
+      automatic ||
+      (open
+        ? "可填写这个词形的使用条件"
+        : (hit && !removed && edit?.data.labels.get(binding!.form!.value)) ||
+          "点击 ＋ 选择格位，可多选");
   }
   function showSpace(target: MorphologySpace) {
     space = target;
@@ -216,7 +202,7 @@ export function mountMorphologyEditor(
     selected.clear();
     removed = "";
     const hit = current() ?? edit?.data.facts.get(edit.hits[0]?.ref ?? "");
-    if (hit && hit.spaceId === space.id && isOpenList(space))
+    if (hit && hit === current() && hit.spaceId === space.id)
       analysis.value = hit.cell.note ?? "";
     filters.replaceChildren();
     const { layout, axes, analysisOrder } = space.template;
@@ -265,12 +251,12 @@ export function mountMorphologyEditor(
                     // 点击另一处已有分析仅切换本次绑定；原格取消再选择空格才是全词条纠错。
                     if (active) {
                       removed = ref;
-                      pattern.value = space.get(at)!.pattern;
                     } else {
                       form.value = ref;
                       removed = "";
                       selected.clear();
                       pattern.value = space.get(at)!.pattern;
+                      analysis.value = space.get(at)!.note ?? "";
                     }
                     paint();
                   },
@@ -316,10 +302,9 @@ export function mountMorphologyEditor(
       }
       // 空间预览不调用 createLexeme：输入尚未确认，不能把临时词头提前写入原型。
       spaces =
-        existing?.morphology ??
-        part.morphology.map(
-          (template) => new MorphologySpace(template.id, template),
-        );
+        existing?.partOfSpeech === partId
+          ? existing.morphology
+          : spacesForPart(registry, partId, existing?.morphology ?? []);
     } else spaces = mode.spaces;
     let picker: HTMLSelectElement | undefined;
     if (spaces.length > 1) {
@@ -346,8 +331,15 @@ export function mountMorphologyEditor(
       showSpace(target);
     };
     if (binding?.form) binding.form.onchange = focus;
-    if (edit) focus();
-    else showSpace(spaces[0]);
+    if (edit) {
+      const typed = pattern.value,
+        previousNote = analysis.value,
+        wasEditing = !!space;
+      focus();
+      pattern.value = typed;
+      if (wasEditing) analysis.value = previousNote;
+      describe();
+    } else showSpace(spaces[0]);
   }
   // 实时预览原型只更新视图。切换词性或取消新建时，未提交的拼写不能泄漏到空间中。
   function previewLemma() {
@@ -383,10 +375,7 @@ export function mountMorphologyEditor(
           spaceId: space.id,
           coordinates: [...selected.values()],
           pattern: pattern.value.trim() || lemma?.value.trim() || "",
-          note:
-            isOpenList(space) && !analysis.readOnly
-              ? analysis.value
-              : undefined,
+          note: analysis.value.trim() || undefined,
         };
         if (mode.kind === "append") return mode.save(draft);
         const values: Record<string, PropertyValue> = {};
@@ -399,20 +388,26 @@ export function mountMorphologyEditor(
             throw Error("改格需要选择一个空格，或再点原格恢复");
           const sense = binding!.read();
           const writing = !!selected.size || !mode.hits.length;
-          const variantNote =
+          const note =
             !writing &&
-            isOpenList(space) &&
-            !analysis.readOnly &&
-            current() &&
-            analysis.value.trim() !== (current()!.cell.note ?? "")
+            (current() || analysis.value.trim()) &&
+            analysis.value.trim() !== (current()?.cell.note ?? "")
               ? analysis.value.trim()
               : undefined;
           return mode.save({
             sense,
+            lemma: lemma!.value.trim(),
+            partOfSpeech: partId,
+            // 新增同形只写入新格；没有选新格时，输入框直接编辑当前事实。
+            pattern:
+              !writing &&
+              pattern.value.trim() !== (current()?.cell.pattern ?? initial)
+                ? pattern.value.trim()
+                : undefined,
             properties: values,
             draft: writing ? draft : undefined,
             moveFrom: removed || undefined,
-            variantNote,
+            note,
           });
         }
         await mode.save(

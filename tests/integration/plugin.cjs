@@ -744,6 +744,36 @@ lemma: εἰμί
     assert.equal(hit.entry.structured.gender, "阳性");
     assert.equal(item.raw.match(/mousa:first/g).length, 2);
     assert(!item.raw.includes("nominative"));
+    await atWord(lesson, "λόγον", second);
+    for (const key of ["词典形", "词性", "填入词形", "释义", "英文释义"]) {
+      assert(!control(key).disabled && !control(key).readOnly, key);
+    }
+    assert(!box.querySelector("fieldset"));
+    set("词典形", "οἶκος");
+    await assert.rejects(ok(), /同名/);
+    set("词典形", "λόγον");
+    set("填入词形", "λόγο(ν)");
+    set("词性", "形容词");
+    set("词典形确认状态", "待确认");
+    set("分析", "本句作宾语");
+    await ok();
+    assert.equal(item.path, "02 Lexicon/λόγον.md");
+    assert(item.raw.includes("# λόγον"));
+    const result = (await plugin.index()).get("λόγον")[0];
+    assert.equal(result.entry.structured.lexeme.lemma, "λόγον");
+    assert.equal(
+      result.entry.structured.lexeme.id,
+      hit.entry.structured.lexeme.id,
+    );
+    assert.equal(
+      result.entry.structured.facts.get(hit.ref).cell.pattern,
+      "λόγο(ν)",
+    );
+    assert.equal(result.entry.structured.origins.get(hit.ref)[4], 1);
+    await atWord(lesson, "λόγον", second);
+    assert.equal(control("词性").selectedOptions[0].textContent, "形容词");
+    assert.equal(control("词典形确认状态").value, "待确认");
+    assert.equal(control("分析").value, "本句作宾语");
     files.delete(item.path);
     files.delete(lesson.path);
     console.log("PASS: 同一张表改格保留首见和其他词次、属性载入和更正");
@@ -1057,7 +1087,7 @@ spaces:
     };
     const cell = (label) => box.querySelector(`button[aria-label="${label}"]`);
     start("ἰατρός", "名词", "ἰατρῷ");
-    assert(byLabel("分析").readOnly);
+    assert(!byLabel("分析").readOnly);
     choose("性", "通性");
     choose("变格法", "第二变格法");
     await assert.rejects(ok(), /选择一个空格位/);
@@ -1176,13 +1206,15 @@ spaces:
     await assert.rejects(ok(), /不重复/);
     assert.equal(spaces(adverb)[0].cells.length, 2);
     start("καί", "连词", "καὶ");
-    assert.equal(byLabel("分析").value, "原型");
-    assert(byLabel("分析").readOnly);
+    assert.equal(byLabel("分析").placeholder, "原型");
+    byLabel("分析").value = "并列";
+    assert(!byLabel("分析").readOnly);
     byLabel("释义").value = "和";
     byLabel("英文释义").value = "and";
     await ok();
     assert.equal(spaces(active)[0].cells.length, 1);
     assert.equal(spaces(active)[0].openValues, undefined);
+    assert.equal(spaces(active)[0].cells[0].note, "并列");
     assert(active.raw.includes("释义：和<br>\n英文释义：and ^sense-01"));
     assert(!active.raw.includes("mousa:first"));
     // P4：沿真实课文入口选择已有格位，首见只在主动提交时建立，不按拼写数量计数。
@@ -1204,15 +1236,11 @@ spaces:
     assert(!lesson.raw.includes("[[ἰατρός]]"));
     const bind = async () => plugin.word(view(lesson, at, at + 5), true);
     await bind();
-    const panel = [...box.querySelectorAll("fieldset")].find((p) =>
-      p.textContent.includes("本次义项"),
-    );
-    assert(panel, box.textContent);
-    const selects = panel.querySelectorAll("select");
-    assert.equal(selects[1].value, "01");
-    selects[1].value = "02";
-    selects[1].onchange();
-    assert(!panel.querySelector("input[type=checkbox]"));
+    assert(!box.querySelector("fieldset"));
+    assert.equal(control("本次义项").value, "01");
+    control("本次义项").value = "02";
+    control("本次义项").onchange();
+    assert(!box.querySelector("input[type=checkbox]"));
     await ok();
     assert(!noun.raw.includes("与格 · 单数"));
     assert.equal(noun.raw.split("<!-- mousa:first").length, 3);
@@ -1283,20 +1311,16 @@ spaces:
     const selectFirst = async () => {
       const at = homonym.raw.indexOf("καλὸν");
       await plugin.word(view(homonym, at, at + 5), true);
-      const field = [...box.querySelectorAll("fieldset")].find((e) =>
-        e.textContent.includes("本次义项"),
-      );
-      assert(field, box.textContent);
-      return field;
+      assert(!box.querySelector("fieldset"));
+      return control("本次分析");
     };
-    let field = await selectFirst();
-    assert.equal(field.querySelector("select").value, "");
-    assert(!field.querySelector("input[type=checkbox]"));
+    const field = await selectFirst();
+    assert.equal(field.value, "");
+    assert(!box.querySelector("input[type=checkbox]"));
     await ok();
     assert.equal((await plugin.index()).resolve("καλὸν", block, 1).label, "");
     assert(!adjective.raw.includes(`mousa:first ["form"`));
-    field = await selectFirst();
-    const slot = field.querySelector("select");
+    const slot = await selectFirst();
     slot.selectedIndex = [...slot.options].findIndex((o) =>
       o.textContent.includes("宾格"),
     );

@@ -1,5 +1,5 @@
 import { correctCell, updateProperties } from "./correct-cell";
-import { createLexeme } from "../../domain/lexicon/lexeme";
+import { createLexeme, spacesForPart } from "../../domain/lexicon/lexeme";
 import type { Properties } from "../../domain/lexicon/properties";
 import {
   recordDraft,
@@ -26,20 +26,28 @@ export interface NewEntry {
   properties: Properties;
   gloss: { zh: string; en: string };
 }
+function checkedLemma(value: string) {
+  const lemma = value.trim().normalize("NFC");
+  if (!/^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u.test(lemma))
+    throw Error("词典形必须是单个希腊语词");
+  return lemma;
+}
 /** 独立建词和课文建词必须经过同一模板及格位校验。这里没有来源信息，不能制造学习事件。 */
 export function newEntryMarkdown(entry: NewEntry, draft: FormDraft) {
   const { registry } = greekContext();
-  const lemma = entry.lemma.normalize("NFC");
-  if (!/^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u.test(lemma))
-    throw Error("词典形必须是单个希腊语词");
+  const lemma = checkedLemma(entry.lemma);
   const lexeme = createLexeme(registry, {
     ...entry,
     lemma,
     id: crypto.randomUUID(),
   });
   const result = recordDraft(lexeme.morphology, draft, greekSpellings);
-  if (result === "covered" && draft.note?.trim())
-    throw Error("原型已包含此拼写，请清空分析或填写新词形");
+  if (result === "covered" && draft.note?.trim()) {
+    // 新建时原型由模板初始化。命中它时只补说明，不要再生成一个异形。
+    const space = lexeme.morphology.find((s) => s.id === draft.spaceId)!;
+    const at = space.cells[0].coordinate;
+    space.correct(at, at, draft.note);
+  }
   return structuredEntry(lexeme, registry, entry.gloss);
 }
 export type SenseDraft = { id: string; zh: string; en: string; ref: string };
@@ -49,7 +57,11 @@ export interface ExistingChanges {
   draft?: FormDraft;
   // 用户从表中取消了原格并且选择了唯一空格时，才需要迁移旧地址。
   moveFrom?: string;
-  variantNote?: string;
+  lemma?: string;
+  partOfSpeech?: string;
+  status?: string;
+  pattern?: string;
+  note?: string;
 }
 type Action =
   | {
@@ -95,22 +107,57 @@ export function lessonEntry(
     sense = edited.id;
     raw = edited.raw;
     const draft = action.draft;
-    if (action.properties) raw = updateProperties(raw, data, action.properties);
+    // 词头、词性和格位各自独立。只更新确实改过的字段，保留自定义标题与稳定 ID。
+    const old = data.lexeme,
+      lemma =
+        action.lemma === undefined ? old.lemma : checkedLemma(action.lemma);
+    const part = action.partOfSpeech ?? old.partOfSpeech;
+    if (lemma !== old.lemma) {
+      raw = field(raw, "lemma", lemma).replace(
+        /^# ([^\r\n]+)$/m,
+        (line, title) => (title === old.lemma ? "# " + lemma : line),
+      );
+    }
+    if (action.status !== undefined) raw = field(raw, "状态", action.status);
+    if (part !== old.partOfSpeech) {
+      raw = field(raw, "partOfSpeech", part);
+      const { registry } = greekContext();
+      raw = editMorphology(raw, raw, registry, (d) => {
+        Object.assign(d, {
+          spaces: spacesForPart(registry, part, d.spaces, lemma),
+        });
+      });
+    }
+    if (action.properties)
+      raw = updateProperties(raw, data, action.properties, part);
     if (action.moveFrom) {
       const original = data.facts.get(action.moveFrom);
       if (
         !original ||
         !draft ||
         draft.spaceId !== original.spaceId ||
-        draft.coordinates.length !== 1 ||
-        draft.pattern !== original.cell.pattern
+        draft.coordinates.length !== 1
       )
-        throw Error("改格时请保留原词形并选择一个空格");
-      raw = correctCell(raw, data, action.moveFrom, draft.coordinates[0]);
-    } else if (action.variantNote !== undefined) {
+        throw Error("改格时请选择一个空格");
+      raw = correctCell(
+        raw,
+        data,
+        action.moveFrom,
+        draft.coordinates[0],
+        draft.note ?? "",
+        draft.pattern,
+      );
+    } else if (action.note !== undefined || action.pattern !== undefined) {
       const fact = data.facts.get(s.ref);
-      if (!fact || draft) throw Error("请先选择已录入的异形");
-      raw = correctCell(raw, data, s.ref, fact.coordinate, action.variantNote);
+      if (!fact || draft) throw Error("请先选择本次分析，再修改对应的词形");
+      raw = correctCell(
+        raw,
+        data,
+        s.ref,
+        fact.coordinate,
+        action.note,
+        action.pattern,
+      );
     } else if (draft)
       raw = editMorphology(raw, raw, greekContext().registry, (d) => {
         if (recordDraft(d.spaces, draft, greekSpellings) === "covered")
