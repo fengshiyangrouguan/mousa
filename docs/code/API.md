@@ -2,7 +2,7 @@
 
 [回首页](../../README.md) · [从 onload 开始](Main.md) · [运行最小实验](Lab.md)
 
-新形态系统先读 [P1 · 语法特征注册与本地化](Schema.md)。接着读 [P2 · 从代码块到动态表格](Persistence.md)，跟踪 `onload()` 注册的显示入口，再用 [P3 · 从点击到写入](EntryEditor.md) 理解同一个组件怎样参与录入。下方旧表调用路线仍负责日常录入与检索。
+新形态系统先读 [P1 · 语法特征注册与本地化](Schema.md)。接着读 [P2 · 从代码块到动态表格](Persistence.md)，跟踪 `onload()` 注册的显示入口，再用 [P3 · 从点击到写入](EntryEditor.md) 理解同一个组件怎样参与录入。[P3.5 · 展示与渲染](Rendering.md) 介绍形态表及悬浮卡片的职责边界。下方旧表调用路线仍负责日常录入与检索。
 
 按调用路线排列，而不是按字母排序。左侧打开模块说明和签名，右侧列出搜索入口。签名来自当前工作区的 TypeScript 声明，编辑器桥的返回类型按消费端归纳。每页的源码行号只用于这次快照；改动后以符号名定位。`declare` 表示描述已有实现，并非要把声明再粘贴进源码。`private` 字段只用于理解内部状态。
 
@@ -33,7 +33,7 @@
 
 | 模块与职责 | 关键符号 |
 |---|---|
-| [word-card.ts](api/word-card.md) · 义项与格位表单 | `senses`、`saveSense`、`gridDraft`、`morphologyGrid`、`hasNominalFields`、`cardFields` |
+| [word-card.ts](api/word-card.md) · 义项与格位表单 | `saveSense`、`gridDraft`、`morphologyGrid`、`cardFields` |
 | [word-records.ts](api/word-records.md) · 人工绑定与学习事件的定位 | `records`、`WordRecord`、`sameOccurrence` |
 | [origins.ts](api/origins.md) · 首见的五元组 | `Origin`、`encodeOrigin`、`parseOrigin`、`sourceLine` |
 | [supplements.ts](api/supplements.md) · 补充表与宽松检索 | `usage`、`supplement`、`searchKey` |
@@ -48,7 +48,8 @@
 | [reader-frame-geometry.ts](api/reader-frame-geometry.md) · 跨窗口坐标 | `overlayAnchorFor`、`overlayDocumentFor`、`readerRectInDocument`、`frameBelongsToDocument` |
 | [selection-position.ts](api/selection-position.md) · 选区工具栏位置 | `PillOffset`、`positionSelectionPill`、`positionBrowserSelectionPill` |
 | [coverage.ts](api/coverage.md) · 视图级的高亮开关 | `mountCoverage` |
-| [form-table.ts](api/form-table.md) · 双数显示与收录标签 | `collectOnly`、`showDual`、`markDual` |
+| [form-table.ts](api/form-table.md) · 双数显示 | `showDual`、`markDual` |
+| [义项读取](../../src/adapters/markdown/senses.ts) · [旧词条规则](../../src/legacy/lexicon-policy.ts) | `senses`、`collectOnly`、`hasNominalFields` |
 
 ## [06 · 为什么屏幕已经亮了，课末表还没变？](Refresh.md)
 

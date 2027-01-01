@@ -2,7 +2,7 @@
 
 [API 索引](API.md) · [P1 定义层](Schema.md) · [实施边界](../plans/Progress.md)
 
-从 [Mousa.onload](../../src/main.ts#L887) 进入，先跟 `registerMorphology(...)`，不要从 `wordAt()` 开始。前者负责新代码块显示和 [P3 实验录入](EntryEditor.md)，后者还是旧表录入流程。这里有意让两者分开：显示一张表不需要写文件，而保存一次编辑必须确认用户操作的是哪个版本的笔记。
+从 [Mousa.onload](../../src/main.ts#L773) 进入，先跟 `registerMorphology(...)`，不要从 `wordAt()` 开始。前者负责新代码块显示和 [P3 实验录入](EntryEditor.md)，后者还是旧表录入流程。这里有意让两者分开：显示一张表不需要写文件，而保存一次编辑必须确认用户操作的是哪个版本的笔记。
 
 ## 先做一次可重复的观察
 
@@ -45,7 +45,7 @@ views:
 
 [projectSpace(space)](../../src/domain/morphology/projection.ts) 是生成器，每次产出固定坐标 `at`、行值 `rows` 和列值 `columns`。名词没有额外切片，所以即使未填写也能展示一张空表。限定动词固定时态、语态、语气，再以人称和数为行列；只枚举已经出现的切片，按模板值排序。中动和被动即使拼写一样，也会投影到各自的表里。一个高维空间完全未录入时只给出提示，不生成所有可能的空表。
 
-[renderMorphology](../../src/ui/lexicon/morphology-view.ts) 将固定坐标与行列值合起来查 `space.get()`，只在最后换成可读名称。双数标记由轴 ID 和取值 ID 决定，不依赖中文表头。一维表把说明单独列出，多维格位把说明放在单元格的 `title` 上。想验证布局与身份分离，可读[转置测试](../../tests/unit/morphology-block.test.ts)：将名词表改为数在行、格在列，再用同一份 YAML 读取，`ἀγροῖς` 仍由与格复数查到。
+[renderMorphology](../../src/ui/morphology/table-renderer.ts) 将固定坐标与行列值合起来查 `space.get()`，只在最后换成可读名称。双数标记由轴 ID 和取值 ID 决定，不依赖中文表头。一维表把说明单独列出，多维格位把说明放在单元格的 `title` 上。想验证布局与身份分离，可读[转置测试](../../tests/unit/morphology-block.test.ts)：将名词表改为数在行、格在列，再用同一份 YAML 读取，`ἀγροῖς` 仍由与格复数查到。
 
 ## 从编辑意图到安全写回
 

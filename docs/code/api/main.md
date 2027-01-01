@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`constructor`](../../../src/ui/components/box.ts#L6) · [`note`](../../../src/ui/components/box.ts#L11) · [`input`](../../../src/ui/components/box.ts#L14) · [`select`](../../../src/ui/components/box.ts#L20) · [`button`](../../../src/ui/components/box.ts#L27) · [`Mousa`](../../../src/main.ts#L125) · [`loadReading`](../../../src/main.ts#L146) · [`enterWord`](../../../src/main.ts#L164) · [`selectTools`](../../../src/main.ts#L173) · [`intentContext`](../../../src/main.ts#L199) · [`insertEvent`](../../../src/main.ts#L236) · [`runTool`](../../../src/main.ts#L242) · [`manageWord`](../../../src/main.ts#L252) · [`showPopover`](../../../src/main.ts#L377) · [`removePopover`](../../../src/main.ts#L594) · [`bindWord`](../../../src/main.ts#L601) · [`renderReading`](../../../src/main.ts#L634) · [`v`](../../../src/main.ts#L669) · [`file`](../../../src/main.ts#L672) · [`files`](../../../src/main.ts#L677) · [`index`](../../../src/main.ts#L682) · [`openFile`](../../../src/main.ts#L691) · [`relations`](../../../src/main.ts#L695) · [`hasPendingEdits`](../../../src/main.ts#L712) · [`schedule`](../../../src/main.ts#L732) · [`paradigm`](../../../src/main.ts#L736) · [`repairSources`](../../../src/main.ts#L787) · [`refresh`](../../../src/main.ts#L829) · [`related`](../../../src/main.ts#L862) · [`relatedAt`](../../../src/main.ts#L865) · [`onload`](../../../src/main.ts#L887) · [`convert`](../../../src/main.ts#L1149) · [`importer`](../../../src/main.ts#L1239) · [`template`](../../../src/main.ts#L1308) · [`context`](../../../src/main.ts#L1313) · [`scan`](../../../src/main.ts#L1340) · [`word`](../../../src/main.ts#L1350) · [`wordAt`](../../../src/main.ts#L1353) · [`extract`](../../../src/main.ts#L1792) · [`extractAt`](../../../src/main.ts#L1795) · [`status`](../../../src/main.ts#L1829) · [`lemma`](../../../src/main.ts#L1851) · [`table`](../../../src/main.ts#L1933) · [`evidence`](../../../src/main.ts#L1969) · [`review`](../../../src/main.ts#L2005)
+[`constructor`](../../../src/ui/components/box.ts#L6) · [`note`](../../../src/ui/components/box.ts#L11) · [`input`](../../../src/ui/components/box.ts#L14) · [`select`](../../../src/ui/components/box.ts#L20) · [`button`](../../../src/ui/components/box.ts#L27) · [`Mousa`](../../../src/main.ts#L122) · [`loadReading`](../../../src/main.ts#L144) · [`enterWord`](../../../src/main.ts#L162) · [`selectTools`](../../../src/main.ts#L171) · [`intentContext`](../../../src/main.ts#L197) · [`insertEvent`](../../../src/main.ts#L234) · [`runTool`](../../../src/main.ts#L240) · [`manageWord`](../../../src/main.ts#L250) · [`showPopover`](../../../src/main.ts#L375) · [`removePopover`](../../../src/main.ts#L484) · [`bindWord`](../../../src/main.ts#L487) · [`renderReading`](../../../src/main.ts#L520) · [`v`](../../../src/main.ts#L555) · [`file`](../../../src/main.ts#L558) · [`files`](../../../src/main.ts#L563) · [`index`](../../../src/main.ts#L568) · [`openFile`](../../../src/main.ts#L577) · [`relations`](../../../src/main.ts#L581) · [`hasPendingEdits`](../../../src/main.ts#L598) · [`schedule`](../../../src/main.ts#L618) · [`paradigm`](../../../src/main.ts#L622) · [`repairSources`](../../../src/main.ts#L673) · [`refresh`](../../../src/main.ts#L715) · [`related`](../../../src/main.ts#L748) · [`relatedAt`](../../../src/main.ts#L751) · [`onload`](../../../src/main.ts#L773) · [`convert`](../../../src/main.ts#L1035) · [`importer`](../../../src/main.ts#L1125) · [`template`](../../../src/main.ts#L1194) · [`context`](../../../src/main.ts#L1199) · [`scan`](../../../src/main.ts#L1226) · [`word`](../../../src/main.ts#L1236) · [`wordAt`](../../../src/main.ts#L1239) · [`extract`](../../../src/main.ts#L1678) · [`extractAt`](../../../src/main.ts#L1681) · [`status`](../../../src/main.ts#L1715) · [`lemma`](../../../src/main.ts#L1737) · [`table`](../../../src/main.ts#L1819) · [`evidence`](../../../src/main.ts#L1855) · [`review`](../../../src/main.ts#L1891)
 
 ## 类型与签名
 
@@ -24,16 +24,15 @@ import { Relations } from "./legacy/lesson";
 import { Plugin, TFile, MarkdownView, Editor } from "obsidian";
 import { Index } from "./legacy/core";
 export default class Mousa extends Plugin {
-    _popover: HTMLElement | null;
+    private readonly hoverCard;
+    get _popover(): HTMLElement | null;
     private hover;
-    private cardVersion;
     private blocks;
     private intents;
     private readingDB?;
     private refreshEditor?;
     private sections;
     private dataVersion;
-    private cardAnchor?;
     private closeTools;
     private loadReading;
     private enterWord;

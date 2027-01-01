@@ -14,7 +14,7 @@
 
 ## 入口如何分开创建与追加
 
-从 [Mousa.onload](../../src/main.ts#L887) 找到 [registerMorphology](../../src/adapters/obsidian/morphology.ts)。主类只传入插件实例、词典目录和检查未保存编辑的函数。适配器注册一个独立命令和一个代码块处理器。两者都调用 [openMorphologyEditor](../../src/ui/lexicon/morphology-editor.ts)，但传入不同的 `mode`。
+从 [Mousa.onload](../../src/main.ts#L773) 找到 [registerMorphology](../../src/adapters/obsidian/morphology.ts)。主类只传入插件实例、词典目录和检查未保存编辑的函数。适配器注册一个独立命令和一个代码块处理器。两者都调用 [openMorphologyEditor](../../src/ui/morphology/table-editor.ts)，但传入不同的 `mode`。
 
 `create` 模式让用户选择词性。`TemplateRegistry.partIds` 按语言包定义顺序列出所有词性，`registry.part(id)` 决定属性和默认空间。中文名称来自[界面译名](../../language-packs/grc/locales/editor.zh-CN.yaml)，名词的通性选项来自属性定义，不是界面写死的第四种性。选择后取得对应的完整值 `[masculine, feminine]`，由 `createLexeme` 再次校验。预览期间只构造临时空间，正式保存才初始化原型。
 
@@ -24,7 +24,7 @@
 
 [projectSpace](../../src/domain/morphology/projection.ts) 不接收焦点时只返回已学习的高维切片。编辑器传入 `focus` 后，生成器先检查固定轴是否完整、取值是否合法，再给出当前切片，即使它没有任何记录。用户浏览十种时态与语态组合，不会因此产生十张空表。
 
-[renderMorphology](../../src/ui/lexicon/morphology-view.ts) 的第四个参数 `GridInteraction` 是可选的。没有它就只读；有它时，空格位上的按钮捕获完整坐标。`selected` 决定按钮是否勾选，`toggle` 负责更新外层选择集合。集合的键按 `analysisOrder` 组织，只在当前弹窗中使用，不作为持久化 ID。切片改变时旧 DOM 被替换，但集合还在，因而选择能恢复。未选格位显示 `＋`。勾选后，填入词形为空时显示 `✓`，有内容时用选中底色和粗体预览实际拼写。`previewSelection` 在输入时只刷新当前切片的已选按钮；切回其他切片时从 `draftPattern()` 读取最新输入。已保存的词形是普通文本，输入时不会被覆盖。按钮保留 `aria-pressed` 状态。
+[renderMorphology](../../src/ui/morphology/table-renderer.ts) 的第四个参数 `GridInteraction` 是可选的。没有它就只读；有它时，空格位上的按钮捕获完整坐标。`selected` 决定按钮是否勾选，`toggle` 负责更新外层选择集合。集合的键按 `analysisOrder` 组织，只在当前弹窗中使用，不作为持久化 ID。切片改变时旧 DOM 被替换，但集合还在，因而选择能恢复。未选格位显示 `＋`。勾选后，填入词形为空时显示 `✓`，有内容时用选中底色和粗体预览实际拼写。`previewSelection` 在输入时只刷新当前切片的已选按钮；切回其他切片时从 `draftPattern()` 读取最新输入。已保存的词形是普通文本，输入时不会被覆盖。按钮保留 `aria-pressed` 状态。
 
 ## 哪一层决定是否生成记录
 

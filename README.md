@@ -4,7 +4,7 @@ Moûsa 是一款为 Obsidian 设计的古希腊语精读插件。它要解决的
 
 这里是开发仓库的 Wiki 首页。**当前发布基线为 0.13.4**，对应代码提交 `cce8b58`。如果只想开始阅读，照下面的流程走一遍即可。准备修改代码时，请先看[开发进度与验收条件](docs/Status.md)，它区分了插件已经提供的行为、工作区中尚未发布的修改和设计提案。
 
-[P1 · 特征注册表](docs/code/Schema.md) · [P2 · 从代码块到动态表格](docs/code/Persistence.md) · [P3 · 从点击到写入](docs/code/EntryEditor.md) · [形态架构 v0.3](docs/Morphology-Refactor.md) · [实施记录与源码地图](docs/plans/Progress.md) · [为什么这样设计](docs/decisions/README.md)
+[P1 · 特征注册表](docs/code/Schema.md) · [P2 · 从代码块到动态表格](docs/code/Persistence.md) · [P3 · 从点击到写入](docs/code/EntryEditor.md) · [P3.5 · 展示与渲染](docs/code/Rendering.md) · [形态架构 v0.3](docs/Morphology-Refactor.md) · [实施记录与源码地图](docs/plans/Progress.md) · [为什么这样设计](docs/decisions/README.md)
 
 ## 开发者入口：从 main.ts 读源码
 

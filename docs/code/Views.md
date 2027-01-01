@@ -28,9 +28,9 @@ CodeMirror 维护自己的文档与视图。`editorBridge(host)` 内部的 `deco
 
 `enterWord(node,pick,editor?)` 在有可靠句块时将 `Intent` 放入 WeakMap，再交给 [ReaderHover.enter](api/reader-hover.md)，当前延迟 360ms。`selectTools` 则已经有显式选区和矩形，调用 `selectedWord` 和 `resolveWord` 后直接打开 `showPopover`。一次选中多词时没有 `selected`，于是 `sentence = !!selection && !selected` 进入例句操作。没有词条也没有可写意图时直接返回，防止给只读文本一个不能完成的按钮。
 
-`showPopover` 先让旧卡片失效，生成工具栏，再读取词条。义项优先级是显式锚点、词次记录、默认 `01`。有已编号义项与完全没有编号义项时，取释义的回退路径不同。形态分析先过滤到当前词条，若有仍合法的本次选择只显示该项，否则展示候选。这里只展示 `parents()` 提供的父节点摘要，不负责推导范式。改动默认义项时请对照 `lesson.occurrenceSense`，当前两个地方都含类似判断。
+`showPopover` 先调用 `HoverCard.begin` 使旧卡片失效，再读取词条。`presentHover` 生成工具栏与内容，`HoverCard` 负责绘制。详见 [P3.5 展示与渲染](Rendering.md)。义项优先级是显式锚点、词次记录、默认 `01`。有已编号义项与完全没有编号义项时，取释义的回退路径不同。形态分析先过滤到当前词条，若有仍合法的本次选择只显示该项，否则展示候选。这里只展示 `parents()` 提供的父节点摘要，不负责推导范式。改动默认义项时请对照 `lesson.occurrenceSense`，当前两个地方都含类似判断。
 
-异步加载期间鼠标可能已离开。`ReaderHover.leave` 可以取消尚未打开的请求，`scheduleHide` 给鼠标从单词移到卡片留出 220ms，`keepOpen` 撤销关闭计时。主类 `removePopover` 还会递增 `cardVersion`，让已经开始的文件读取即使晚到也不能重新挂上旧卡。`dispose` 清理时序状态，实际移除节点仍由宿主完成。调整打开延迟看 `enterWord`，调整关闭宽限看 `ReaderHover`，不要把两者都改成一个全局延迟。
+异步加载期间鼠标可能已离开。`ReaderHover.leave` 可以取消尚未打开的请求，`scheduleHide` 给鼠标从单词移到卡片留出 220ms，`keepOpen` 撤销关闭计时。主类 `removePopover` 委托 `HoverCard.remove()` 递增卡片版本，让已经开始的文件读取即使晚到也不能重新挂上旧卡。`dispose` 清理时序状态，实际移除节点由 `HoverCard` 完成。调整打开延迟看 `enterWord`，调整关闭宽限看 `ReaderHover`，不要把两者都改成一个全局延迟。
 
 ## 定位、样式和视图范围
 

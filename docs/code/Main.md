@@ -38,12 +38,12 @@ Mousa.onload()
 | `readingDB`, `dataVersion` | `loadReading` 发布完整快照；视图读快照 | 较慢的旧请求可能覆盖新索引 |
 | `sections`, `refreshEditor` | 后处理器登记绘制函数；桥提供编辑器失效通知 | 只更新数据库不会让现有视图自动重画 |
 | `blocks`, `intents` | `renderReading` 及 `enterWord` 以 DOM 元素作为 WeakMap 键 | 同形词不能仅用字符串恢复它所在的那一处 |
-| `_popover`, `cardAnchor`, `cardVersion`, `hover` | 主类创建节点并校验异步结果；`ReaderHover` 管计时 | 清 DOM 和取消异步任务是两个动作 |
+| `_popover`, `hoverCard`, `hover` | `HoverCard` 持有锚点与展示版本；`ReaderHover` 管计时，`_popover` 只读 | 清 DOM 和取消异步任务是两个动作 |
 | `timer`, `running`, `again` | `schedule` 合并短时间事件；`refresh` 串行执行 | 同时写汇总或丢掉运行中到达的更新 |
 | `rebuildPending`, `reportPending` | 改名或手动命令标志；下一轮 `refresh` 消费 | 普通刷新与来源重建不再可区分 |
 | `readingStopped`, `readingCleanups` | 卸载回调关闭后续结果并恢复已有片段 | 已卸载插件可能重新在旧页面插入节点 |
 
-`dataVersion` 防的是索引请求乱序，`cardVersion` 防的是悬浮卡片乱序，`running` 防的是写入重叠。三个问题看起来都是「异步」，但拿一个全局锁把它们合起来会让悬浮操作被全库扫描阻塞。
+`dataVersion` 防的是索引请求乱序，`HoverCard.version` 防的是悬浮卡片乱序，`running` 防的是写入重叠。三个问题看起来都是「异步」，但拿一个全局锁把它们合起来会让悬浮操作被全库扫描阻塞。
 
 ## 入口附近的工具函数和宿主边界
 
