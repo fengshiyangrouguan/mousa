@@ -1,5 +1,8 @@
 import type { DocumentDraft } from "../../application/document-session";
-import { workspaceSpace } from "../../application/workspace-morphology";
+import {
+  workspaceOwner,
+  workspaceSpace,
+} from "../../application/workspace-morphology";
 import { workspaceTags } from "../../adapters/markdown/workspace-tags";
 import { coordinateKey, type Coordinate } from "../../domain/morphology/space";
 import { isOpenList } from "../../domain/morphology/record-draft";
@@ -43,12 +46,17 @@ export class WorkspacePanel {
     const { tags, warning } = workspaceTags(draft.text);
     const { registry, name } = this.context;
     const parts = registry.partIds.filter((id) => tags.has(name(id)));
-    const hidden = draft.editedParts.filter((id) => !parts.includes(id));
+    const owners = new Set(draft.editedParts);
+    for (const space of draft.original.morphology?.spaces ?? []) {
+      const owner = workspaceOwner(registry, space);
+      if (owner) owners.add(owner);
+    }
+    const hidden = [...owners].filter((id) => !parts.includes(id));
     this.warning.setText(
       [
         warning,
         hidden.length
-          ? `已保留 ${hidden.map((id) => "#" + name(id)).join("、")} 的草稿，重新添加标签即可恢复。`
+          ? `已保留 ${hidden.map((id) => "#" + name(id)).join("、")} 的记录，重新添加标签即可恢复。`
           : "",
       ]
         .filter(Boolean)
@@ -139,7 +147,10 @@ export class WorkspacePanel {
         current.key,
         (key) => state.forms.set(part, key),
       );
-    const space = workspaceSpace(registry, part, current.template.id);
+    const preview = workspaceSpace(registry, part, current.template.id);
+    const space =
+      draft.original.morphology?.spaces.find((s) => s.id === preview.id) ??
+      preview;
     const { layout, axes } = current.template;
     const focus = state.focus.get(space.id) ?? {};
     state.focus.set(space.id, focus);
@@ -160,8 +171,11 @@ export class WorkspacePanel {
     const previous = draft.form(part, space.id);
     const field = body.createEl("label", { text: "填入词形 " });
     const pattern = field.createEl("input", { type: "text" });
-    pattern.value = previous?.pattern ?? this.initial;
     const open = isOpenList(space);
+    // 无坐标的开放表以实际输入作为录入信号；浏览时只给占位提示。
+    const initial = open ? "" : this.initial;
+    pattern.value = previous?.pattern ?? initial;
+    pattern.placeholder = this.initial;
     const note = open
       ? body
           .createEl("label", { text: " 分析 " })
@@ -174,7 +188,7 @@ export class WorkspacePanel {
     const grid = body.createDiv();
     grid.style.cssText = "overflow:auto;max-height:26vh";
     const update = () => {
-      if (!selected.size && pattern.value === this.initial && !note?.value)
+      if (!selected.size && pattern.value === initial && !note?.value)
         draft.clearForm(part, space.id);
       else
         draft.setForm(part, {
@@ -187,7 +201,11 @@ export class WorkspacePanel {
     };
     pattern.oninput = update;
     if (note) note.oninput = update;
-    if (open) return;
+    if (open) {
+      if (space.cells.length)
+        renderMorphology(grid, { spaces: [space] }, labels);
+      return;
+    }
     renderMorphology(grid, { spaces: [space] }, labels, {
       focus,
       draftPattern: () => pattern.value,

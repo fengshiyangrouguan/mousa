@@ -98,6 +98,15 @@ export class DocumentPane {
       }
     };
   }
+  /** 保存前同步读取编辑器，不能依赖尚在队列中的输入事件。 */
+  snapshot() {
+    if (this.busy || this.closed || !this.active)
+      throw Error("请等待词条载入完成");
+    if (this.list.value !== this.session.current?.original.id)
+      throw Error("请清空检索或明确选择要保存的词条");
+    this.refresh();
+    return this.session.current!;
+  }
   private get active() {
     const target = this.session.current;
     return target && this.views.get(target.original.id);

@@ -1,3 +1,4 @@
+import { LabNotes } from "./notes";
 import { WorkspacePanel } from "../../src/ui/morphology/workspace-panel";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
 import { registerNoteMenu } from "../../src/adapters/obsidian/note-callout";
@@ -9,7 +10,7 @@ import {
 } from "../../src/ui/lexicon/document-pane";
 import { DocumentSession } from "../../src/application/document-session";
 
-// 只用内存样例验证候选切换，不把试读课文当作真实词条，更不读取用户的词典。
+// 首次打开时用内存样例，明确点击保存后才生成实验文件。
 const examples: Candidate[] = [
   {
     id: "new",
@@ -34,6 +35,34 @@ const examples: Candidate[] = [
     text: "# γεωργός\n\n#名词 #阳性\n\n## 释义\n\n**01**　释义：农夫<br>\n英文释义：farmer ^sense-01\n",
   },
 ];
+/** 用宿主的确认框代替浏览器 confirm；按 Esc 与返回均不得触发提交。 */
+class ConfirmDiscard extends Modal {
+  accepted = false;
+  constructor(
+    app: MarkdownView["app"],
+    private done: (value: boolean) => void,
+  ) {
+    super(app);
+  }
+  onOpen() {
+    this.setTitle("还有其他未保存的候选");
+    this.contentEl.createEl("p", {
+      text: "继续将只保存当前词条，其他候选的修改会被放弃。",
+    });
+    this.contentEl.createEl("button", { text: "返回编辑" }).onclick = () =>
+      this.close();
+    this.contentEl.createEl("button", {
+      text: "仅保存当前词条",
+      cls: "mod-cta",
+    }).onclick = () => {
+      this.accepted = true;
+      this.close();
+    };
+  }
+  onClose() {
+    this.done(this.accepted);
+  }
+}
 class Probe extends Modal {
   private closed = false;
   private pane?: DocumentPane;
@@ -52,7 +81,17 @@ class Probe extends Modal {
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.5.0 · 词条工作台（仅内存）");
+    this.setTitle("P5.5 · Lab 0.6.0 · 词条工作台");
+    void this.start().catch((error) =>
+      this.contentEl.createEl("p", {
+        text: `载入实验词条失败：${String(error)}`,
+      }),
+    );
+  }
+  private async start() {
+    const notes = new LabNotes(this.app);
+    const candidates = await notes.load(examples);
+    if (this.closed) return;
     const session = new DocumentSession({
       path: this.origin.file!.path,
       sentence:
@@ -73,12 +112,39 @@ class Probe extends Modal {
       body,
       this.source,
       session,
-      examples,
+      candidates,
       (draft) => panel.update(draft),
     ));
     this.contentEl.createEl("button", { text: "取消并核对原文" }).onclick =
       () => this.close();
-    void pane.show(examples[1]);
+    const save = this.contentEl.createEl("button", {
+      text: "保存当前实验词条",
+      cls: "mod-cta",
+    });
+    save.disabled = true;
+    save.onclick = async () => {
+      try {
+        const draft = pane.snapshot();
+        if (session.otherChanges.length) {
+          const ok = await new Promise<boolean>((resolve) =>
+            new ConfirmDiscard(this.app, resolve).open(),
+          );
+          if (!ok || this.closed || pane.snapshot() !== draft) return;
+        }
+        save.disabled = true;
+        this.contentEl.inert = true;
+        const path = await notes.save(draft);
+        new Notice(`已保存 ${path}`);
+        this.close();
+      } catch (error) {
+        new Notice(String(error));
+      } finally {
+        this.contentEl.inert = false;
+        save.disabled = false;
+      }
+    };
+    await pane.show(candidates[1]);
+    save.disabled = false;
   }
   refresh() {
     this.pane?.refresh();

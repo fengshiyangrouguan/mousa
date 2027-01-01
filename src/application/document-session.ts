@@ -1,3 +1,4 @@
+import type { MorphologyData } from "../domain/morphology/data";
 import type { FormDraft } from "../domain/morphology/record-draft";
 
 /** 没有原句表示从独立词条进入，不得凭空补造课文事件。 */
@@ -13,6 +14,7 @@ export interface DocumentTarget {
   readonly id: string;
   readonly text: string;
   readonly senseId?: string;
+  readonly morphology?: MorphologyData;
 }
 
 /** 每一个候选独占自己的正文和格位。原生编辑器负责撤销历史，会话不复制编辑器对象。 */
@@ -41,6 +43,11 @@ export class DocumentDraft {
     const page = this.pages.get(tag);
     page?.delete(spaceId);
     if (!page?.size) this.pages.delete(tag);
+  }
+  /** 提交只枚举实际输入，不遍历用户曾经打开的所有表格。 */
+  *edits() {
+    for (const [part, page] of this.pages)
+      for (const form of page.values()) yield { part, form };
   }
   get dirty() {
     return (

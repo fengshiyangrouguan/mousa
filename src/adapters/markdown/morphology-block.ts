@@ -109,13 +109,18 @@ export function editMorphology(
   snapshot: string,
   current: string,
   registry: TemplateRegistry,
-  edit: (draft: MorphologyData) => void,
+  edit: (draft: {
+    spaces: MorphologyData["spaces"][number][];
+    views?: MorphologyData["views"];
+  }) => void,
 ): string {
   if (snapshot !== current) throw Error("笔记已变化，请重新打开后再保存");
   const block = locateMorphology(current);
   if (!block) throw Error("找不到形态块，不能自动转换旧笔记或重建丢失的数据");
   const old = current.slice(block.from, block.to);
-  const draft = decodeMorphology(old, registry);
+  const decoded = decodeMorphology(old, registry);
+  // 只允许事务回调在副本上追加空间，快照仍保持只读契约。
+  const draft = { ...decoded, spaces: [...decoded.spaces] };
   const before = encodeMorphology(draft, registry);
   const outcome: unknown = edit(draft);
   if (outcome instanceof Promise) throw Error("形态编辑必须同步完成");
