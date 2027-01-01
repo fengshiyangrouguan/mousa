@@ -358,7 +358,7 @@ lemma: εἰμί
     assert.equal((await plugin.index()).resolve("λύεται", block, 1).label, "");
     for (const [i, v] of ["中动", "被动"].entries()) {
       await atWord(lesson, "λύεται", i ? lesson.raw.indexOf("λύεται") + 1 : 0);
-      set("分析", `现在 · ${v} · 直陈式 · 第三人称 · 单数`);
+      set("本次分析", `现在 · ${v} · 直陈式 · 第三人称 · 单数`);
       await ok();
       assert(
         (await plugin.index())
@@ -709,6 +709,45 @@ lemma: εἰμί
   await plugin.showPopover(mark);
   assert.match(plugin._popover.textContent, /οἶκον → οἶκος/);
   assert.match(plugin._popover.textContent, /宾格.*单数/);
+  // 从已录入格位直接纠错。取消原格本身不允许删除；一旦移动，所有旧引用必须仍可解析。
+  {
+    const lesson = await paste("录错格", "λόγον λόγον.");
+    const id = lesson.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
+    await atWord(lesson, "λόγον");
+    set("词典形", "λόγος");
+    set("性", "通性");
+    set("变格法", "第二变格法");
+    set("释义", "话语");
+    slot("主格 · 单数");
+    await ok();
+    const item = files.get("02 Lexicon/λόγος.md");
+    const second = lesson.raw.indexOf("λόγον") + 1;
+    await atWord(lesson, "λόγον", second);
+    await ok();
+    const old = item.raw;
+    await atWord(lesson, "λόγον", second);
+    assert.equal(control("释义").value, "话语");
+    assert.equal(control("性").selectedOptions[0].textContent, "通性");
+    set("性", "阳性");
+    slot("主格 · 单数");
+    await assert.rejects(ok(), /改格/);
+    assert.equal(item.raw, old);
+    slot("宾格 · 单数");
+    assert.match(box.textContent, /2 条/);
+    await ok();
+    const idx = await plugin.index();
+    assert.equal(idx.get("λόγον").length, 1);
+    for (const n of [1, 2])
+      assert.equal(idx.resolve("λόγον", id, n).label, "宾格 · 单数");
+    const hit = idx.get("λόγον")[0];
+    assert.equal(hit.entry.structured.origins.get(hit.ref)[4], 1);
+    assert.equal(hit.entry.structured.gender, "阳性");
+    assert.equal(item.raw.match(/mousa:first/g).length, 2);
+    assert(!item.raw.includes("nominative"));
+    files.delete(item.path);
+    files.delete(lesson.path);
+    console.log("PASS: 同一张表改格保留首见和其他词次、属性载入和更正");
+  }
   // 新添同形格位不能覆盖原来的词次，也不应该更改原来保存的格位。
   {
     const lesson = await paste("同形补格", "δῶρον δῶρον.");
@@ -717,9 +756,14 @@ lemma: εἰμί
     slot("主格 · 单数");
     await ok();
     await atWord(lesson, "δῶρον", lesson.raw.indexOf("δῶρον") + 1);
-    await [...box.querySelectorAll("button")]
-      .find((b) => b.textContent === "补充同形格位")
-      .onclick();
+    assert.equal(control("词典形").value, "δῶρον");
+    assert(!box.textContent.includes("补充同形格位"));
+    assert.equal(
+      box
+        .querySelector('[aria-label="主格 · 单数"]')
+        .getAttribute("aria-pressed"),
+      "true",
+    );
     set("填入词形", "δῶρα");
     slot("宾格 · 单数");
     await assert.rejects(ok(), /不能匹配/);
@@ -730,6 +774,13 @@ lemma: εἰμί
     assert.equal(idx.resolve("δῶρον", id, 1).label, "主格 · 单数");
     assert.equal(idx.resolve("δῶρον", id, 2).label, "宾格 · 单数");
     assert.equal(idx.get("δῶρα").length, 0);
+    // 两个格已存在，直接点另一个已填格只重绑本句，不移动词典事实。
+    await atWord(lesson, "δῶρον");
+    slot("宾格 · 单数");
+    await ok();
+    const rebound = await plugin.index();
+    assert.equal(rebound.get("δῶρον").length, 2);
+    assert.equal(rebound.resolve("δῶρον", id, 1).label, "宾格 · 单数");
     files.delete("02 Lexicon/δῶρον.md");
     files.delete(lesson.path);
     console.log("PASS: 已知词补同形格位、错误拼写不落盘、保留前一次消歧");
@@ -811,6 +862,11 @@ lemma: εἰμί
     await ok();
     const item = files.get("02 Lexicon/οὐ.md");
     assert.match(item.raw, /note: 元音前/);
+    await atWord(first, "οὐκ");
+    assert.equal(control("分析").value, "元音前");
+    set("分析", "修订说明");
+    await ok();
+    assert.match(item.raw, /note: 修订说明/);
     assert(!item.raw.includes("补充词形"));
     assert.equal(item.raw.match(/mousa:first/g).length, 2);
     await atWord(first, "οὐ ", first.raw.indexOf("οὐκ") + 1);

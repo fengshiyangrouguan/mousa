@@ -30,7 +30,7 @@
 
 [projectSpace](../../src/domain/morphology/projection.ts) 不接收焦点时只返回已学习的高维切片。编辑器传入 `focus` 后，生成器先检查固定轴是否完整、取值是否合法，再给出当前切片，即使它没有任何记录。用户浏览十种时态与语态组合，不会因此产生十张空表。
 
-[renderMorphology](../../src/ui/morphology/table-renderer.ts) 的第四个参数 `GridInteraction` 是可选的。没有它就只读；有它时，空格位上的按钮捕获完整坐标。`selected` 决定按钮是否勾选，`toggle` 负责更新外层选择集合。集合的键按 `analysisOrder` 组织，只在当前弹窗中使用，不作为持久化 ID。切片改变时旧 DOM 被替换，但集合还在，因而选择能恢复。未选格位显示 `＋`。勾选后，填入词形为空时显示 `✓`，有内容时用选中底色和粗体预览实际拼写。`previewSelection` 在输入时只刷新当前切片的已选按钮；切回其他切片时从 `draftPattern()` 读取最新输入。已保存的词形是普通文本，输入时不会被覆盖。按钮保留 `aria-pressed` 状态。
+[renderMorphology](../../src/ui/morphology/table-renderer.ts) 的第四个参数 `GridInteraction` 是可选的。没有它就只读；有它时，空格位上的按钮捕获完整坐标。`selected` 决定按钮是否勾选，`toggle` 负责更新外层选择集合。集合的键按 `analysisOrder` 组织，只在当前弹窗中使用，不作为持久化 ID。切片改变时旧 DOM 被替换，但集合还在，因而选择能恢复。未选格位显示 `＋`。勾选后，填入词形为空时显示 `✓`，有内容时用选中底色和粗体预览实际拼写。`previewSelection` 在输入时只刷新当前切片的已选按钮；切回其他切片时从 `draftPattern()` 读取最新输入。独立补写时已填词形只读。课文编辑时，当前词形对应的格位可以直接点选，其他词形仍然只读。按钮保留 `aria-pressed` 状态。
 
 ## 哪一层决定是否生成记录
 

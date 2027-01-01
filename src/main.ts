@@ -1,6 +1,5 @@
-import { isOpenList } from "./domain/morphology/record-draft";
 import { readingIndex } from "./application/reading-index";
-import { bindingFields } from "./ui/reading/binding-fields";
+
 import { lessonEntry } from "./adapters/markdown/lesson-entry";
 import { mountMorphologyEditor } from "./ui/morphology/table-editor";
 import { greekContext } from "./languages/ancient-greek/pack";
@@ -1439,53 +1438,19 @@ export default class Mousa extends Plugin {
         info.textContent = "旧格式只读或词条无法解析，请检查并迁移后再编辑。";
         return;
       }
-      info.textContent = [entry.pos, data.gender, data.declension]
-        .filter(Boolean)
-        .join(" · ");
-      const matches = hits.filter((h) => h.entry === entry);
-      const panel = b.contentEl.createEl("fieldset");
-      panel.addClass("mousa-fields");
-      const choice = bindingFields(
-        panel,
-        data,
-        matches,
-        entry.occurrences.find(sameOccurrence(row.id, w)),
-      );
-      const appendForm = () =>
-        mountMorphologyEditor(
-          b,
-          editorContext,
-          {
-            kind: "append",
-            spaces: data.lexeme.morphology,
-            save: (draft) =>
-              commit({ kind: "existing", name, data, draft, sense: choice() }),
-          },
-          initialForm,
-        );
-      if (!matches.length) {
-        appendForm();
-        return;
-      }
-      const actions = b.contentEl.createEl("div");
-      actions.addClass("mousa-card-actions");
-      // 同形补录与已有格位消歧是互斥动作。保留义项草稿，但不要同时显示两个「分析」控件。
-      if (data.lexeme.morphology.some((s) => !isOpenList(s)))
-        actions.append(
-          b.button(
-            "补充同形格位",
-            async () => {
-              actions.remove();
-              panel.querySelector("select")!.parentElement!.hidden = true;
-              appendForm();
-            },
-            true,
-          ),
-        );
-      actions.append(
-        b.button("保存本次关联", async () =>
-          commit({ kind: "existing", name, data, sense: choice() }),
-        ),
+      const prior = entry.occurrences.find(sameOccurrence(row.id, w));
+      mountMorphologyEditor(
+        b,
+        editorContext,
+        {
+          kind: "edit",
+          data,
+          hits: hits.filter((h) => h.entry === entry),
+          prior,
+          save: (changes) =>
+            commit({ kind: "existing", name, data, ...changes }),
+        },
+        initialForm,
       );
     };
     // 动态缩小原下拉框的候选范围。检索本身不指定词条，避免同形多解时误存第一项。

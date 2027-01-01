@@ -13,6 +13,10 @@ export interface GridInteraction {
   draftPattern: () => string;
   selected: (coordinate: Coordinate) => boolean;
   toggle: (coordinate: Coordinate) => void;
+  // 只有当前词形的已填格可交互；其他词形仍是普通文本，防止误覆盖。
+  saved?: (
+    coordinate: Coordinate,
+  ) => { active: boolean; removed: boolean; choose: () => void } | undefined;
 }
 
 /** 按钮点击、切片重绘和输入事件共享预览规则。粗体让草稿与已存文本不只靠底色区分。 */
@@ -25,7 +29,7 @@ function showSelection(button: HTMLButtonElement, pattern: string) {
 /** 只刷新当前切片的已选按钮，不重建表格，也不触碰已保存的单元格。 */
 export function previewSelection(grid: HTMLElement, pattern: string) {
   for (const button of grid.querySelectorAll<HTMLButtonElement>(
-    'button[aria-pressed="true"]',
+    'button[aria-pressed="true"]:not([data-saved])',
   ))
     showSelection(button, pattern);
 }
@@ -81,6 +85,20 @@ export function renderMorphology(
       const cell = space.get(coordinate);
       const td = add(tr, "td", cell?.pattern ?? "");
       if (cell?.note) td.title = cell.note;
+      const saved = cell && interaction?.saved?.(coordinate);
+      if (saved) {
+        td.textContent = "";
+        const button = add(td, "button", saved.removed ? "＋" : cell!.pattern);
+        button.type = "button";
+        button.setAttribute(
+          "aria-label",
+          formatCoordinate(space.template, coordinate, labels),
+        );
+        button.setAttribute("aria-pressed", String(saved.active));
+        button.dataset.saved = "true";
+        button.classList.toggle("mod-cta", saved.active);
+        button.onclick = saved.choose;
+      }
       if (interaction && !cell) {
         const button = add(td, "button");
         button.type = "button";

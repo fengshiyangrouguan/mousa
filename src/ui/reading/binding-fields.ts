@@ -9,7 +9,7 @@ export function bindingFields(
   prior?: { label: string; sense?: string },
 ) {
   const field = (title: string) => panel.createEl("label", { text: title });
-  const form = hits.length ? field("分析").createEl("select") : undefined;
+  const form = hits.length ? field("本次分析").createEl("select") : undefined;
   if (form) {
     if (hits.length > 1)
       form.createEl("option", {
@@ -19,6 +19,8 @@ export function bindingFields(
     for (const h of hits)
       form.createEl("option", { text: h.label, value: h.ref! });
     if (prior?.label) form.value = prior.label;
+    // 单解直接标在格位表中，不展示永远只有一个选项的下拉框。
+    form.parentElement!.hidden = hits.length === 1;
   }
   const sense = field("本次义项").createEl("select");
   const drafts = new Map<string, { zh: string; en: string }>();
@@ -43,7 +45,7 @@ export function bindingFields(
   };
   sense.onchange = load;
   load();
-  return () => {
+  const read = () => {
     if ((form && form.selectedIndex < 0) || !sense.value)
       throw Error("原有关联失效，请重新选择");
     return {
@@ -53,4 +55,5 @@ export function bindingFields(
       ref: form?.value ?? "",
     };
   };
+  return { read, form };
 }

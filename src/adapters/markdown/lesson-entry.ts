@@ -1,3 +1,4 @@
+import { correctCell, updateProperties } from "./correct-cell";
 import { createLexeme } from "../../domain/lexicon/lexeme";
 import type { Properties } from "../../domain/lexicon/properties";
 import {
@@ -42,6 +43,14 @@ export function newEntryMarkdown(entry: NewEntry, draft: FormDraft) {
   return structuredEntry(lexeme, registry, entry.gloss);
 }
 export type SenseDraft = { id: string; zh: string; en: string; ref: string };
+export interface ExistingChanges {
+  sense: SenseDraft;
+  properties?: Properties;
+  draft?: FormDraft;
+  // 用户从表中取消了原格并且选择了唯一空格时，才需要迁移旧地址。
+  moveFrom?: string;
+  variantNote?: string;
+}
 type Action =
   | {
       kind: "create";
@@ -50,13 +59,11 @@ type Action =
       status: string;
       day: string;
     }
-  | {
+  | (ExistingChanges & {
       kind: "existing";
       name: string;
       data: StructuredReading;
-      sense: SenseDraft;
-      draft?: FormDraft;
-    };
+    });
 /** 在内存中一次组成完整文本，成功后宿主只提交一次。旧词次选中的格位和本次新增的格位是不同事实。 */
 export function lessonEntry(
   action: Action,
@@ -88,7 +95,23 @@ export function lessonEntry(
     sense = edited.id;
     raw = edited.raw;
     const draft = action.draft;
-    if (draft)
+    if (action.properties) raw = updateProperties(raw, data, action.properties);
+    if (action.moveFrom) {
+      const original = data.facts.get(action.moveFrom);
+      if (
+        !original ||
+        !draft ||
+        draft.spaceId !== original.spaceId ||
+        draft.coordinates.length !== 1 ||
+        draft.pattern !== original.cell.pattern
+      )
+        throw Error("改格时请保留原词形并选择一个空格");
+      raw = correctCell(raw, data, action.moveFrom, draft.coordinates[0]);
+    } else if (action.variantNote !== undefined) {
+      const fact = data.facts.get(s.ref);
+      if (!fact || draft) throw Error("请先选择已录入的异形");
+      raw = correctCell(raw, data, s.ref, fact.coordinate, action.variantNote);
+    } else if (draft)
       raw = editMorphology(raw, raw, greekContext().registry, (d) => {
         if (recordDraft(d.spaces, draft, greekSpellings) === "covered")
           throw Error("已有词形，请直接绑定");
