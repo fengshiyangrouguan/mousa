@@ -26,6 +26,10 @@ import { senses } from "../../src/adapters/markdown/senses";
 /** 实验目录与正式词典没有共同的查找路径。仅处理由实验插件创建、带专用前缀的文件。 */
 const folder = "Moûsa Lab 词条";
 const prefix = "Lab - ";
+export function isLabEntry(path?: string) {
+  if (!path?.startsWith(`${folder}/${prefix}`)) return false;
+  return path.endsWith(".md") && path.split("/").length === 2;
+}
 interface Snapshot {
   raw: string;
   file?: TFile;
@@ -41,7 +45,23 @@ const pathFor = (lemma: string) => `${folder}/${prefix}${lemma}.md`;
 export class LabNotes {
   readonly index: NoteHit[] = [];
   private snapshots = new Map<string, Snapshot>();
-  constructor(private app: App) {}
+  constructor(
+    private app: App,
+    private readonly entryPath?: string,
+  ) {}
+  // 页内打开时，所有可见副本都必须与读取的磁盘快照一致。不能仅因为当前
+  // 窗格是调用者就忽略另一个还在等待自动保存的编辑器。
+  private checkBuffers(file: TFile, raw: string) {
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      const view = leaf.view as { file?: TFile; getViewData?: () => string };
+      if (view.file !== file) continue;
+      if (
+        view.getViewData?.().replace(/\r\n/g, "\n") !==
+        raw.replace(/\r\n/g, "\n")
+      )
+        throw Error("词条有尚未同步的修改，请先保存并重新打开工作台");
+    }
+  }
   async load(seeds: Candidate[]) {
     this.index.length = 0;
     this.snapshots.clear();
@@ -50,11 +70,13 @@ export class LabNotes {
     const files = vault
       .getMarkdownFiles()
       .filter(
-        (f) => f.parent?.path === folder && f.basename.startsWith(prefix),
+        (f) =>
+          isLabEntry(f.path) && (!this.entryPath || this.entryPath === f.path),
       );
     const loadOne = async (seed: Candidate, file?: TFile) => {
       const path = file?.path ?? (seed.isNew ? undefined : pathFor(seed.label));
       const raw = file ? await vault.read(file) : seed.text;
+      if (file && this.entryPath) this.checkBuffers(file, raw);
       const note = loadWorkspaceNote(
         raw,
         greekContext().registry,
@@ -93,7 +115,7 @@ export class LabNotes {
           senses(note.text)[0]?.id,
       });
     };
-    for (const seed of seeds)
+    for (const seed of this.entryPath ? [] : seeds)
       await loadOne(
         seed,
         seed.isNew
@@ -115,6 +137,8 @@ export class LabNotes {
     return this.write(entry, match.note.path, clearOccurrence(entry.raw, at));
   }
   async save(draft: DocumentDraft, binding?: BindingRequest) {
+    if (this.entryPath && (binding || this.entryPath !== draft.original.id))
+      throw Error("独立词条不能写入其他目标或创建课文关联");
     const entry = this.snapshots.get(draft.original.id);
     if (!entry) throw Error("候选已失效");
     const path = entry.path ?? pathFor(lemmaOf(draft.text));
@@ -160,14 +184,9 @@ export class LabNotes {
       const file = entry.file;
       if (file.path !== path || vault.getFileByPath(path) !== file)
         throw Error("词条已改名或被替换，停止保存");
-      // 外部编辑器可能还在等待防抖写盘，不能只比较磁盘内容。
-      if (
-        workspace
-          .getLeavesOfType("markdown")
-          .some((leaf) => (leaf.view as { file?: TFile }).file === file)
-      )
-        throw Error("请先关闭单独打开的实验词条，再保存草稿");
+      this.checkBuffers(file, entry.raw);
       await vault.process(file, (current) => {
+        this.checkBuffers(file, entry.raw);
         check?.();
         if (file.path !== path || current !== entry.raw)
           throw Error("原文已变化，未覆盖文件，草稿仍在");

@@ -49,7 +49,13 @@ export class DocumentPane {
     const list = (this.list = toolbar.createEl("select"));
     list.setAttribute("aria-label", "关联词条");
     const choice = (this.selectSense = toolbar.createEl("select"));
-    choice.setAttribute("aria-label", "本次义项");
+    choice.setAttribute(
+      "aria-label",
+      session.reading ? "本次义项" : "定位义项",
+    );
+    // 独立词条没有关联目标。保留义项导航和新增按钮，共用后面的正文编辑会话。
+    if (!session.reading && candidates.length === 1)
+      search.hidden = list.hidden = true;
     this.add = toolbar.createEl("button", { text: "新增义项" });
     this.message = root.createDiv();
     this.container = root.createDiv();

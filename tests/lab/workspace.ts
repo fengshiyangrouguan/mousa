@@ -4,7 +4,8 @@ import type { Analysis } from "../../src/adapters/markdown/workspace-reading";
 import { tokens } from "../../src/legacy/core";
 import { formKey } from "../../src/languages/ancient-greek/normalization";
 import { legacySample } from "./legacy-sample";
-import { LabNotes } from "./notes";
+import { registerEntryPage } from "./entry-page";
+import { LabNotes, isLabEntry } from "./notes";
 import { WorkspacePanel } from "../../src/ui/morphology/workspace-panel";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
 import { registerNoteMenu } from "../../src/adapters/obsidian/note-callout";
@@ -106,6 +107,8 @@ class PickAnalysis extends Modal {
 }
 class Probe extends Modal {
   private closed = false;
+  private savedEntry = false;
+  private readonly entryPath?: string;
   private pane?: DocumentPane;
   // 只读快照用于验证；关闭后绝不以旧快照覆盖文件或恢复用户的其他编辑。
   private readonly origin;
@@ -115,6 +118,8 @@ class Probe extends Modal {
     private at?: PassageWord,
   ) {
     super(source.app);
+    if (!at && isLabEntry(source.file?.path))
+      this.entryPath = source.file!.path;
     this.origin = {
       text: source.getViewData(),
       file: source.file,
@@ -130,7 +135,7 @@ class Probe extends Modal {
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.10.0 · 词条工作台");
+    this.setTitle("P5.5 · Lab 0.11.0 · 词条工作台");
     void this.start().catch((error) =>
       this.contentEl.createEl("p", {
         text: `载入实验词条失败：${String(error)}`,
@@ -138,7 +143,7 @@ class Probe extends Modal {
     );
   }
   private async start() {
-    const notes = new LabNotes(this.app);
+    const notes = new LabNotes(this.app, this.entryPath);
     const at = this.at;
     const initial =
       at?.form
@@ -154,7 +159,16 @@ class Probe extends Modal {
     );
     if (this.closed) return;
     const session = new DocumentSession(at);
-    let selected: Candidate | undefined = candidates[1];
+    let selected: Candidate | undefined = this.entryPath
+      ? candidates[0]
+      : candidates[1];
+    if (
+      this.entryPath &&
+      (!selected ||
+        this.source.file?.path !== this.entryPath ||
+        this.source.getViewData() !== this.origin.text)
+    )
+      throw Error("词条已变化，请重新打开");
     if (at) {
       const { chosen, candidates: hits } = resolveWord(notes.index, at);
       selected = chosen
@@ -187,7 +201,7 @@ class Probe extends Modal {
     const panel = new WorkspacePanel(
       this.contentEl,
       { ...greekContext(), formAxis: "mood" },
-      initial,
+      this.entryPath ? selected!.label : initial,
     );
     const pane = (this.pane = new DocumentPane(
       body,
@@ -196,10 +210,15 @@ class Probe extends Modal {
       candidates,
       (draft) => panel.update(draft),
     ));
-    this.contentEl.createEl("button", { text: "取消并核对原文" }).onclick =
-      () => this.close();
+    this.contentEl.createEl("button", {
+      text: this.entryPath ? "取消" : "取消并核对原文",
+    }).onclick = () => this.close();
     const save = this.contentEl.createEl("button", {
-      text: at ? "保存词条与本次关联" : "保存当前实验词条",
+      text: at
+        ? "保存词条与本次关联"
+        : this.entryPath
+          ? "保存词条"
+          : "保存当前实验词条",
       cls: "mod-cta",
     });
     save.disabled = true;
@@ -214,6 +233,13 @@ class Probe extends Modal {
         }
         save.disabled = true;
         this.contentEl.inert = true;
+        if (
+          this.entryPath &&
+          (this.source.leaf.view !== this.source ||
+            this.source.file !== this.origin.file ||
+            this.source.file?.path !== this.entryPath)
+        )
+          throw Error("原词条已关闭或切换");
         const path = await notes.save(
           draft,
           at
@@ -236,6 +262,7 @@ class Probe extends Modal {
             : undefined,
         );
         if (!path) return;
+        this.savedEntry = !!this.entryPath;
         new Notice(`已保存 ${path}`);
         this.close();
       } catch (error) {
@@ -266,7 +293,7 @@ class Probe extends Modal {
       !file ||
       source.leaf.view !== source ||
       source.file !== file ||
-      source.getViewData() !== text
+      (!this.savedEntry && source.getViewData() !== text)
     )
       throw new Error("源视图或正文已变动，未尝试覆盖");
     if (wasActive)
@@ -283,7 +310,7 @@ class Probe extends Modal {
       source.editor.setCursor(cursor);
       source.editor.scrollTo(scroll.left, scroll.top);
     }
-    if (this.at) return;
+    if (this.at || this.entryPath) return;
     // 给可能的延时自动保存留出时间。只比较，不回滚，避免掩盖实验失败。
     await new Promise((resolve) => window.setTimeout(resolve, 3200));
     const disk = await this.app.vault.read(file);
@@ -310,6 +337,7 @@ export default class WorkspaceLab extends Plugin {
       this.probe.open();
     };
     const reload = registerReader(this, launch, () => !!this.probe);
+    registerEntryPage(this, launch);
     this.register(() => this.probe?.close());
     this.registerEvent(
       this.app.workspace.on("editor-change", () => this.probe?.refresh()),

@@ -40,6 +40,7 @@ export function renderMorphology(
   data: MorphologyData,
   labels: Labels,
   interaction?: GridInteraction,
+  viewsOnly = false,
 ) {
   const label = (id: string, value?: string) =>
     featureLabel(labels, labels, id, value);
@@ -77,6 +78,10 @@ export function renderMorphology(
       ).scope = "row";
       add(row, "td", space.get(ref.coordinate)?.pattern ?? "");
     }
+  }
+  if (viewsOnly) {
+    el.replaceChildren(fragment);
+    return;
   }
   for (const space of data.spaces) {
     const { layout } = space.template;
