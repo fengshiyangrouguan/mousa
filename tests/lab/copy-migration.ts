@@ -13,7 +13,7 @@ import { editMorphology } from "../../src/adapters/markdown/morphology-block";
 import { moveReferences } from "../../src/adapters/markdown/move-references";
 import { referenceKey } from "../../src/domain/morphology/form-index";
 import { featureLabel } from "../../src/presentation/localization";
-import { workspaceFacts } from "../../src/adapters/markdown/workspace-reading";
+import { workspaceFacts } from "./workspace-reading";
 import {
   loadWorkspaceNote,
   saveWorkspaceNote,

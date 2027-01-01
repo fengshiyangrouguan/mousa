@@ -1,18 +1,24 @@
-import { loadWorkspaceNote, type WorkspaceRules } from "./workspace-save";
-import { referenceKey } from "../../domain/morphology/form-index";
-import { formatCoordinate } from "../../presentation/formatters/morphology";
-import { records, sameOccurrence } from "./word-records";
-import { originRecords } from "./origins";
-import { senses } from "./senses";
-import { writeOccurrence } from "./reading-binding";
-import { workspaceOwner } from "../../application/workspace-morphology";
-import type { ReadingContext } from "../../application/document-session";
+import {
+  loadWorkspaceNote,
+  type WorkspaceRules,
+} from "../../src/adapters/markdown/workspace-save";
+import { referenceKey } from "../../src/domain/morphology/form-index";
+import { formatCoordinate } from "../../src/presentation/formatters/morphology";
+import {
+  records,
+  sameOccurrence,
+} from "../../src/adapters/markdown/word-records";
+import { originRecords } from "../../src/adapters/markdown/origins";
+import { senses } from "../../src/adapters/markdown/senses";
+import { writeOccurrence } from "../../src/adapters/markdown/reading-binding";
+import { workspaceOwner } from "../../src/application/workspace-morphology";
+import type { ReadingContext } from "../../src/application/document-session";
 
 export type Occurrence = ReadingContext & { blockId: string };
 export interface Analysis {
   ref: string;
   label: string;
-  cell?: import("../../domain/morphology/data").CellReference;
+  cell?: import("../../src/domain/morphology/data").CellReference;
 }
 /** 先读保存后的格位再判断同形。候选来自实际拼写展开，不从词典形或检索转写猜测。 */
 export function workspaceFacts(

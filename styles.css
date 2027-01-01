@@ -259,44 +259,7 @@ body.css-settings-manager:not(.mousa-show-dual) .mousa-dual-cell {
 .mousa-structured-card textarea.mousa-analysis:read-only { background: var(--background-secondary); color: var(--text-muted); }
 .mousa-structured-card .mousa-card-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
-/* 构词关系栏只继承正文的手稿字体和主题色；不改标题、属性区或编辑器中的笔记文字。 */
-.mousa-rel, .mousa-rel-picker {
-  --rel-ink: var(--text-muted);
-  --rel-line: var(--background-modifier-border);
-  --rel-font: var(--ms-body, var(--font-text));
-  font-family: var(--rel-font);
-}
-.mousa-rel {
-  display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 22px;
-  margin:12px auto 18px; padding:10px 0; border-block:1px solid var(--rel-line);
-  max-width:var(--file-line-width, 100%); font-size:var(--font-text-size);
-  user-select:none; line-height:1.45; text-align:left;
-}
-.mousa-rel-row, .mousa-rel-group, .mousa-rel-chip {
-  display:inline-flex; gap:6px; align-items:center; min-width:0; max-width:100%;
-}
-.mousa-rel-group {flex-wrap:wrap;}
-.mousa-rel-kind {font-size:.84em; letter-spacing:.1em; color:var(--rel-ink); flex-shrink:0;}
-.mousa-rel-chip {border:1px solid var(--rel-line);border-radius:5px;gap:0;background:var(--background-secondary);}
-.mousa-rel-chip.is-inherited {border-style:dashed; background:transparent;}
-.mousa-rel button, .mousa-rel-picker .mousa-rel-results button {
-  font:inherit; color:var(--text-normal); background:transparent; height:auto; min-height:1.55em;
-  padding:1px 6px; white-space:normal; overflow-wrap:anywhere; box-shadow:none; border:0; cursor:pointer;
-}
-.mousa-rel button {min-width:0;}
-.mousa-rel .mousa-rel-add, .mousa-rel-chip button + button { color:var(--rel-ink); flex-shrink:0; font-size:.88em; }
-.mousa-rel .mousa-rel-add {border:1px dashed var(--rel-line); padding:1px 5px;}
-.mousa-rel small, .mousa-rel-results small {margin-inline-start:6px;color:var(--rel-ink);font-size:.8em;}
-.mousa-rel button:is(:hover,:focus-visible), .mousa-rel-picker .mousa-rel-results button:enabled:is(:hover,:focus-visible) {
-  color:var(--text-accent);background:var(--background-modifier-hover);
-}
-.mousa-rel-picker :is(input,select,button) {font-family:var(--rel-font);}
-.mousa-rel-picker input {width:100%;font-size:1.06em;}
-.mousa-rel-picker label:not([hidden]) {display:flex; align-items:center; gap:10px; margin-block:10px; color:var(--rel-ink);}
-.mousa-rel-picker label input {width:auto;flex:1;min-width:0;}
-.mousa-rel-results {max-height:38vh; overflow-y:auto; margin-block:10px;}
-.mousa-rel-picker .mousa-rel-results button {display:flex; text-align:left; justify-content:flex-start; width:100%; padding:8px;}
-.mousa-rel-picker .mousa-rel-results button:disabled {opacity:.65;cursor:default;}
+/* 手动清理历史索引的确认按钮。 */
 .mousa-rel-actions {display:flex; justify-content:flex-end; gap:10px; margin-top:16px;}
 
 /* P5 双栏录入卡：只扩展标签和导航，不覆盖主题的正文、表格和按钮样式。 */

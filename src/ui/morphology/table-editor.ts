@@ -46,11 +46,6 @@ type Mode =
   | {
       kind: "create";
       save: (entry: NewEntry, draft: FormDraft) => Promise<void>;
-    }
-  | {
-      kind: "append";
-      spaces: readonly MorphologySpace[];
-      save: (draft: FormDraft) => Promise<void>;
     };
 
 /** 组件只产生录入意图。弹窗里的所有选择都在内存中，关闭或切换词性不触及文件。 */
@@ -79,10 +74,7 @@ export function mountMorphologyEditor(
   root.addClass("mousa-structured-card");
   const edit = mode.kind === "edit" ? mode : undefined;
   const existing = edit?.data.lexeme;
-  const lemma =
-    mode.kind === "append"
-      ? undefined
-      : box.input("词典形", existing?.lemma ?? initial);
+  const lemma = box.input("词典形", existing?.lemma ?? initial);
   // 标签是唯一的分类输入。旧文件首次打开时将 P5 已有的枚举显示为标签，
   // 保留用户添加的其他标签；保存后原有的高亮与汇总仍能读到主词性及固有属性。
   const tags = edit ? tagFields(edit.data.raw, false).tags : [];
@@ -97,17 +89,17 @@ export function mountMorphologyEditor(
       if (!tags.includes(text)) tags.push(text);
     }
   }
-  const tagBox = lemma ? root.createEl("label", { text: "标签" }) : undefined;
+  const tagBox = root.createEl("label", { text: "标签" });
   const error = root.createEl("small");
   error.addClass("mousa-tag-error");
-  const tagControl = tagBox
-    ? tagInput(tagBox, tags, error, () => reset())
-    : undefined;
-  // 新建和编辑都只有一个义项区。补格入口没有课文上下文，不创建新的义项。
-  const binding = lemma
-    ? bindingFields(root, edit?.data, edit?.hits ?? [], edit?.prior)
-    : undefined;
-  const current = () => edit?.data.facts.get(binding?.form?.value ?? "");
+  const tagControl = tagInput(tagBox, tags, error, () => reset());
+  const binding = bindingFields(
+    root,
+    edit?.data,
+    edit?.hits ?? [],
+    edit?.prior,
+  );
+  const current = () => edit?.data.facts.get(binding.form?.value ?? "");
   // 从词条装入原始表达式，例如 ἐστί(ν)*，不能用原句表层拼写覆盖它。
   const pattern = box.input("填入词形", current()?.cell.pattern ?? initial);
   let removed = "";
@@ -117,7 +109,7 @@ export function mountMorphologyEditor(
   feedback?.addClass("mousa-route");
   feedback?.setAttribute("aria-live", "polite");
   pattern.parentElement!.addClass("mousa-wide");
-  if (lemma && !existing) pattern.placeholder = "留空时使用词典形";
+  if (!existing) pattern.placeholder = "留空时使用词典形";
   const section = root.createEl("details");
   section.addClass("mousa-grid");
   section.open = true;
@@ -162,7 +154,7 @@ export function mountMorphologyEditor(
   }
   // 比较键与写入器一致。输入中括号尚未闭合时仅暂停判断，由保存入口作严格校验。
   function isPrototype() {
-    if (!lemma || !space.template.initialization) return false;
+    if (!space.template.initialization) return false;
     const text = pattern.value.trim();
     if (!text) return true;
     try {
@@ -218,7 +210,7 @@ export function mountMorphologyEditor(
       automatic ||
       (open
         ? "可填写这个词形的使用条件"
-        : (hit && !removed && edit?.data.labels.get(binding!.form!.value)) ||
+        : (hit && !removed && edit?.data.labels.get(binding.form!.value)) ||
           "点击 ＋ 选择格位，可多选");
   }
   function showSpace(target: MorphologySpace) {
@@ -278,7 +270,7 @@ export function mountMorphologyEditor(
               focus,
               draftPattern: () => pattern.value,
               saved: (at) => {
-                if (!existing || !binding?.form) return;
+                if (!existing || !binding.form) return;
                 const ref = referenceKey({
                   lexemeId: existing.id,
                   spaceId: space.id,
@@ -320,11 +312,9 @@ export function mountMorphologyEditor(
   }
   /** 从模板提取「形式」导航，语气是限定形式的一个坐标，不改变空间 ID。
    * 时态、语态和其余切片仍由 P5 表格的选择器生成，格位沿用原来的单击逻辑。 */
-  function navigate(spaces: readonly MorphologySpace[], focusHit: boolean) {
+  function navigate(spaces: readonly MorphologySpace[]) {
     spacesControl.replaceChildren();
-    const hit = focusHit
-      ? (current() ?? edit?.data.facts.get(edit.hits[0]?.ref ?? ""))
-      : undefined;
+    const hit = current() ?? edit?.data.facts.get(edit.hits[0]?.ref ?? "");
     const options = spaces.flatMap((s) => {
       const axis = s.template.axes.find(
         (a) => a.id === s.template.layout.formAxis,
@@ -363,12 +353,7 @@ export function mountMorphologyEditor(
     pick(Math.max(0, start));
   }
   function reset(requested?: string) {
-    if (mode.kind === "append") {
-      visible = true;
-      navigate(mode.spaces, true);
-      return;
-    }
-    const next = partsOf(tagControl!.values());
+    const next = partsOf(tagControl.values());
     // 添加性、变格法或自定义标签时不销毁已经选择的格位。
     if (!requested && visible && parts.join() === next.join()) return;
     parts = next;
@@ -429,7 +414,7 @@ export function mountMorphologyEditor(
       !workspaceOwner(registry, stored)
     )
       spaces.push(stored);
-    if (binding?.form)
+    if (binding.form)
       binding.form.onchange = () => {
         const item = current();
         pattern.value = item?.cell.pattern ?? initial;
@@ -438,14 +423,13 @@ export function mountMorphologyEditor(
         reset(part && parts.includes(part) ? part : partId);
         analysis.value = item?.cell.note ?? "";
       };
-    navigate(spaces, true);
+    navigate(spaces);
   }
   // 实时预览原型只更新视图。切换词性或取消新建时，未提交的拼写不能泄漏到空间中。
   function previewLemma() {
     if (
       !visible ||
       existing ||
-      !lemma ||
       !isOpenList(space) ||
       !space.template.initialization
     )
@@ -453,11 +437,10 @@ export function mountMorphologyEditor(
     const cell = grid.querySelector<HTMLElement>("td[data-prototype]");
     if (cell) cell.textContent = lemma.value.trim();
   }
-  if (lemma)
-    lemma.oninput = () => {
-      previewLemma();
-      describe();
-    };
+  lemma.oninput = () => {
+    previewLemma();
+    describe();
+  };
 
   reset();
   const buttons = root.createEl("div");
@@ -467,23 +450,20 @@ export function mountMorphologyEditor(
     box.button(
       mode.kind === "create"
         ? "创建词条"
-        : edit
-          ? edit.standalone
-            ? "保存词条"
-            : "保存词条与本次关联"
-          : "保存词形",
+        : mode.standalone
+          ? "保存词条"
+          : "保存词条与本次关联",
       async () => {
-        tagControl?.commit();
+        tagControl.commit();
         if (!visible) throw Error("请添加一个词性标签，例如名词或动词");
         const draft: FormDraft = {
           spaceId: space.id,
           coordinates: [...selected.values()],
-          pattern: pattern.value.trim() || lemma?.value.trim() || "",
+          pattern: pattern.value.trim() || lemma.value.trim(),
           note: analysis.value.trim() || undefined,
         };
-        if (mode.kind === "append") return mode.save(draft);
         const values: Record<string, PropertyValue> = {};
-        const tags = tagControl!.values();
+        const tags = tagControl.values();
         for (const def of registry.part(partId).properties) {
           const hits = def.options.filter((v) =>
             tags.includes(label(def.feature, v)),
@@ -495,7 +475,7 @@ export function mountMorphologyEditor(
         if (mode.kind === "edit") {
           if (removed && selected.size !== 1)
             throw Error("改格需要选择一个空格，或再点原格恢复");
-          const sense = binding!.read();
+          const sense = binding.read();
           // 单纯浏览侧栏不应产生新原型，更不能覆盖另一个词性下已有的说明。
           const changedPattern =
             pattern.value.trim() !== (current()?.cell.pattern ?? initial);
@@ -521,7 +501,7 @@ export function mountMorphologyEditor(
               : undefined;
           return mode.save({
             sense,
-            lemma: lemma!.value.trim(),
+            lemma: lemma.value.trim(),
             partOfSpeech: partId,
             // 新增同形只写入新格；没有选新格时，输入框直接编辑当前事实。
             pattern:
@@ -537,16 +517,8 @@ export function mountMorphologyEditor(
             note,
           });
         }
-        const sense = binding!.read();
         await mode.save(
-          {
-            lemma: lemma!.value.trim(),
-            partOfSpeech: partId,
-            tags,
-            properties: values,
-            gloss: { zh: sense.first.zh.trim(), en: sense.first.en.trim() },
-            sense,
-          },
+          { lemma: lemma.value.trim(), tags, sense: binding.read() },
           draft,
         );
       },

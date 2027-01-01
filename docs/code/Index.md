@@ -6,9 +6,11 @@
 
 在 `main.ts` 搜索 `async wordAt`。代码为一个 `Word` 取三份不同的结果：`idx.matches(w,row.id)` 供界面列候选；`idx.candidates(w.form)` 供查找拼写近似的词条；`idx.resolveWord(w,row.id)` 决定现在有没有唯一去向。看起来像重复查询，实际对应三个不同的问题。现在从这里跳到 [core.ts](../../src/legacy/core.ts)，会发现 `Index` 只是转导出，实现要沿 `export { Index }` 进入 [form-index.ts](../../src/languages/ancient-greek/form-index.ts)。
 
-## `parseEntry` 负责解释文档，不负责看句子
+结构化文档首先由 [readingIndex](../../src/application/reading-index.ts) 恢复，只有旧格式才走下文的表头推断。参见 [P7 读取边界](Retirement.md)。
 
-`Mousa.index()` 遍历词条文件，传入 basename、完整 Markdown 和另行解析好的元数据。`parseEntry(name,raw,meta): Entry | null` 跳过结构示例；`null` 代表这篇文档不进入索引，不是一个待确认的空词条。`Entry.name` 是文件身份，未必等于 YAML 的 `lemma`。旧词头、占位文件和同形词都使这个区别有意义。
+## `parseLegacyEntry` 负责解释文档，不负责看句子
+
+`Mousa.index()` 遍历词条文件，传入 basename、完整 Markdown 和另行解析好的元数据。`parseLegacyEntry(name,raw,meta): Entry | null` 跳过结构示例；`null` 代表这篇文档不进入索引，不是一个待确认的空词条。`Entry.name` 是文件身份，未必等于 YAML 的 `lemma`。旧词头、占位文件和同形词都使这个区别有意义。
 
 解析器扫描标题、表头和数据行，局部函数 `add(value,label)` 将一格内容交给 `compile`。假设某表只有第三人称单数一格 `ἐστί(ν)*`，最终的数据结构可近似画成下面这样。这里为方便阅读展示原写法，Map 的外层键实际是 `formKey(surface)`。
 
@@ -33,7 +35,7 @@ Entry.formOrder: Map<声明比较键, 首次声明次序>
 ## 三种看似相似的字符串处理
 
 - [norm 与 formKey](api/normalization.md)：前者去边缘空白并用 NFC，后者生成匹配键，处理大小写、词尾 sigma 和锐钝音。前者适合保留拼写，后者用于比较而非展示。
-- `form-index.ts` 内部的 `loose`：忽略附标等差异，用于 `candidates` 的排序。`supplements.ts` 的 `searchKey` 还服务用户输入的转写过滤。二者都不应代替精确键。
+- `form-index.ts` 内部的 `loose`：忽略附标等差异，用于 `candidates` 的排序。[searchKey](../../src/languages/ancient-greek/search-key.ts) 还服务用户输入的转写过滤。二者都不应代替精确键。
 - [hostForm(form)](api/context-resolver.md)：只计算带额外末音节锐音的可能回退键。它不检查邻词，也不直接认定存在语法关系。是否纳入候选由 `Index.matches` 决定。
 
 ## `Index` 的三张表和五个查询入口

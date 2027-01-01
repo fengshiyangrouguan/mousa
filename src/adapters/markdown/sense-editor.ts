@@ -28,7 +28,13 @@ export function saveSense(
     throw Error("已有相同释义，请直接选择对应义项");
   const id = old?.id || nextSenseId(raw);
   const nl = raw.includes("\r\n") ? "\r\n" : "\n";
-  const block = `**${id}**　释义：${zh}  ${nl}英文释义：${en} ^sense-${id}`;
+  // 原有模板使用 <br> 时保留其换行习惯，历史两空格换行也不必为了改译文而重排。
+  const br = old
+    ? (/<br\s*\/?>[ \t]*\r?\n/i
+        .exec(raw.slice(old.from, old.from + old.length))?.[0]
+        .trim() ?? "  ")
+    : "<br>";
+  const block = `**${id}**　释义：${zh}${br}${nl}英文释义：${en} ^sense-${id}`;
   if (old)
     raw = raw.slice(0, old.from) + block + raw.slice(old.from + old.length);
   else if (list.length) {

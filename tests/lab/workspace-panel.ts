@@ -1,14 +1,20 @@
-import type { DocumentDraft } from "../../application/document-session";
+import type { DocumentDraft } from "../../src/application/document-session";
 import {
   workspaceOwner,
   workspaceSpace,
-} from "../../application/workspace-morphology";
-import { workspaceTags } from "../../adapters/markdown/workspace-tags";
-import { coordinateKey, type Coordinate } from "../../domain/morphology/space";
-import { isOpenList } from "../../domain/morphology/record-draft";
-import { featureLabel, type Labels } from "../../presentation/localization";
-import type { TemplateRegistry } from "../../domain/schema/templates";
-import { previewSelection, renderMorphology } from "./table-renderer";
+} from "../../src/application/workspace-morphology";
+import { workspaceTags } from "../../src/adapters/markdown/workspace-tags";
+import {
+  coordinateKey,
+  type Coordinate,
+} from "../../src/domain/morphology/space";
+import { isOpenList } from "../../src/domain/morphology/record-draft";
+import { featureLabel, type Labels } from "../../src/presentation/localization";
+import type { TemplateRegistry } from "../../src/domain/schema/templates";
+import {
+  previewSelection,
+  renderMorphology,
+} from "../../src/ui/morphology/table-renderer";
 
 interface PanelContext {
   registry: TemplateRegistry;

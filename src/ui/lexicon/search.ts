@@ -1,4 +1,4 @@
-import { searchKey } from "../../adapters/markdown/supplements";
+import { searchKey } from "../../languages/ancient-greek/search-key";
 
 /**
  * 每次输入只编译一次查询，供词典形、文件名和所有已学词形复用。

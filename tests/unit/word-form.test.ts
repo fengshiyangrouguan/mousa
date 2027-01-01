@@ -1,7 +1,7 @@
 import { expandTemplate } from "../../src/adapters/markdown/workspace-template";
 import assert from "node:assert/strict";
-import { WordForm } from "../../src/ui/lexicon/word-form";
-import { DocumentSession } from "../../src/application/document-session";
+import { WordForm } from "../lab/word-form";
+import { DocumentSession } from "../lab/session";
 import {
   tagFields,
   workspaceTags,
@@ -13,7 +13,7 @@ import {
 } from "../../src/adapters/markdown/workspace-save";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
 import { greekSpellings } from "../../src/languages/ancient-greek/input";
-import { WorkspacePanel } from "../../src/ui/morphology/workspace-panel";
+import { WorkspacePanel } from "../lab/workspace-panel";
 const { JSDOM } = require("jsdom");
 const { window: win } = new JSDOM("<main></main>");
 const root = win.document.querySelector("main") as HTMLElement;

@@ -9,7 +9,7 @@ import { senses } from "../../src/adapters/markdown/senses";
 import { planBlankSense } from "../../src/adapters/markdown/sense-editor";
 import { workspaceTags } from "../../src/adapters/markdown/workspace-tags";
 import { LabNotes } from "../lab/notes";
-import { DocumentSession } from "../../src/application/document-session";
+import { DocumentSession } from "../lab/session";
 const personal = `---
 学习日期: {{date}}
 tags: [名词]

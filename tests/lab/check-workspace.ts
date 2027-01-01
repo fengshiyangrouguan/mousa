@@ -13,7 +13,7 @@ import { projectSpace } from "../../src/domain/morphology/projection";
 import { isOpenList } from "../../src/domain/morphology/record-draft";
 import { records } from "../../src/adapters/markdown/word-records";
 import { tagFields } from "../../src/adapters/markdown/workspace-tags";
-import { workspaceFacts } from "../../src/adapters/markdown/workspace-reading";
+import { workspaceFacts } from "./workspace-reading";
 import { originRecords } from "../../src/adapters/markdown/origins";
 
 /** 只在内存副本中逐格尝试移到同一切片的空位，验证引用，不推断任何实际的语言知识。 */

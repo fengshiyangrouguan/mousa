@@ -1,6 +1,6 @@
 import type { Entry, Word } from "../../legacy/core";
 import type { Variant } from "./pattern-compiler";
-import { formKey } from "./normalization";
+import { accentGroup, formKey } from "./normalization";
 import { hostForm } from "./context-resolver";
 export type Hit = {
   entry: Entry;
@@ -36,29 +36,21 @@ export class Index {
       for (const [form, labels] of e.forms) {
         if (!this.exact.has(form)) this.exact.set(form, []);
         for (const [label, variants] of labels)
-          this.exact
-            .get(form)!
-            .push({
-              entry: e,
-              label: e.structured?.labels.get(label) ?? label,
-              ref: e.structured ? label : undefined,
-              variants,
-            });
+          this.exact.get(form)!.push({
+            entry: e,
+            label: e.structured?.labels.get(label) ?? label,
+            ref: e.structured ? label : undefined,
+            variants,
+          });
       }
     const groups = new Map<string, Hit[]>();
     for (const [key, hits] of this.exact) {
-      const bare = key
-        .normalize("NFD")
-        .replace(/[\u0301\u0342]/g, "")
-        .normalize("NFC");
+      const bare = accentGroup(key);
       if (!groups.has(bare)) groups.set(bare, []);
       groups.get(bare)!.push(...hits);
     }
     for (const [key, hits] of this.exact) {
-      const bare = key
-        .normalize("NFD")
-        .replace(/[\u0301\u0342]/g, "")
-        .normalize("NFC");
+      const bare = accentGroup(key);
       const marked = (h: Hit) => h.variants.some((v) => v.enclitic);
       const extras = groups
         .get(bare)!

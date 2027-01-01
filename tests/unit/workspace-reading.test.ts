@@ -6,7 +6,7 @@ import {
   clearOccurrence,
   planOccurrence,
   workspaceFacts,
-} from "../../src/adapters/markdown/workspace-reading";
+} from "../lab/workspace-reading";
 import {
   loadWorkspaceNote,
   saveWorkspaceNote,

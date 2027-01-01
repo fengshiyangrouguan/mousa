@@ -11,7 +11,6 @@
 ```text
 Mousa.onload()
   ├─ new ReaderHover(this)                  接收显示、移除卡片的能力
-  ├─ mountRelations(this) → updateGraph     挂关系栏，返回通知文件变化的函数
   ├─ mountCoverage(this, texts)             挂课文视图按钮，内部自行注册清理
   ├─ vault.on(...) → watch(file, prev)      文件事件，不在注册时读取所有课文
   ├─ editorBridge(host) → extension, refresh
@@ -27,7 +26,7 @@ Mousa.onload()
 
 **命令线。** `onload` 末尾的局部函数 `action(id, name, fn)` 用 `editorCallback` 注册需要 `MarkdownView` 的命令，确认视图类型后把 `view` 交给 `fn`。例如 `action("word", …, v => this.word(v))` 最终到 `wordAt(this.context(v), false)`。`edit-form` 经过同一个入口，只多传一个 `true`。相比之下，导入、刷新等使用 `callback`，不靠选区。工作区的 `convert-reading` 也改为 `callback`，自己取当前视图；发布基线仍走 `action`。两条路径的差异可以用 `git diff 45f4196 pre-morphology-v03 -- main.ts` 看见。
 
-**文件线。** 找 `const watch`。一次词条保存先通知 `updateGraph`，再按路径决定是否排队 `loadReading()` 与 `refresh()`。前者维护内存和屏幕，后者可能修改磁盘。语法目录的修改需要汇总，不必重绘每个词；重命名则要检查旧路径和新路径，因为移出一个目录也会使旧索引失效。不要在 `watch()` 中再直接调用一遍 `onload()`，那会重复安装监听器。[第六章](Refresh.md)会拆开看并发机制。
+**文件线。** 找 `const watch`。一次词条保存按路径决定是否排队 `loadReading()` 与 `refresh()`。前者维护内存和屏幕，后者可能修改磁盘。语法目录的修改需要汇总，不必重绘每个词；重命名则要检查旧路径和新路径，因为移出一个目录也会使旧索引失效。不要在 `watch()` 中再直接调用一遍 `onload()`，那会重复安装监听器。[第六章](Refresh.md)会拆开看并发机制。
 
 **交互线。** `editorBridge` 收到的是一个含 `db / hover / leave / selection / close / jump` 的对象，而不是整只插件。`db: () => this.readingDB` 故意传函数：如果传初始化时的值，之后重建数据库，编辑器仍会读到旧对象。相反，阅读模式的 `draw(db)` 接受每次重新分发的参数。这是同一个状态在两种视图中的两种传递方式。
 

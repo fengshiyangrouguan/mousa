@@ -1,7 +1,6 @@
 import {
   type Plugin,
   TFile,
-  parseYaml,
   MarkdownView,
   MarkdownRenderChild,
   Notice,
@@ -13,7 +12,7 @@ import {
   morphologyLanguage,
 } from "../markdown/morphology-block";
 
-import { readingIndex } from "../../application/reading-index";
+import { indexEntry } from "./entry-snapshot";
 import { InlineCells } from "../../ui/morphology/inline-cell";
 import {
   cellSource,
@@ -103,22 +102,6 @@ export function registerMorphology(
     focusTurn = 0;
   const dual = "mousa-show-dual";
   const rules = { ...greekContext(), spellings: greekSpellings };
-  const indexEntry = (file: TFile, raw: string) => {
-    const index = readingIndex([
-      {
-        name: file.basename,
-        raw,
-        meta:
-          parseYaml(
-            raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "",
-          ) ?? {},
-      },
-    ]);
-    const data = index.entries[0]?.structured;
-    if (!data || index.issues.length)
-      throw Error(index.issues.join("；") || "当前文件不是结构化词条");
-    return data;
-  };
   const open = async (view: MarkdownView) => {
     const file = view.file;
     if (!file || !isEntry(file.path)) return;

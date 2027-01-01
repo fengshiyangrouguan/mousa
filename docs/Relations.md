@@ -27,7 +27,7 @@
 | [[δέ]] | has_feature | [[后置词]] |  |
 ```
 
-节点分别位于 `03 Morphology/Roots/`、`Stems/`、`Paradigms/Verbs/` 和 `Features/`。普通正文链接不是构词边。`paradigm.ts` 读取指定列，`editEdge()` 只改目标行，`routes()` 推导可显示的关系；`relation-graph.ts` 负责节点、文件和写入检查，`relation-bar.ts` 服务独立关系栏，录入表单不再管理父节点。
+本文记录历史设计。P7 已移除未挂载的关系栏；当前仍可使用的范式与清理命令见[关系模块](code/Graph.md)。
 
 ## 继承优先级与冲突
 

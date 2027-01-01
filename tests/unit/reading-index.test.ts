@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { createLexeme } from "../../src/domain/lexicon/lexeme";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
-import { structuredEntry } from "../../src/adapters/markdown/structured-entry";
+import { structuredEntry } from "../fixtures/structured-entry";
 import { bindReading } from "../../src/adapters/markdown/reading-binding";
 import { Relations, summarize, start, end } from "../../src/legacy/lesson";
 import { SourceIndex } from "../../src/application/source-index";
@@ -74,3 +74,22 @@ const broken = load().index;
 assert.equal(broken.issues.length, 1);
 assert.equal(broken.get("εἰμί").length, 0);
 console.log("PASS 新旧格式同形冲突不强选，错误形态块不退回旧词头");
+
+// 只有义项的紧凑词条仍有身份。正文即使包含旧表头，也不能把示例误索引成事实。
+const empty = {
+  name: "οὐ",
+  meta: { tags: ["小品词"] },
+  raw: "---\ntags: [小品词]\n---\n# οὐ\n\n## 个人笔记\n| 词形 | 分析 |\n| --- | --- |\n| οὐκ | 例子 |\n<!-- mousa:id no-cells -->\n",
+};
+const sparse = new Relations([], [empty], []).index;
+assert.deepEqual(sparse.issues, []);
+assert.equal(sparse.entries[0].structured?.facts.size, 0);
+assert.equal(sparse.get("οὐκ").length, 0);
+const invalid = new Relations(
+  [],
+  [{ ...empty, raw: empty.raw.replace("id no-cells", "id") }],
+  [],
+).index;
+assert.equal(invalid.issues.length, 1);
+assert.equal(invalid.entries.length, 0);
+console.log("PASS P7 无围栏的紧凑词条不走旧表，损坏身份隔离");

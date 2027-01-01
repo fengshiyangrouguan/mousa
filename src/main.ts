@@ -1,3 +1,4 @@
+import { meta, indexEntry } from "./adapters/obsidian/entry-snapshot";
 import { registerNoteMenu } from "./adapters/obsidian/note-callout";
 import { readingIndex } from "./application/reading-index";
 
@@ -15,16 +16,17 @@ import { field, append } from "./adapters/markdown/metadata-field";
 import { mountCoverage } from "./ui/reading/coverage";
 
 import { GraphStore } from "./adapters/obsidian/relation-graph";
-import { cleanLegacy } from "./ui/relations/relation-bar";
+import { cleanLegacy } from "./ui/relations/clean-legacy";
 import { originRecords } from "./adapters/markdown/origins";
 import { lexemeQuery } from "./ui/lexicon/search";
-import { usage, searchKey } from "./adapters/markdown/supplements";
+import { searchKey } from "./languages/ancient-greek/search-key";
+import { usage } from "./adapters/markdown/supplements";
 import {
   records,
   sameOccurrence,
   type WordRecord,
 } from "./adapters/markdown/word-records";
-import { collectOnly, hasNominalFields } from "./legacy/lexicon-policy";
+import { legacyAnalyses, hasNominalFields } from "./legacy/lexicon-policy";
 import { senses } from "./adapters/markdown/senses";
 import { markDual } from "./ui/lexicon/form-table";
 import { projection, renderBlock } from "./ui/reading/reading-renderer";
@@ -83,7 +85,6 @@ import {
   TFile,
   MarkdownRenderChild,
   MarkdownView,
-  parseYaml,
   normalizePath,
 } from "obsidian";
 import {
@@ -108,22 +109,12 @@ const day = () => {
     .slice(0, 10);
 };
 const uid = () => crypto.randomUUID().slice(0, 12);
-const meta = (raw: string) =>
-  parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/)?.[1] || "") || {};
 const safe = (s: string) => {
   s = norm(s);
   if (!s || /[\\/:*?"<>|#^[\]\r\n]/.test(s) || s.endsWith("."))
     throw Error("请使用不含路径、换行和特殊符号的名称");
   return s;
 };
-// 状态仅表示词头核对进度，不代表记忆熟练度。旧版占位和未填写状态按待确认显示。
-const states = ["待确认", "已确认"] as const;
-// 索引中“词头”和“已确认”是识别依据，不是可供消歧的格位。
-function analyses(labels: Iterable<string>) {
-  return [...new Set(labels)].filter(
-    (label) => !["词头", "已确认", collectOnly].includes(label),
-  );
-}
 export default class Mousa extends Plugin {
   // 阅读模式中只添加临时 DOM 装饰，不写回课文 Markdown。
   private readonly hoverCard = new HoverCard();
@@ -441,7 +432,7 @@ export default class Mousa extends Plugin {
           : undefined;
       const labels = structured
         ? evidence.map((h) => h.label)
-        : analyses(evidence.map((h) => h.label));
+        : legacyAnalyses(evidence.map((h) => h.label));
       detail = {
         form,
         lemma,
@@ -715,10 +706,7 @@ export default class Mousa extends Plugin {
         if (!raw.includes("<!-- mousa:first ") && !raw.includes("首见例句:"))
           continue;
         try {
-          const one = readingIndex([
-            { name: file.basename, raw, meta: meta(raw) },
-          ]);
-          if (!one.entries[0]?.structured) continue;
+          indexEntry(file, raw);
         } catch {
           skipped.push(file.basename);
           continue;
@@ -1300,7 +1288,11 @@ export default class Mousa extends Plugin {
     const resolved = idx.resolveWord(w, row.id);
     const current = sourceTarget(w.target) || resolved?.entry.name || "";
     const exact = [...new Set(hits.map((h) => h.entry.name))];
-    const known = analyses(hits.map((h) => h.label));
+    const known = resolved?.entry.structured
+      ? []
+      : legacyAnalyses(
+          hits.filter((h) => !h.entry.structured).map((h) => h.label),
+        );
     // 已知单解不打断阅读；明确执行修正命令，才展示编辑入口。
     if (
       !edit &&
@@ -1441,7 +1433,6 @@ export default class Mousa extends Plugin {
                 kind: "create",
                 entry,
                 draft,
-                status: states[1],
                 day: day(),
               }),
           },
@@ -1547,17 +1538,12 @@ export default class Mousa extends Plugin {
     });
     b.open();
   }
-  private requireStructured(f: TFile, raw: string) {
-    const doc = readingIndex([{ name: f.basename, raw, meta: meta(raw) }]);
-    if (!doc.entries[0]?.structured)
-      throw Error(doc.issues.join("；") || "旧格式词条只读，请先迁移");
-  }
   async lemma(v: MarkdownView) {
     const f = v.file!;
     if (!f.path.startsWith(lex)) throw Error("请打开需要补正的词条");
     await v.save();
     const raw = await this.v().read(f);
-    this.requireStructured(f, raw);
+    indexEntry(f, raw);
     const old = f.basename,
       b = new Box(this.app, "补正 lemma · " + old),
       inbox = b.input(

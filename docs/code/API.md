@@ -16,7 +16,7 @@
 
 | 模块与职责 | 关键符号 |
 |---|---|
-| [core.ts](api/core.md) · 切句、词次与词条解析 | `greek`、`simple`、`strip`、`cut`、`Word`、`tokens`、`Entry`、`parseEntry`、`sentences`、`excerpt` |
+| [core.ts](api/core.md) · 切句与词次 | `greek`、`simple`、`strip`、`cut`、`Word`、`tokens`、`sentences`、`excerpt` |
 | [interaction.ts](api/interaction.md) · 把视图操作变成可定位的选择 | `Point`、`PickRange`、`Row`、`markers`、`colors`、`highlightData`、`wordData`、`waves`、`locate`、`selectedWord`、`pickWord`、`selectionFromDOM` |
 
 ## [03 · 从 Markdown 表格到 `Index.resolveWord()`](Index.md)
@@ -36,7 +36,7 @@
 | [课文录入](api/word-card.md) · 义项、格位与提交 | `mountMorphologyEditor`、`bindingFields`、`lessonEntry`、`bindReading` |
 | [word-records.ts](api/word-records.md) · 人工绑定与学习事件的定位 | `records`、`WordRecord`、`sameOccurrence` |
 | [origins.ts](api/origins.md) · 首见的五元组 | `Origin`、`encodeOrigin`、`parseOrigin`、`sourceLine` |
-| [supplements.ts](api/supplements.md) · 补充表与宽松检索 | `usage`、`supplement`、`searchKey` |
+| [旧表说明](api/supplements.md) · [词条保存](../../src/adapters/markdown/lesson-entry.ts) | `usage`、`newEntryMarkdown`、`editEntryMarkdown` |
 
 ## [05 · 一个词如何同时出现在两种视图](Views.md)
 
@@ -49,7 +49,7 @@
 | [selection-position.ts](api/selection-position.md) · 选区工具栏位置 | `PillOffset`、`positionSelectionPill`、`positionBrowserSelectionPill` |
 | [coverage.ts](api/coverage.md) · 视图级的高亮开关 | `mountCoverage` |
 | [form-table.ts](api/form-table.md) · 双数显示 | `markDual` |
-| [义项读取](../../src/adapters/markdown/senses.ts) · [旧词条规则](../../src/legacy/lexicon-policy.ts) | `senses`、`collectOnly`、`hasNominalFields` |
+| [义项读取](../../src/adapters/markdown/senses.ts) · [旧词条规则](../../src/legacy/lexicon-policy.ts) | `senses`、`legacyAnalyses`、`legacyFallback`、`hasNominalFields` |
 
 ## [06 · 为什么屏幕已经亮了，课末表还没变？](Refresh.md)
 
@@ -63,5 +63,5 @@
 | 模块与职责 | 关键符号 |
 |---|---|
 | [paradigm.ts](api/paradigm.md) · 关系表行、直接边与继承 | `stems`、`systems`、`roots`、`Edge`、`rows`、`same`、`editEdge`、`setEdge`、`Route`、`routes`、`parents`、`stripIndexes` |
-| [relation-graph.ts](api/relation-graph.md) · 关系合法性与 Vault 提交 | `dirs`、`Kind`、`kindOf`、`Item`、`describe`、`Slot`、`slots`、`connect`、`graph`、`Graph`、`Draft`、`draft`、`GraphStore` |
-| [relation-bar.ts](api/relation-bar.md) · 关系栏的绘制与失效 | `paint`、`place`、`mountRelations`、`cleanLegacy` |
+| [relation-graph.ts](api/relation-graph.md) · 关系表写入 | `dirs`、`Kind`、`kindOf`、`GraphStore` |
+| [clean-legacy.ts](api/relation-bar.md) · 手动清理旧索引 | `cleanLegacy` |

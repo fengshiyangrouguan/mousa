@@ -1,4 +1,5 @@
-import { locateMorphology, readMorphology } from "./morphology-block";
+import { decodeMorphology } from "./morphology-codec";
+import { locateMorphology } from "./morphology-block";
 import { originRecords } from "./origins";
 import { records } from "./word-records";
 import type { TemplateRegistry } from "../../domain/schema/templates";
@@ -7,7 +8,8 @@ import type { TemplateRegistry } from "../../domain/schema/templates";
  * 连同空白作为一组搬运。已经位于末尾的标准词条必须能逐字往返。 */
 export function workspaceBody(raw: string, registry: TemplateRegistry) {
   const range = locateMorphology(raw);
-  const morphology = readMorphology(raw, registry);
+  const morphology =
+    range && decodeMorphology(raw.slice(range.from, range.to), registry);
   const newline = raw.includes("\r\n") ? "\r\n" : "\n";
   const spans: { from: number; to: number }[] = [
     ...originRecords(raw),

@@ -11,3 +11,10 @@ export const formKey = (s: string) =>
     .replace(/ς/g, "σ")
     .replace(/\u0300/g, "\u0301")
     .normalize("NFC");
+
+// 去重音键仅用于提示后附词对立，不能替代精确拼写，也不能去掉气符和下标。
+export const accentGroup = (key: string) =>
+  key
+    .normalize("NFD")
+    .replace(/[\u0301\u0342]/g, "")
+    .normalize("NFC");

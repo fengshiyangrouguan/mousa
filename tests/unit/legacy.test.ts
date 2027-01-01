@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
-import { formKey, parseEntry } from "../../src/legacy/core";
+import { parseLegacyEntry } from "../../src/adapters/markdown/legacy-entry";
+import { formKey } from "../../src/legacy/core";
 import { legacyCases } from "../fixtures/legacy";
 
 // 锁定原始表头、旧标签与拼写展开结果。迁移后的显示可以改变，不能丢掉原始证据。
@@ -19,7 +20,7 @@ for (const [kind, lemma, row, pattern] of legacyCases) {
 |${pattern}|λόγος|`
       : "";
   const pos = kind === "补充词形" ? (lemma === "ἐκ" ? "介词" : "小品词") : kind;
-  const entry = parseEntry(lemma, raw, { lemma, 词性: pos })!;
+  const entry = parseLegacyEntry(lemma, raw, { lemma, 词性: pos })!;
   const label = row
     ? `${title} · ${row} · ${count}`
     : kind === "介词"
@@ -51,7 +52,7 @@ const table = `## 变格
 |---|---|
 |τῷ|说明|`;
 assert.equal(
-  parseEntry("ὁ", table, { lemma: "ὁ" })!.forms.get(formKey("τῷ"))?.size,
+  parseLegacyEntry("ὁ", table, { lemma: "ὁ" })!.forms.get(formKey("τῷ"))?.size,
   2,
 );
 assert.equal(formKey("καὶ"), formKey("καί"));

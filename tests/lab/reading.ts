@@ -4,7 +4,7 @@ import {
   occurrenceMatch,
   type Occurrence,
   type WorkspaceFacts,
-} from "../../src/adapters/markdown/workspace-reading";
+} from "./workspace-reading";
 
 export const lesson = "试读.md";
 export type PassageWord = Occurrence & { start: number; end: number };

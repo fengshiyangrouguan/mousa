@@ -7,23 +7,22 @@ import {
 import { effectiveFeatures } from "../../domain/morphology/effective-features";
 import type { Coordinate } from "../../domain/morphology/space";
 import { compileGreek } from "./input";
-import { formKey } from "./normalization";
+import { accentGroup, formKey } from "./normalization";
 import { hostForm } from "./context-resolver";
 import type { Variant } from "./pattern-compiler";
 
-// 去重音键仅用于提示后附词对立，不能替代精确拼写，也不能去掉气符和下标。
-const accentGroup = (key: string) =>
-  key
-    .normalize("NFD")
-    .replace(/[\u0301\u0342]/g, "")
-    .normalize("NFC");
+export const greekRules = {
+  languageId: "grc",
+  compile: compileGreek,
+  key: formKey,
+};
 const marked = (hit: FormHit<Variant>) => hit.variants.some((v) => v.enclitic);
 
 /** 课文需要区分“词典确有该拼写”和“上下文提供了一条线索”。后者永远不进入事实表。 */
 export class GreekFormIndex extends FormIndex<Variant> {
   private readonly groups = new Map<string, string[]>();
   constructor(entries: readonly Lexeme[]) {
-    super(entries, { languageId: "grc", compile: compileGreek, key: formKey });
+    super(entries, greekRules);
     for (const key of this.spellings()) {
       const group = accentGroup(key);
       const spellings = this.groups.get(group) ?? [];

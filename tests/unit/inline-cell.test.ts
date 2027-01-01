@@ -10,10 +10,7 @@ import {
   cellSource,
   editWorkspaceCell,
 } from "../../src/adapters/markdown/workspace-cell";
-import {
-  clearOccurrence,
-  planOccurrence,
-} from "../../src/adapters/markdown/workspace-reading";
+import { clearOccurrence, planOccurrence } from "../lab/workspace-reading";
 import { InlineCells } from "../../src/ui/morphology/inline-cell";
 import { renderEntryTables } from "../../src/ui/morphology/entry-renderer";
 import { greekEntryLayout } from "../../src/languages/ancient-greek/entry-layout";

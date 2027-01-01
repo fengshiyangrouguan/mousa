@@ -19,7 +19,7 @@ import {
   workspaceFacts,
   type Analysis,
   type Occurrence,
-} from "../../src/adapters/markdown/workspace-reading";
+} from "./workspace-reading";
 import { formKey } from "../../src/languages/ancient-greek/normalization";
 import { resolveWord, type NoteHit } from "./reading";
 export interface BindingRequest {
@@ -29,7 +29,7 @@ export interface BindingRequest {
 }
 import type { App, TFile } from "obsidian";
 import type { DocumentDraft } from "../../src/application/document-session";
-import type { Candidate } from "../../src/ui/lexicon/word-form";
+import type { Candidate } from "./word-form";
 import {
   loadWorkspaceNote,
   saveWorkspaceNote,

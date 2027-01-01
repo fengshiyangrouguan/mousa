@@ -1,4 +1,8 @@
-import { createMorphologyBlock, locateMorphology } from "./morphology-block";
+import {
+  createMorphologyBlock,
+  hasEntryIdentity,
+  locateMorphology,
+} from "./morphology-block";
 import { expandTemplate } from "./workspace-template";
 import standardTemplate from "./workspace-template.md";
 import { addStudyProperties, localDay } from "./study-properties";
@@ -6,7 +10,7 @@ import { tagFields } from "./workspace-tags";
 import { workspaceSpace } from "../../application/workspace-morphology";
 import type { MorphologySpace } from "../../domain/morphology/space";
 import { correctCell, updateProperties } from "./correct-cell";
-import { createLexeme, spacesForPart } from "../../domain/lexicon/lexeme";
+import { spacesForPart } from "../../domain/lexicon/lexeme";
 import type { Properties } from "../../domain/lexicon/properties";
 import {
   recordDraft,
@@ -19,7 +23,6 @@ import {
   readingIndex,
   type StructuredReading,
 } from "../../application/reading-index";
-import { structuredEntry } from "./structured-entry";
 import { editMorphology } from "./morphology-block";
 import { field } from "./metadata-field";
 import { bindReading } from "./reading-binding";
@@ -52,12 +55,9 @@ function ensureTaggedSpace(
 }
 export interface NewEntry {
   template?: string;
-  sense?: SenseDraft;
-  tags?: string[];
+  sense: SenseDraft;
+  tags: string[];
   lemma: string;
-  partOfSpeech: string;
-  properties: Properties;
-  gloss: { zh: string; en: string };
 }
 function checkedLemma(value: string) {
   const lemma = value.trim().normalize("NFC");
@@ -69,17 +69,9 @@ function checkedLemma(value: string) {
 export function newEntryMarkdown(entry: NewEntry, draft: FormDraft) {
   const { registry } = greekContext();
   const lemma = checkedLemma(entry.lemma);
-  const lexeme = createLexeme(registry, {
-    ...entry,
-    lemma,
-    id: crypto.randomUUID(),
-  });
-  const morphology = ensureTaggedSpace(
-    entry.tags && draft.spaceId.startsWith("pos:") ? [] : lexeme.morphology,
-    draft,
-    entry.tags,
-    lemma,
-  );
+  // 新建时只接受有词性归属的空间。旧 ID 只能由已有词条读取，不能悄悄切换到旧模板。
+  const morphology = ensureTaggedSpace([], draft, entry.tags, lemma);
+  if (!morphology.length) throw Error("新词条必须使用标签对应的形态空间");
   const result = recordDraft(morphology, draft, greekSpellings);
   if (result === "covered" && draft.note?.trim()) {
     // 新建时原型由模板初始化。命中它时只补说明，不要再生成一个异形。
@@ -87,22 +79,15 @@ export function newEntryMarkdown(entry: NewEntry, draft: FormDraft) {
     const at = space.cells[0].coordinate;
     space.correct(at, at, draft.note);
   }
-  // P5 新入口直接使用个人模板。只序列化真正录入的空间；旧 API 留给历史文件回归测试。
-  let raw: string;
-  if (entry.tags && draft.spaceId.startsWith("pos:")) {
-    raw = expandTemplate(entry.template ?? standardTemplate, lemma).trimEnd();
-    if (!/^## 形态[ \t]*$/m.test(raw)) raw += "\n\n## 形态";
-    raw = raw.replace(
-      /^\*\*01\*\*　释义：<br>\n英文释义： \^sense-01/m,
-      () =>
-        `**01**　释义：${entry.gloss.zh}<br>\n英文释义：${entry.gloss.en} ^sense-01`,
-    );
-    raw += `\n\n${createMorphologyBlock({ spaces: morphology }, registry)}\n\n<!-- mousa:id ${lexeme.id} -->\n`;
-    raw = addStudyProperties(raw, undefined, localDay(new Date()));
-  } else
-    raw = structuredEntry({ ...lexeme, morphology }, registry, entry.gloss);
-  if (entry.sense) raw = applySenses(raw, entry.sense).raw;
-  return entry.tags ? tagFields(raw, false).write(entry.tags) : raw;
+  // 所有新建入口共用标准模板，义项只走一次保存流程，不在模板上另做释义字符串替换。
+  let raw = expandTemplate(entry.template ?? standardTemplate, lemma).trimEnd();
+  if (!/^## 形态[ \t]*$/m.test(raw)) raw += "\n\n## 形态";
+  raw = applySenses(raw, entry.sense).raw;
+  raw += `\n\n${createMorphologyBlock({ spaces: morphology }, registry)}\n\n<!-- mousa:id ${crypto.randomUUID()} -->\n`;
+  return tagFields(
+    addStudyProperties(raw, undefined, localDay(new Date())),
+    false,
+  ).write(entry.tags);
 }
 export type SenseDraft = {
   id: string;
@@ -130,7 +115,6 @@ export interface ExistingChanges {
   moveFrom?: string;
   lemma?: string;
   partOfSpeech?: string;
-  status?: string;
   pattern?: string;
   note?: string;
 }
@@ -139,7 +123,6 @@ type Action =
       kind: "create";
       entry: NewEntry;
       draft: FormDraft;
-      status: string;
       day: string;
     }
   | (ExistingChanges & {
@@ -161,9 +144,8 @@ export function lessonEntry(
   if (action.kind === "create") {
     name = action.entry.lemma.normalize("NFC");
     raw = newEntryMarkdown(action.entry, action.draft);
-    sense = action.entry.sense?.id ?? "01";
+    sense = action.entry.sense.id;
     for (const [k, v] of Object.entries({
-      ...(/^<!-- mousa:id /m.test(raw) ? {} : { 状态: action.status }),
       学习日期: action.day,
       首见单元: `[[${source}]]`,
       首见例句: `[[${source}#^${block}]]`,
@@ -226,7 +208,7 @@ export function editEntryMarkdown(
   const s = action.sense;
   const edited = applySenses(data.raw, s);
   let raw = edited.raw;
-  const compact = /^<!-- mousa:id /m.test(raw);
+  const compact = hasEntryIdentity(raw);
   const draft = action.draft;
   // 词头、词性和格位各自独立。只更新确实改过的字段，保留自定义标题与稳定 ID。
   const old = data.lexeme,
@@ -238,8 +220,6 @@ export function editEntryMarkdown(
       (line, title) => (title === old.lemma ? "# " + lemma : line),
     );
   }
-  if (!compact && action.status !== undefined)
-    raw = field(raw, "状态", action.status);
   if (!compact && part !== old.partOfSpeech) {
     raw = field(raw, "partOfSpeech", part);
     const { registry } = greekContext();

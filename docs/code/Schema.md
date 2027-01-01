@@ -33,7 +33,7 @@ featureLabel(en, zh, axis.id, value, true); // Dat.
 
 从 [loadTemplates](../../src/adapters/language-pack/templates.ts) 读起。它把 YAML 中的简写展开，再把定义交给 [TemplateRegistry](../../src/domain/schema/templates.ts)。构造函数依次检查各轴、布局、描述顺序和词性引用。`registry.part("noun").properties` 返回已编译的选项；没有显式选项的变格法属性使用全部单值。恢复已有空间要调用 `resolveSaved` 核对语言及版本，不能用新词条的默认值替换旧定义。
 
-[resolveProperty](../../src/domain/schema/property.ts) 检查组合只含合法且不重复的值。[bindPropertySelect](../../src/ui/lexicon/property-select.ts) 建立选项键与真实值的映射，返回一个读取函数。选择「通性」读到两个 ID，反序数组也能选中同一项。清空读到 `undefined`，保存时省略该属性。[normalizeProperties](../../src/domain/lexicon/properties.ts) 再次校验白名单，不接受未声明的组合。界面译名来自 `gender.masculine+feminine`，不是数据库中的第四个值。可运行[单选往返测试](../../tests/unit/templates.test.ts)。
+[resolveProperty](../../src/domain/schema/property.ts) 检查组合只含合法且不重复的值。实验版的 [bindPropertySelect](../../tests/lab/property-select.ts) 建立选项键与真实值的映射，返回一个读取函数。选择「通性」读到两个 ID，反序数组也能选中同一项。清空读到 `undefined`，保存时省略该属性。[normalizeProperties](../../src/domain/lexicon/properties.ts) 再次校验白名单，不接受未声明的组合。界面译名来自 `gender.masculine+feminine`，不是数据库中的第四个值。可运行[单选往返测试](../../tests/unit/templates.test.ts)。
 
 ## 5. 从词条到稀疏坐标
 

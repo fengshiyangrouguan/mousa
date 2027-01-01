@@ -5,7 +5,7 @@ import { hostForm } from "../languages/ancient-greek/context-resolver";
 import catalog from "../../markers.json";
 import { senses } from "../adapters/markdown/senses";
 import { records, sameOccurrence } from "../adapters/markdown/word-records";
-import { collectOnly } from "./lexicon-policy";
+import { legacyAnalyses, legacyFallback } from "./lexicon-policy";
 import {
   type Entry,
   type Word,
@@ -39,14 +39,10 @@ export function declaredForm(entry: Entry, word: Word, id: string) {
         (!pick || !slots?.has(pick) || label === pick) &&
         variants.some((v) => formKey(v.pattern) === formKey(form)),
     )
-    .map(([label]) => label)
-    .filter(
-      (label) =>
-        label !== "已确认" && label !== "词头" && label !== collectOnly,
-    );
+    .map(([label]) => label);
   return {
     form,
-    labels,
+    labels: legacyAnalyses(labels),
     order: entry.formOrder.get(formKey(form)) ?? Infinity,
   };
 }
@@ -283,20 +279,17 @@ function vocabulary(
         if (!words.has(k)) words.set(k, new Map());
         const forms = words.get(k)!;
         if (!forms.has(group)) {
-          const labels = new Map(events.get(group));
-          if (labels.size > 1) labels.delete(collectOnly);
           forms.set(group, {
             form: declared.form,
             order: declared.order,
             senses: new Set(),
             analyses: new Set(),
-            // 旧笔记可能只有词条声明而没有学习事件；显示收录状态，不因刷新而写回历史。
-            fallback: labels.size
-              ? [...labels.keys()]
-              : entry.forms.has(formKey(w.form))
-                ? [collectOnly]
-                : [],
-            origins: new Set(labels.values()),
+            ...(entry.structured
+              ? { fallback: [], origins: new Set<string>() }
+              : legacyFallback(
+                  events.get(group),
+                  entry.forms.has(formKey(w.form)),
+                )),
           });
         }
         const row = forms.get(group)!;

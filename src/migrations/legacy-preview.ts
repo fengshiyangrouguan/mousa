@@ -5,7 +5,7 @@ import { createLexeme } from "../domain/lexicon/lexeme";
 import { recordDraft } from "../domain/morphology/record-draft";
 import { encodeMorphology } from "../adapters/markdown/morphology-codec";
 import { GreekFormIndex } from "../languages/ancient-greek/structured-index";
-import { parseEntry } from "../adapters/markdown/legacy-entry";
+import { parseLegacyEntry } from "../adapters/markdown/legacy-entry";
 import type { Coordinate } from "../domain/morphology/space";
 import type { CellReference } from "../domain/morphology/data";
 import type { Doc } from "../legacy/lesson";
@@ -299,7 +299,7 @@ export function previewLegacy(
     registry,
   );
   const index = new GreekFormIndex([entry]);
-  const old = parseEntry(doc.name, doc.raw, doc.meta)!;
+  const old = parseLegacyEntry(doc.name, doc.raw, doc.meta)!;
   // 旧版自动添加的「词头」只是检索捷径，不是学习证据。移除它不计入迁移风险。
   // 只要同一拼写另有真实表格声明，就仍然必须检查，不能按是否等于 lemma 来排除。
   const lost = [...old.forms]

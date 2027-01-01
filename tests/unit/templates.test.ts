@@ -5,7 +5,7 @@ import { greekSource, readGreek } from "../fixtures/greek";
 import { loadTemplates } from "../../src/adapters/language-pack/templates";
 import { loadLabels } from "../../src/adapters/language-pack/labels";
 import { normalizeProperties } from "../../src/domain/lexicon/properties";
-import { bindPropertySelect } from "../../src/ui/lexicon/property-select";
+import { bindPropertySelect } from "../lab/property-select";
 
 const { registry, markers } = loadTemplates(greekSource);
 const zh = loadLabels(registry.features, readGreek("locales/zh-CN"));

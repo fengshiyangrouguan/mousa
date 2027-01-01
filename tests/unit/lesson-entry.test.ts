@@ -11,14 +11,12 @@ const first = lessonEntry(
     kind: "create",
     entry: {
       lemma: "εἰμί",
-      partOfSpeech: "verb",
-      properties: {},
-      gloss: { zh: "是", en: "be" },
+      tags: ["动词"],
+      sense: { id: "01", ref: "", zh: "是", en: "be" },
     },
-    status: "已确认",
     day: "2027-01-01",
     draft: {
-      spaceId: "finite-verb",
+      spaceId: "pos:verb:finite-verb",
       pattern: "ἐστί(ν)*",
       coordinates: [
         {
@@ -67,14 +65,12 @@ const variant = lessonEntry(
     kind: "create",
     entry: {
       lemma: "οὐ",
-      partOfSpeech: "adverb",
-      properties: {},
-      gloss: { zh: "不", en: "not" },
+      tags: ["副词"],
+      sense: { id: "01", ref: "", zh: "不", en: "not" },
     },
-    status: "待确认",
     day: "2027-01-01",
     draft: {
-      spaceId: "variant",
+      spaceId: "pos:adverb:variant",
       pattern: "οὐκ",
       note: "元音前",
       coordinates: [],
@@ -89,7 +85,10 @@ const v = { ...variant, meta: parse(variant.raw.split("---")[1]) };
 const vi = readingIndex([v]);
 const proto = vi.get("οὐ")[0];
 assert(proto.ref);
-assert(proto.entry.pending);
+assert.deepEqual(
+  Object.keys(v.meta).sort(),
+  ["tags", "首见单元", "首见例句", "学习日期"].sort(),
+);
 assert(!proto.entry.structured!.origins.has(proto.ref));
 const bound = lessonEntry(
   {
@@ -109,4 +108,4 @@ assert.deepEqual(
     .map((r) => r.origin[2]),
   ["丙", "丁"],
 );
-console.log("PASS 开放原型不提前首见、待确认状态保留、异形与原型分课登记");
+console.log("PASS 开放原型不提前首见、只生成标准属性、异形与原型分课登记");

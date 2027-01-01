@@ -3,7 +3,10 @@ import { skipLegacyProcessing } from "./morphology-block";
 import { parseOrigin } from "./origins";
 import { records } from "./word-records";
 import { formKey } from "../../languages/ancient-greek/normalization";
-import { compile, type Variant } from "../../languages/ancient-greek/pattern-compiler";
+import {
+  compile,
+  type Variant,
+} from "../../languages/ancient-greek/pattern-compiler";
 
 export type Entry = {
   structured?: import("../../application/reading-index").StructuredReading;
@@ -19,16 +22,19 @@ export type Entry = {
   firstUnit: string;
   senseUnits: Map<string, string>;
   pos: string;
-  pending: boolean;
   // 记住声明顺序而不是展开后各拼写的索引顺序。词典形优先，补充表最后处理。
   formOrder: Map<string, number>;
   forms: Map<string, Map<string, Variant[]>>;
 };
-export function parseEntry(name: string, raw: string, meta: any): Entry | null {
+export function parseLegacyEntry(
+  name: string,
+  raw: string,
+  meta: any,
+): Entry | null {
   if (/^#结构示例\s*$/m.test(raw) || meta.示例 === true) return null;
   // 旧解析器不能把新格式当成只有 lemma 的旧词条。损坏的围栏由代码块视图报告，
   // 单篇笔记的问题不能让其余旧词条的索引一起失效。
-  if (skipLegacyProcessing(raw)) return null;
+  if (meta.languagePack !== undefined || skipLegacyProcessing(raw)) return null;
   // 同一表面形式可有不同格位；同格位的多条推导保留证据但只展示一次。
   const forms: Entry["forms"] = new Map();
   const formOrder = new Map<string, number>();
@@ -104,7 +110,6 @@ export function parseEntry(name: string, raw: string, meta: any): Entry | null {
     occurrences: records(raw, "mousa:word"),
     firstUnit: String(meta.首见单元 || meta.首见例句 || ""),
     pos: meta.词性 || "",
-    pending: !meta.lemma || ["待补 lemma", "待确认"].includes(meta.状态),
     formOrder,
     forms,
   };

@@ -6,7 +6,7 @@ import { greekContext } from "../../src/languages/ancient-greek/pack";
 import { workspaceTags } from "../../src/adapters/markdown/workspace-tags";
 import { workspaceBody } from "../../src/adapters/markdown/workspace-body";
 import { DocumentDraft } from "../../src/application/document-session";
-import { WorkspacePanel } from "../../src/ui/morphology/workspace-panel";
+import { WorkspacePanel } from "../lab/workspace-panel";
 import { encodeOrigin } from "../../src/adapters/markdown/origins";
 
 const sample = [

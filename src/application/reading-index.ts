@@ -1,17 +1,19 @@
 import type { Lexeme } from "../domain/lexicon/lexeme";
 import type { FormFact } from "../domain/morphology/form-index";
-import { referenceKey } from "../domain/morphology/form-index";
+import { FormIndex, referenceKey } from "../domain/morphology/form-index";
 import type { Variant } from "../languages/ancient-greek/pattern-compiler";
 import { greekContext } from "../languages/ancient-greek/pack";
-import { GreekFormIndex } from "../languages/ancient-greek/structured-index";
+import { greekRules } from "../languages/ancient-greek/structured-index";
 import { formKey } from "../languages/ancient-greek/normalization";
 import { formatCoordinate } from "../presentation/formatters/morphology";
 import { featureLabel } from "../presentation/localization";
 import { restoreLexeme } from "../adapters/markdown/structured-entry";
-import { parseEntry, type Entry } from "../adapters/markdown/legacy-entry";
+import {
+  parseLegacyEntry,
+  type Entry,
+} from "../adapters/markdown/legacy-entry";
 import { records } from "../adapters/markdown/word-records";
 import { originRecords, type Origin } from "../adapters/markdown/origins";
-import { skipLegacyProcessing } from "../adapters/markdown/morphology-block";
 import { Index } from "../languages/ancient-greek/form-index";
 
 /** 过渡期的阅读投影。旧词条沿用标签，新词条的 slots 和人工选择只使用稳定引用键。 */
@@ -27,7 +29,8 @@ export interface StructuredReading {
 type Document = { name: string; raw: string; meta: any; error?: string };
 function project(doc: Document, lexeme: Lexeme): Entry {
   const { name, labels } = greekContext();
-  const index = new GreekFormIndex([lexeme]);
+  // 单词条投影只需严格拼写与坐标；后附词对立分组由全库 Index 统一建立。
+  const index = new FormIndex([lexeme], greekRules);
   const property = (id: string) =>
     Object.hasOwn(lexeme.properties, id)
       ? featureLabel(labels, labels, id, lexeme.properties[id])
@@ -48,7 +51,6 @@ function project(doc: Document, lexeme: Lexeme): Entry {
     firstUnit: String(doc.meta.首见单元 || doc.meta.首见例句 || ""),
     senseUnits: new Map(),
     pos: name(lexeme.partOfSpeech),
-    pending: doc.meta.状态 === "待确认",
     forms: new Map(),
     formOrder: new Map(),
   };
@@ -150,17 +152,15 @@ export function readingIndex(docs: Document[]) {
     }
     if (doc.meta.示例 === true || /^#结构示例\s*$/m.test(doc.raw)) continue;
     try {
-      if (
-        doc.meta.languagePack === undefined &&
-        !/^<!-- mousa:id /m.test(doc.raw) &&
-        !skipLegacyProcessing(doc.raw)
-      ) {
-        const entry = parseEntry(doc.name, doc.raw, doc.meta);
+      // 先按显式身份与围栏恢复。坏围栏、坏身份直接进入 issues，绝不能降级为旧词头。
+      const lexeme = restoreLexeme(doc.raw, doc.meta, greekContext().registry);
+      if (!lexeme) {
+        if (doc.meta.languagePack !== undefined)
+          throw Error("结构化词条缺少形态块");
+        const entry = parseLegacyEntry(doc.name, doc.raw, doc.meta);
         if (entry) entries.push(entry);
         continue;
       }
-      const lexeme = restoreLexeme(doc.raw, doc.meta, greekContext().registry);
-      if (!lexeme) throw Error("结构化词条缺少形态块");
       ids.set(lexeme.id, (ids.get(lexeme.id) ?? 0) + 1);
       entries.push(project(doc, lexeme));
     } catch (error) {

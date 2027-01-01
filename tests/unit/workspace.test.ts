@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { DocumentSession } from "../../src/application/document-session";
+import { DocumentSession } from "../lab/session";
 import { noteEdit } from "../../src/adapters/obsidian/note-callout";
 import { planBlankSense } from "../../src/adapters/markdown/sense-editor";
 import { senses } from "../../src/adapters/markdown/senses";

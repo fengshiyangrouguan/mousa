@@ -1,5 +1,5 @@
 // 过渡期保留原导出，旧调用方无需知道具体的 Markdown 解析路径。
-export { parseEntry, type Entry } from "../adapters/markdown/legacy-entry";
+export type { Entry } from "../adapters/markdown/legacy-entry";
 export { norm, formKey } from "../languages/ancient-greek/normalization";
 export { Index } from "../languages/ancient-greek/form-index";
 export const greek = /\p{Script=Greek}/u;

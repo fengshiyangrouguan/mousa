@@ -1,19 +1,19 @@
 import { copyPath } from "./scope";
 import { registerReader } from "./reader-ui";
 import { resolveWord, type PassageWord } from "./reading";
-import type { Analysis } from "../../src/adapters/markdown/workspace-reading";
+import type { Analysis } from "./workspace-reading";
 import { tokens } from "../../src/legacy/core";
 import { formKey } from "../../src/languages/ancient-greek/normalization";
 import { legacySample } from "./legacy-sample";
 import { registerEntryPage } from "./entry-page";
 import { LabNotes, isLabEntry } from "./notes";
-import { WorkspacePanel } from "../../src/ui/morphology/workspace-panel";
+import { WorkspacePanel } from "./workspace-panel";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
 import { registerNoteMenu } from "../../src/adapters/obsidian/note-callout";
 import { MarkdownView, Modal, Notice, Plugin } from "obsidian";
 
-import { WordForm, type Candidate } from "../../src/ui/lexicon/word-form";
-import { DocumentSession } from "../../src/application/document-session";
+import { WordForm, type Candidate } from "./word-form";
+import { DocumentSession } from "./session";
 
 // 首次打开时用内存样例，明确点击保存后才生成实验文件。
 const examples: Candidate[] = [

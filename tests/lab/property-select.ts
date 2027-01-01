@@ -1,10 +1,10 @@
-import type { PropertyValue } from "../../domain/schema/feature";
+import type { PropertyValue } from "../../src/domain/schema/feature";
 import {
   matchOption,
   propertyKey,
   type ResolvedProperty,
-} from "../../domain/schema/property";
-import { featureLabel, type Labels } from "../../presentation/localization";
+} from "../../src/domain/schema/property";
+import { featureLabel, type Labels } from "../../src/presentation/localization";
 
 /**
  * 一个选项可以代表多个值，但控件永远单选。显示文本不参与匹配，列表重排和切换语言不影响回显。

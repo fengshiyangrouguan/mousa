@@ -92,7 +92,6 @@ export function bindingFields(
     });
     return {
       edits,
-      first: drafts.get("01")!,
       id: sense.value,
       zh: zh.value,
       en: en.value,

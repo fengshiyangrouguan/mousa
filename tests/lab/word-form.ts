@@ -1,17 +1,17 @@
-import { tagInput } from "./tag-input";
+import { DocumentSession } from "./session";
+import { tagInput } from "../../src/ui/lexicon/tag-input";
 import {
-  DocumentSession,
   type DocumentDraft,
   type DocumentTarget,
-} from "../../application/document-session";
-import { tagFields } from "../../adapters/markdown/workspace-tags";
+} from "../../src/application/document-session";
+import { tagFields } from "../../src/adapters/markdown/workspace-tags";
 import {
   planBlankSense,
   saveSense,
-} from "../../adapters/markdown/sense-editor";
-import { senses } from "../../adapters/markdown/senses";
-import { searchKey } from "../../adapters/markdown/supplements";
-import { lexemeQuery } from "./search";
+} from "../../src/adapters/markdown/sense-editor";
+import { senses } from "../../src/adapters/markdown/senses";
+import { searchKey } from "../../src/languages/ancient-greek/search-key";
+import { lexemeQuery } from "../../src/ui/lexicon/search";
 
 export interface Candidate extends DocumentTarget {
   path?: string;

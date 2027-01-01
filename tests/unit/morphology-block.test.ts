@@ -9,9 +9,9 @@ import {
   readMorphology,
   createMorphologyBlock,
   editMorphology,
-  assertLegacyWritable,
+  skipLegacyProcessing,
 } from "../../src/adapters/markdown/morphology-block";
-import { parseEntry } from "../../src/adapters/markdown/legacy-entry";
+import { parseLegacyEntry } from "../../src/adapters/markdown/legacy-entry";
 import { projectSpace } from "../../src/domain/morphology/projection";
 
 const { registry } = loadTemplates(greekSource);
@@ -172,7 +172,20 @@ assert.throws(() => editMorphology(raw, raw + " ", registry, () => {}), /变化/
 assert.throws(() => append(prefix), /找不到/);
 assert.throws(() => append(raw + "\n" + block(noun)), /多个/);
 assert.throws(() => append(block(noun).slice(0, -3)), /闭合/);
-assert.throws(() => assertLegacyWritable(raw), /只读/);
-assert.equal(parseEntry("οὐ", raw, { lemma: "οὐ" }), null);
-assert.ok(parseEntry("οὐ", "# οὐ", { lemma: "οὐ", 词性: "副词" }));
+// 词形尚未录入或身份损坏时，绝不能退回旧解析器把词典形冒充已学事实。
+for (const text of [
+  raw,
+  "# οὐ\n<!-- mousa:id example -->",
+  "# οὐ\n<!-- mousa:id -->",
+  block(noun).slice(0, -3),
+]) {
+  assert(skipLegacyProcessing(text));
+  assert.equal(parseLegacyEntry("οὐ", text, { lemma: "οὐ" }), null);
+}
+assert.equal(
+  parseLegacyEntry("οὐ", "# οὐ", { languagePack: "grc", lemma: "οὐ" }),
+  null,
+);
+assert.equal(parseLegacyEntry("οὐ", raw, { lemma: "οὐ" }), null);
+assert.ok(parseLegacyEntry("οὐ", "# οὐ", { lemma: "οὐ", 词性: "副词" }));
 console.log("PASS 版本、坐标、注释、冲突与旧版隔离保护");
