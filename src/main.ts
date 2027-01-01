@@ -1423,10 +1423,6 @@ export default class Mousa extends Plugin {
         }
         new Notice("已关联 " + updated.name);
       };
-      const status = b.select("词典形确认状态", [...states]);
-      const priorStatus = data ? meta(data.raw).状态 : undefined;
-      status.value = priorStatus === states[0] ? states[0] : states[1];
-      const initialStatus = status.value;
       if (create) {
         mountMorphologyEditor(
           b,
@@ -1438,7 +1434,7 @@ export default class Mousa extends Plugin {
                 kind: "create",
                 entry,
                 draft,
-                status: status.value,
+                status: states[1],
                 day: day(),
               }),
           },
@@ -1465,7 +1461,6 @@ export default class Mousa extends Plugin {
               name,
               data,
               ...changes,
-              status: status.value === initialStatus ? undefined : status.value,
             }),
         },
         initialForm,

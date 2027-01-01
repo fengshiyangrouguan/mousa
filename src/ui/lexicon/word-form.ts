@@ -1,3 +1,4 @@
+import { tagInput } from "./tag-input";
 import {
   DocumentSession,
   type DocumentDraft,
@@ -101,75 +102,17 @@ export class WordForm {
     };
     const tagBox = root.createDiv();
     tagBox.createEl("span", { text: "标签" });
-    const chips = tagBox.createDiv();
-    chips.className = "mw-tags";
-    const input = chips.createEl("input", {
-      type: "text",
-      placeholder: "输入标签，按 Enter 确认",
-    });
-    input.setAttribute("aria-label", "标签");
-    input.autocomplete = "off";
     const legacy = draft.original.inheritedTags;
-    let tags = legacy ? [...legacy] : tagFields(draft.text).tags;
-    const draw = () => {
-      chips.replaceChildren();
-      for (const tag of tags) {
-        const chip = chips.createEl("button", {
-          text: tag + (legacy ? "" : " ×"),
-        });
-        chip.type = "button";
-        chip.disabled = !!legacy;
-        chip.setAttribute("aria-label", `移除标签 ${tag}`);
-        chip.onclick = () => change(tags.filter((t) => t !== tag));
-      }
-      if (!legacy) chips.append(input);
-    };
-    const change = (next: string[]) => {
-      draft.text = tagFields(draft.text).write(next);
-      tags = next;
-      draw();
-      input.focus();
-      this.update(draft);
-    };
-    const commit = () => {
-      const tag = input.value.trim().replace(/^#/, "").normalize("NFC");
-      if (!input.value.trim()) return;
-      if (
-        !/^[\p{L}\p{M}\p{N}_-]+(?:\/[\p{L}\p{M}\p{N}_-]+)*$/u.test(tag) ||
-        /^\p{N}+$/u.test(tag)
-      ) {
-        input.focus();
-        throw Error("每次输入一个标签，不使用空格或纯数字。");
-      }
-      if (
-        !tags.some(
-          (t) => t.normalize("NFC").toLowerCase() === tag.toLowerCase(),
-        )
-      )
-        change([...tags, tag]);
-      input.value = "";
-      this.message.textContent = "";
-    };
-    input.onkeydown = (e) => {
-      // 中文输入法用回车确认候选时不能提前建标签，也不能把事件交给宿主关闭弹窗。
-      if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === "Enter") {
-        e.preventDefault();
-        e.stopPropagation();
-        try {
-          commit();
-        } catch (error) {
-          this.message.textContent = String(error);
-        }
-      } else if (e.key === "Backspace" && !input.value && tags.length) {
-        e.preventDefault();
-        if (!e.repeat) change(tags.slice(0, -1));
-      }
-    };
-    chips.onclick = (e) => {
-      if (e.target === chips) input.focus();
-    };
-    draw();
+    const { commit } = tagInput(
+      tagBox,
+      legacy ?? tagFields(draft.text).tags,
+      this.message,
+      (tags) => {
+        draft.text = tagFields(draft.text).write(tags);
+        this.update(draft);
+      },
+      !!legacy,
+    );
     const select = field(this.session.reading ? "本次义项" : "义项").createEl(
       "select",
     );
@@ -255,12 +198,12 @@ const styles = `
 .mousa-word-modal .mw-sentence{padding:12px 16px;background:var(--background-secondary);border-radius:10px;margin:0 0 12px}
 .mousa-word-modal .mw-fields:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px;align-items:end;margin-bottom:12px}
 .mousa-word-modal .mw-fields :is(label,span),.mousa-word-modal details summary{color:var(--text-muted)}
-.mousa-word-modal .mw-fields label>:is(input,select),.mousa-word-modal .mw-tags{display:block;width:100%;margin-top:5px;color:var(--text-normal)}
+.mousa-word-modal .mw-fields label>:is(input,select),.mousa-word-modal .mousa-tags{display:block;width:100%;margin-top:5px;color:var(--text-normal)}
 .mousa-word-modal .mw-fields>button{justify-self:start}
-.mousa-word-modal .mw-fields .mw-tags{display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding:3px 5px;background:var(--background-modifier-form-field);border:1px solid var(--background-modifier-border);border-radius:var(--input-radius)}
-.mousa-word-modal .mw-tags:focus-within{border-color:var(--interactive-accent)}
-.mousa-word-modal .mw-tags button{border-radius:1em;background:var(--tag-background);color:var(--tag-color);height:1.7em;padding:0 8px;box-shadow:none}
-.mousa-word-modal .mw-tags input{flex:1 1 6em;min-width:4em;height:1.7em;border:none;background:transparent;box-shadow:none;padding:0 3px}
+.mousa-word-modal .mw-fields .mousa-tags{display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding:3px 5px;background:var(--background-modifier-form-field);border:1px solid var(--background-modifier-border);border-radius:var(--input-radius)}
+.mousa-word-modal .mousa-tags:focus-within{border-color:var(--interactive-accent)}
+.mousa-word-modal .mousa-tags button{border-radius:1em;background:var(--tag-background);color:var(--tag-color);height:1.7em;padding:0 8px;box-shadow:none}
+.mousa-word-modal .mousa-tags input{flex:1 1 6em;min-width:4em;height:1.7em;border:none;background:transparent;box-shadow:none;padding:0 3px}
 .mousa-word-modal [role=alert]{color:var(--text-error)}
 .mousa-word-modal details summary{cursor:pointer;color:var(--text-accent)}
 .mousa-word-modal details table{width:100%;border-collapse:collapse;margin-top:8px}

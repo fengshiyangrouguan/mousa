@@ -299,6 +299,23 @@ body.css-settings-manager:not(.mousa-show-dual) .mousa-dual-cell {
 .mousa-rel-picker .mousa-rel-results button:disabled {opacity:.65;cursor:default;}
 .mousa-rel-actions {display:flex; justify-content:flex-end; gap:10px; margin-top:16px;}
 
+/* P5 双栏录入卡：只扩展标签和导航，不覆盖主题的正文、表格和按钮样式。 */
+.mousa-word-card .mousa-tags {display:flex;margin-top:5px;align-items:center;flex-wrap:wrap;gap:4px;min-height:var(--input-height);padding:3px 6px;border:1px solid var(--background-modifier-border);border-radius:var(--input-radius);background:var(--background-modifier-form-field)}
+.mousa-word-card .mousa-tags:focus-within {border-color:var(--interactive-accent)}
+.lexis-box.mousa-word-card .mousa-tags input:not([type="checkbox"]) {width:auto;min-width:5em;flex:1 1 6em;height:1.65em;padding:0 3px;background:transparent;border:none;box-shadow:none;margin:0}
+.lexis-box .mousa-tags button {background:var(--tag-background);color:var(--tag-color);padding:0 8px;height:1.65em;border-radius:1em;box-shadow:none;margin:0}
+.mousa-word-card .mousa-tag-error {color:var(--text-error)}
+.mousa-word-card .mousa-tag-error:empty,.mousa-part-tabs:empty,.mousa-word-card [hidden]{display:none!important}
+.lexis-box.mousa-word-card > button.mousa-add-sense {position:static;grid-column:auto;align-self:end;justify-self:start}
+.mousa-space-layout {display:flex;gap:12px}
+.mousa-space-page {flex:1;min-width:0}
+.mousa-part-tabs {display:flex;flex-direction:column;gap:5px}
+.lexis-box .mousa-part-tabs button[aria-current=true] {background:var(--background-modifier-hover);color:var(--text-accent)}
+.mousa-form-tabs {display:flex;flex-wrap:wrap;gap:6px 14px;margin-bottom:8px}
+.mousa-form-picker,.mousa-axes {display:contents}
+.lexis-box.mousa-word-card .mousa-form-tabs label {display:flex;align-items:center;gap:6px}
+.lexis-box.mousa-word-card .mousa-form-tabs select {width:auto;margin:0}
+
 /* 以下由 build-styles.cjs 自动生成，请修改 markers.json 或生成脚本。 */
 /* @settings
 name: Moûsa · 词性荧光笔

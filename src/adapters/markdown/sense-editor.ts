@@ -43,7 +43,7 @@ export function saveSense(
 }
 
 // 不复用仍然出现在历史链接中的块号。空块只存在于草稿，不能绕开 saveSense 的保存校验。
-function nextSenseId(raw: string) {
+export function nextSenseId(raw: string) {
   let max = 0;
   for (const hit of raw.matchAll(/\^sense-(\d+)/g))
     max = Math.max(max, Number(hit[1]));

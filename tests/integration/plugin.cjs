@@ -334,6 +334,13 @@ lemma: εἰμί
     el.onchange?.();
     el.oninput?.();
   };
+  // 从真实 P5 表单走键盘确认，不向保存器直接注入分类结果。
+  const tag = (value) => {
+    const el=control("标签");assert(el);el.value=value;
+    el.dispatchEvent(new window.KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
+    assert.equal(el.value, "");
+  };
+  const removeTag = (text) => box.querySelector(`[aria-label="移除标签 ${text}"]`).click();
   const slot = (title) => {
     const el = box.querySelector(`button[aria-label="${title}"]`);
     assert(el, title);
@@ -345,9 +352,9 @@ lemma: εἰμί
     const lesson = await paste("语态测试", "λύεται λύεται λύεται.");
     const block = lesson.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
     await atWord(lesson, "λύεται");
-    assert.equal(control("词性").options.length, 12);
+    assert(!control("词性"));
     set("词典形", "λύω");
-    set("词性", "动词");
+    tag("动词");
     for (const voice of ["中动", "被动"]) {
       set("语态", voice);
       slot(`现在 · ${voice} · 直陈式 · 第三人称 · 单数`);
@@ -395,6 +402,32 @@ lemma: εἰμί
   );
   assert.equal(draft.raw.match(/\^lx-/g).length, 2);
   await assert.rejects(plugin.convert(view(draft)), /不重复/);
+  // 两个词性即使指向同一模板，也应独立保存；折叠表格后拼写和说明仍可填写。
+  {
+    const lesson=await paste("多词性侧栏","καθαρός καθαρόν.");
+    await atWord(lesson,"καθαρός");
+    tag("形容词");tag("冠词");tag("自学/复习");
+    set("释义","第一义");box.querySelector(".mousa-add-sense").click();set("释义","第二义");
+    const tabs=()=>[...box.querySelectorAll(".mousa-part-tabs button")];
+    assert.deepEqual(tabs().map(b=>b.textContent),["形容词","冠词"]);
+    slot("阳性 · 主格 · 单数");
+    await ok();
+    const item=files.get("02 Lexicon/καθαρός.md");
+    assert.deepEqual(yaml.parse(item.raw.split("---")[1]).tags,["形容词","冠词","自学/复习"]);
+    assert(!item.raw.includes("pos:article:"));
+    assert(item.raw.includes("第一义")&&item.raw.includes("第二义"));
+    assert(item.raw.includes('mousa:first ["sense","02"')&&!item.raw.includes('mousa:first ["sense","01"'));
+    await atWord(lesson,"καθαρόν");set("关联词条","καθαρός");
+    tabs()[1].click();assert.equal(tabs()[1].getAttribute("aria-current"),"true");
+    slot("阳性 · 主格 · 单数");box.querySelector("details").open=false;
+    assert(!control("填入词形").closest("details")&&!control("分析").closest("details"));
+    await ok();assert(item.raw.includes("pos:article:"));
+    await atWord(lesson,"καθαρόν");assert.equal(tabs()[1].getAttribute("aria-current"),"true");
+    assert.equal(control("填入词形").value,"καθαρόν");
+    tabs()[0].click();assert(box.querySelector(".mousa-grid").textContent.includes("καθαρός"));
+    files.delete(lesson.path);files.delete(item.path);
+    console.log("PASS: P5 标签侧栏同模板分开保存、重开定位、折叠不隐藏输入区");
+  }
   const f = await paste(
     "A1",
     "---\ntitle: test\n---\nὁ ἀγρῷ· ἄνθρωπος. ἔστιν;",
@@ -405,6 +438,8 @@ lemma: εἰμί
   }
   assert.equal(f.raw.match(/\^lx-/g).length, 3);
   await plugin.word(view(f, f.raw.indexOf("ἀγρῷ")));
+  await assert.rejects(ok(), /词性标签/);
+  tag("名词");
   await assert.rejects(ok(), /空格位/);
   slot("与格 · 单数");
   await ok();
@@ -693,6 +728,7 @@ lemma: εἰμί
   // 词典形只供检索，不给词头凭空添加主格。跨课绑定不重复产生首见。
   const one = await paste("B1", "οἶκον.");
   await atWord(one, "οἶκον");
+  tag("名词");
   set("词典形", "οἶκος");
   slot("宾格 · 单数");
   await ok();
@@ -715,8 +751,9 @@ lemma: εἰμί
     const id = lesson.raw.match(/\^(lx-[a-z0-9-]+)/)[1];
     await atWord(lesson, "λόγον");
     set("词典形", "λόγος");
-    set("性", "通性");
-    set("变格法", "第二变格法");
+    tag("名词");
+    tag("通性");
+    tag("第二变格法");
     set("释义", "话语");
     slot("主格 · 单数");
     await ok();
@@ -727,8 +764,8 @@ lemma: εἰμί
     const old = item.raw;
     await atWord(lesson, "λόγον", second);
     assert.equal(control("释义").value, "话语");
-    assert.equal(control("性").selectedOptions[0].textContent, "通性");
-    set("性", "阳性");
+    assert(box.querySelector(`[aria-label="移除标签 通性"]`));removeTag("通性");
+    tag("阳性");
     slot("主格 · 单数");
     await assert.rejects(ok(), /改格/);
     assert.equal(item.raw, old);
@@ -745,7 +782,7 @@ lemma: εἰμί
     assert.equal(item.raw.match(/mousa:first/g).length, 2);
     assert(!item.raw.includes("nominative"));
     await atWord(lesson, "λόγον", second);
-    for (const key of ["词典形", "词性", "填入词形", "释义", "英文释义"]) {
+    for (const key of ["词典形", "标签", "填入词形", "释义", "英文释义"]) {
       assert(!control(key).disabled && !control(key).readOnly, key);
     }
     assert(!box.querySelector("fieldset"));
@@ -753,8 +790,7 @@ lemma: εἰμί
     await assert.rejects(ok(), /同名/);
     set("词典形", "λόγον");
     set("填入词形", "λόγο(ν)");
-    set("词性", "形容词");
-    set("词典形确认状态", "待确认");
+    removeTag("名词");tag("形容词");
     set("分析", "本句作宾语");
     await ok();
     assert.equal(item.path, "02 Lexicon/λόγον.md");
@@ -771,8 +807,8 @@ lemma: εἰμί
     );
     assert.equal(result.entry.structured.origins.get(hit.ref)[4], 1);
     await atWord(lesson, "λόγον", second);
-    assert.equal(control("词性").selectedOptions[0].textContent, "形容词");
-    assert.equal(control("词典形确认状态").value, "待确认");
+    assert(box.querySelector(`[aria-label="移除标签 形容词"]`));
+    assert(!control("词典形确认状态"));
     assert.equal(control("分析").value, "本句作宾语");
     files.delete(item.path);
     files.delete(lesson.path);
@@ -782,7 +818,8 @@ lemma: εἰμί
   {
     const lesson = await paste("同形补格", "δῶρον δῶρον.");
     await atWord(lesson, "δῶρον");
-    set("性", "中性");
+    tag("名词");
+    tag("中性");
     slot("主格 · 单数");
     await ok();
     await atWord(lesson, "δῶρον", lesson.raw.indexOf("δῶρον") + 1);
@@ -820,14 +857,14 @@ lemma: εἰμί
     await atWord(lesson, "ἀλλὰ");
     assert.equal(control("词典形").value, "ἀλλά");
     assert.equal(control("填入词形").value, "ἀλλά");
-    const pos = control("词性");
-    for (const option of pos.options) {
-      set("词性", option.value);
-      assert.equal(
-        !!control("性") && !control("性").closest("details"),
-        option.value === "名词",
-      );
-      assert.equal(!!control("变格法"), option.value === "名词");
+    for(const part of ["名词","动词","形容词","冠词","代词","副词","连词","介词","小品词","感叹词","数词","未分类"]){
+      tag(part);
+      assert(!box.querySelector("details").hidden);
+      assert(!control("填入词形").closest("details"));
+      assert(!control("分析").closest("details"));
+      assert(!box.textContent.includes("取消本表选择"));
+      assert(!control("变格法"));
+      removeTag(part);
     }
     const search = box.querySelector("input[type=search]");
     // οἶκος 和已录入的 οἶκον 中间都有 κ，但不能据此命中单字母。
@@ -894,7 +931,7 @@ lemma: εἰμί
   {
     const first = await paste("异形首见", "οὐκ οὐ οὐ.");
     await atWord(first, "οὐκ");
-    set("词性", "副词");
+    tag("副词");
     set("词典形", "οὐ");
     set("释义", "不");
     set("分析", "元音前");
@@ -914,7 +951,8 @@ lemma: εἰμί
     const second = await paste("新义", "οὐ οὐ.");
     const pos = second.raw.indexOf("οὐ") + 2;
     await atWord(second, "οὐ", pos);
-    set("本次义项", "新增义项");
+    box.querySelector(".mousa-add-sense").click();
+    assert.equal(control("本次义项").value,"02");
     set("释义", "第二义");
     set("英文释义", "second");
     await ok();
@@ -1083,7 +1121,7 @@ spaces:
     const start = (lemma, pos, pattern) => {
       plugin.newStructured();
       box.querySelector("input").value = lemma;
-      choose("词性", pos);
+      tag(pos);
       byLabel("填入词形").value = pattern;
       byLabel("填入词形").oninput();
       assert.equal(box.querySelector("summary").textContent, "词形变化");
@@ -1097,8 +1135,8 @@ spaces:
     const cell = (label) => box.querySelector(`button[aria-label="${label}"]`);
     start("ἰατρός", "名词", "ἰατρῷ");
     assert(!byLabel("分析").readOnly);
-    choose("性", "通性");
-    choose("变格法", "第二变格法");
+    tag("通性");
+    tag("第二变格法");
     await assert.rejects(ok(), /选择一个空格位/);
     cell("与格 · 单数").click();
     await ok();
@@ -1166,7 +1204,7 @@ spaces:
       ["middle", "passive"],
     );
     await append(verb);
-    choose("形态空间", "不定式");
+    choose("形式", "不定式");
     cell("现在 · 主动").click();
     box.querySelector("input").value = "λύειν";
     await ok();
@@ -1554,7 +1592,7 @@ lemma: πῦρ
   plugin._popover.querySelector("button").click();
   await pause(10);
   assert.equal(control("词典形").value, "γεωργεῖ");
-  set("词性", "动词");
+  tag("动词");
   slot("现在 · 主动 · 直陈式 · 第三人称 · 单数");
   await ok();
   assert.equal(sample.raw, data);

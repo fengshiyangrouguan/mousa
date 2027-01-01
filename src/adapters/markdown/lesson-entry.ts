@@ -1,3 +1,6 @@
+import { tagFields } from "./workspace-tags";
+import { workspaceSpace } from "../../application/workspace-morphology";
+import type { MorphologySpace } from "../../domain/morphology/space";
 import { correctCell, updateProperties } from "./correct-cell";
 import { createLexeme, spacesForPart } from "../../domain/lexicon/lexeme";
 import type { Properties } from "../../domain/lexicon/properties";
@@ -20,7 +23,32 @@ import { bindReading } from "./reading-binding";
 import { saveSense } from "./sense-editor";
 import { parse } from "yaml";
 
+/** 主词性沿用 P5 原有空间 ID，不能为接入标签改写已有引用。其他词性只在
+ * 首次真正提交格位时增加独立空间；同模板的形容词与冠词也不会共用事实。 */
+function ensureTaggedSpace(
+  spaces: readonly MorphologySpace[],
+  draft: FormDraft,
+  tags: readonly string[] | undefined,
+  lemma: string,
+) {
+  if (
+    !draft.spaceId.startsWith("pos:") ||
+    spaces.some((s) => s.id === draft.spaceId)
+  )
+    return spaces;
+  const { registry, name } = greekContext();
+  const [, part, id] = draft.spaceId.split(":");
+  const space = workspaceSpace(registry, part, id);
+  if (space.id !== draft.spaceId || !tags?.includes(name(part)))
+    throw Error("请先添加对应的词性标签");
+  const init = space.template.initialization;
+  if (init)
+    space.record([{ coordinate: { [init.axis]: init.value }, pattern: lemma }]);
+  return [...spaces, space];
+}
 export interface NewEntry {
+  sense?: SenseDraft;
+  tags?: string[];
   lemma: string;
   partOfSpeech: string;
   properties: Properties;
@@ -41,17 +69,42 @@ export function newEntryMarkdown(entry: NewEntry, draft: FormDraft) {
     lemma,
     id: crypto.randomUUID(),
   });
-  const result = recordDraft(lexeme.morphology, draft, greekSpellings);
+  const morphology = ensureTaggedSpace(
+    lexeme.morphology,
+    draft,
+    entry.tags,
+    lemma,
+  );
+  const result = recordDraft(morphology, draft, greekSpellings);
   if (result === "covered" && draft.note?.trim()) {
     // 新建时原型由模板初始化。命中它时只补说明，不要再生成一个异形。
-    const space = lexeme.morphology.find((s) => s.id === draft.spaceId)!;
+    const space = morphology.find((s) => s.id === draft.spaceId)!;
     const at = space.cells[0].coordinate;
     space.correct(at, at, draft.note);
   }
-  return structuredEntry(lexeme, registry, entry.gloss);
+  let raw = structuredEntry({ ...lexeme, morphology }, registry, entry.gloss);
+  if (entry.sense) raw = applySenses(raw, entry.sense).raw;
+  return entry.tags ? tagFields(raw, false).write(entry.tags) : raw;
 }
-export type SenseDraft = { id: string; zh: string; en: string; ref: string };
+export type SenseDraft = {
+  id: string;
+  zh: string;
+  en: string;
+  ref: string;
+  edits?: { id: string; zh: string; en: string; fresh: boolean }[];
+};
+/** 保存所有实际修改的义项，但只把当前义项绑定到原句。编号不一致时整笔放弃。 */
+function applySenses(raw: string, sense: SenseDraft) {
+  if (!sense.edits) return saveSense(raw, sense.id, sense.zh, sense.en);
+  for (const edit of sense.edits) {
+    const next = saveSense(raw, edit.fresh ? "new" : edit.id, edit.zh, edit.en);
+    if (next.id !== edit.id) throw Error("义项编号已变化，请重新打开");
+    raw = next.raw;
+  }
+  return { raw, id: sense.id };
+}
 export interface ExistingChanges {
+  tags?: string[];
   sense: SenseDraft;
   properties?: Properties;
   draft?: FormDraft;
@@ -90,6 +143,7 @@ export function lessonEntry(
   if (action.kind === "create") {
     name = action.entry.lemma.normalize("NFC");
     raw = newEntryMarkdown(action.entry, action.draft);
+    sense = action.entry.sense?.id ?? "01";
     for (const [k, v] of Object.entries({
       状态: action.status,
       学习日期: action.day,
@@ -103,7 +157,7 @@ export function lessonEntry(
     if (!context.some((d) => d.name === name && d.raw === data.raw))
       throw Error("词条已更新，请重新选择");
     const s = action.sense;
-    const edited = saveSense(data.raw, s.id, s.zh, s.en);
+    const edited = applySenses(data.raw, s);
     sense = edited.id;
     raw = edited.raw;
     const draft = action.draft;
@@ -160,9 +214,17 @@ export function lessonEntry(
       );
     } else if (draft)
       raw = editMorphology(raw, raw, greekContext().registry, (d) => {
-        if (recordDraft(d.spaces, draft, greekSpellings) === "covered")
-          throw Error("已有词形，请直接绑定");
+        const previous = d.spaces;
+        const spaces = ensureTaggedSpace(previous, draft, action.tags, lemma);
+        Object.assign(d, { spaces });
+        if (recordDraft(spaces, draft, greekSpellings) === "covered") {
+          if (spaces === previous) throw Error("已有词形，请直接绑定");
+          const added = spaces.at(-1)!;
+          const at = added.cells[0].coordinate;
+          if (draft.note) added.correct(at, at, draft.note);
+        }
       });
+    if (action.tags) raw = tagFields(raw, false).write(action.tags);
   }
   // 用完整的阅读索引回读新文本，右邻后附词、可选词尾、大小写规则与高亮路径一致。
   const meta = parse(

@@ -1,4 +1,4 @@
-import { isMap, parseDocument } from "yaml";
+import { isMap, isNode, parseDocument } from "yaml";
 
 /** 未保存的文档尚未进入 Obsidian 元数据缓存。只在这里读取标签，不重排属性或改动正文。 */
 export function workspaceTags(text: string, propertiesOnly = false) {
@@ -94,7 +94,7 @@ export function workspaceTags(text: string, propertiesOnly = false) {
 
 /** 表单只管理原生属性和 0.15 的固定分类行，不在自由正文中全局替换标签。
  * 旧变格法双链保留为知识链接；转入属性后即使移除该标签，也不会从链接反复推导。 */
-export function tagFields(text: string) {
+export function tagFields(text: string, migrateRow = true) {
   const front =
     /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^(?:---|\.\.\.)[ \t]*\r?\n/m.exec(text);
   const header = front?.index === 0 ? front : undefined;
@@ -122,7 +122,7 @@ export function tagFields(text: string) {
   const body = text.slice(header?.[0].length ?? 0);
   const row =
     /^(# [^\r\n]+\r?\n\r?\n)#(名词|动词|形容词|副词|冠词|代词|介词|连词|小品词|数词|感叹词|未分类)(?: #(阳性|阴性|中性|通性))?(?: (\[\[(第[一二三]变格法)\]\]))?[ \t]*(?:\r?\n){2}/m;
-  const found = row.exec(body);
+  const found = migrateRow ? row.exec(body) : null;
   const match = found && found.index === body.search(/^# /m) ? found : null;
   if (match)
     for (const item of [match[2], match[3], match[5]]) if (item) tags.add(item);
@@ -134,6 +134,35 @@ export function tagFields(text: string) {
       JSON.stringify(next) === JSON.stringify(value)
     )
       return text;
+    // P5 词条存在历史属性与注释，只插入或替换 tags 本身，避免为了一个标签重排整份 YAML。
+    if (!migrateRow && header) {
+      const node = doc.get("tags", true);
+      const start = text.indexOf("\n") + 1;
+      if (!doc.has("tags"))
+        return (
+          text.slice(0, start) +
+          `tags: ${JSON.stringify(next)}` +
+          nl +
+          text.slice(start)
+        );
+      if (isNode(node) && node.range) {
+        const [from, to] = node.range;
+        const tail = header[1].slice(from, to).match(/\r?\n$/)?.[0] ?? "";
+        const gap = /\s/.test(text[start + from - 1]) ? "" : " ";
+        const candidate =
+          text.slice(0, start + from) +
+          gap +
+          JSON.stringify(next) +
+          tail +
+          text.slice(start + to);
+        if (
+          JSON.stringify(tagFields(candidate, false).tags) !==
+          JSON.stringify(next)
+        )
+          throw Error("无法安全修改标签，请检查 tags 属性");
+        return candidate;
+      }
+    }
     doc.set("tags", next);
     const rest = !match
       ? body

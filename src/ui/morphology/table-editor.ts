@@ -1,9 +1,13 @@
-import { spacesForPart } from "../../domain/lexicon/lexeme";
 import type { ExistingChanges } from "../../adapters/markdown/lesson-entry";
 import type { StructuredReading } from "../../application/reading-index";
 import type { Hit } from "../../languages/ancient-greek/form-index";
 import { bindingFields } from "../reading/binding-fields";
-import { propertyKey } from "../../domain/schema/property";
+import { tagInput } from "../lexicon/tag-input";
+import { tagFields } from "../../adapters/markdown/workspace-tags";
+import {
+  workspaceSpace,
+  workspaceOwner,
+} from "../../application/workspace-morphology";
 import { referenceKey } from "../../domain/morphology/form-index";
 import type { NewEntry } from "../../adapters/markdown/lesson-entry";
 import { formatCoordinate } from "../../presentation/formatters/morphology";
@@ -81,25 +85,36 @@ export function mountMorphologyEditor(
     mode.kind === "append"
       ? undefined
       : box.input("词典形", existing?.lemma ?? initial);
-  const pos =
-    mode.kind !== "append"
-      ? box.select("词性", registry.partIds.map(name))
-      : undefined;
-  if (pos && existing) {
-    pos.selectedIndex = registry.partIds.indexOf(existing.partOfSpeech);
+  // 标签是唯一的分类输入。旧文件首次打开时将 P5 已有的枚举显示为标签，
+  // 保留用户添加的其他标签；保存后原有的高亮与汇总仍能读到主词性及固有属性。
+  const tags = edit ? tagFields(edit.data.raw, false).tags : [];
+  const partsOf = (items: string[]) =>
+    items
+      .map((t) => registry.partIds.find((id) => name(id) === t))
+      .filter((id): id is string => !!id);
+  if (existing && !partsOf(tags).length) {
+    tags.unshift(name(existing.partOfSpeech));
+    for (const [key, value] of Object.entries(existing.properties)) {
+      const text = label(key, value);
+      if (!tags.includes(text)) tags.push(text);
+    }
   }
-  const properties = root.createEl("div");
-  properties.addClass("mousa-fields");
-  // 建词时只初始化 01；补写格位不能修改原来的释义，也不会凭空生成首见。
-  const zh = existing ? undefined : lemma && box.input("释义");
-  const en = existing ? undefined : lemma && box.input("英文释义");
-  const binding = edit
-    ? bindingFields(root, edit.data, edit.hits, edit.prior)
+  const tagBox = lemma ? root.createEl("label", { text: "标签" }) : undefined;
+  const error = root.createEl("small");
+  error.addClass("mousa-tag-error");
+  const tagControl = tagBox
+    ? tagInput(tagBox, tags, error, () => reset())
+    : undefined;
+  // 新建和编辑都只有一个义项区。补格入口没有课文上下文，不创建新的义项。
+  const binding = lemma
+    ? bindingFields(root, edit?.data, edit?.hits ?? [], edit?.prior)
     : undefined;
   const current = () => edit?.data.facts.get(binding?.form?.value ?? "");
   // 从词条装入原始表达式，例如 ἐστί(ν)*，不能用原句表层拼写覆盖它。
   const pattern = box.input("填入词形", current()?.cell.pattern ?? initial);
   let removed = "";
+  const analysis = box.input("分析", "", true);
+  analysis.addClass("mousa-analysis");
   const feedback = edit ? box.note("") : undefined;
   feedback?.addClass("mousa-route");
   feedback?.setAttribute("aria-live", "polite");
@@ -109,19 +124,30 @@ export function mountMorphologyEditor(
   section.addClass("mousa-grid");
   section.open = true;
   section.createEl("summary", { text: "词形变化" });
-  const spacesControl = section.createEl("div");
-  const filters = section.createEl("div");
-  filters.addClass("mousa-fields");
-  const grid = section.createEl("div");
+  const layoutBox = section.createEl("div");
+  layoutBox.addClass("mousa-space-layout");
+  const sidebar = layoutBox.createEl("div");
+  sidebar.addClass("mousa-part-tabs");
+  const page = layoutBox.createEl("div");
+  page.addClass("mousa-space-page");
+  const filters = page.createEl("div");
+  filters.addClass("mousa-form-tabs");
+  const spacesControl = filters.createEl("div");
+  spacesControl.addClass("mousa-form-picker");
+  const axesBar = filters.createEl("div");
+  axesBar.addClass("mousa-axes");
+  const grid = page.createEl("div");
   grid.style.overflowX = "auto";
-  const analysis = box.input("分析", "", true);
-  analysis.addClass("mousa-analysis");
   pattern.oninput = () => {
     previewSelection(grid, pattern.value);
     describe();
   };
   const selected = new Map<string, Coordinate>();
-  const attributes = new Map<string, () => PropertyValue | undefined>();
+  let activePart = "";
+  let mood = "";
+  // 主词性只影响旧版索引。切换侧栏不等于重分类，也不改写已录入的空间。
+  let parts: string[] = [];
+  let visible = false;
   let space: MorphologySpace;
   let partId = "";
   // 选项文字可以翻译或重名。提交时使用稳定 ID，不通过中文字符串反查坐标。
@@ -149,6 +175,7 @@ export function mountMorphologyEditor(
     }
   }
   function describe() {
+    if (!visible) return;
     const open = isOpenList(space);
     const hit = current();
     if (feedback && edit) {
@@ -197,22 +224,26 @@ export function mountMorphologyEditor(
           "点击 ＋ 选择格位，可多选");
   }
   function showSpace(target: MorphologySpace) {
+    const same = space?.id === target.id;
     space = target;
-    analysis.value = "";
-    selected.clear();
-    removed = "";
+    if (!same) {
+      analysis.value = current()?.cell.note ?? "";
+      selected.clear();
+      removed = "";
+    }
     const hit = current() ?? edit?.data.facts.get(edit.hits[0]?.ref ?? "");
-    if (hit && hit === current() && hit.spaceId === space.id)
-      analysis.value = hit.cell.note ?? "";
-    filters.replaceChildren();
+
+    axesBar.replaceChildren();
     const { layout, axes, analysisOrder } = space.template;
     const key = (at: Coordinate) =>
       JSON.stringify(analysisOrder.map((id) => at[id]));
-    const fixed = [...layout.slices, ...layout.sections];
+    const fixed = [...layout.slices, ...layout.sections].filter(
+      (axis) => !mood || axis !== "mood",
+    );
     const selectors = fixed.map((axis) => {
       const values = axes.find((a) => a.id === axis)!.values.map((v) => v.id);
       const field = dropdown(
-        filters,
+        axesBar,
         label(axis),
         [...values, ...(space.openValues[axis] ?? [])],
         (v) => label(axis, v),
@@ -225,6 +256,7 @@ export function mountMorphologyEditor(
       const focus = Object.fromEntries(
         fixed.map((axis, i) => [axis, selectors[i].value]),
       );
+      if (mood) focus.mood = mood;
       renderMorphology(
         grid,
         { spaces: [space] },
@@ -275,75 +307,124 @@ export function mountMorphologyEditor(
     }
     paint();
   }
-  function reset() {
-    properties.replaceChildren();
-    attributes.clear();
+  /** 从模板提取「形式」导航，语气是限定形式的一个坐标，不改变空间 ID。
+   * 时态、语态和其余切片仍由 P5 表格的选择器生成，格位沿用原来的单击逻辑。 */
+  function navigate(spaces: readonly MorphologySpace[], focusHit: boolean) {
     spacesControl.replaceChildren();
-    let spaces: readonly MorphologySpace[];
-    if (mode.kind !== "append") {
-      partId = registry.partIds[pos!.selectedIndex];
-      const part = registry.part(partId);
-      for (const def of part.properties) {
-        const input = dropdown(
-          properties,
-          label(def.feature),
-          ["", ...def.options.map((_, i) => String(i))],
-          (id) =>
-            id === "" ? "未填写" : label(def.feature, def.options[Number(id)]),
-        );
-        const value = existing?.properties[def.feature];
-        if (value !== undefined)
-          input.value = String(
-            def.options.findIndex((v) => propertyKey(v) === propertyKey(value)),
-          );
-        attributes.set(def.feature, () =>
-          input.value === "" ? undefined : def.options[Number(input.value)],
-        );
-      }
-      // 空间预览不调用 createLexeme：输入尚未确认，不能把临时词头提前写入原型。
-      spaces =
-        existing?.partOfSpeech === partId
-          ? existing.morphology
-          : spacesForPart(registry, partId, existing?.morphology ?? []);
-    } else spaces = mode.spaces;
-    let picker: HTMLSelectElement | undefined;
-    if (spaces.length > 1) {
-      const input = dropdown(
-        spacesControl,
-        "形态空间",
-        spaces.map((s) => s.id),
-        name,
-      );
-      picker = input;
-      input.onchange = () => showSpace(spaces[input.selectedIndex]);
-    }
-    const focus = () => {
-      const hit = current();
-      const target =
-        spaces.find(
-          (s) =>
-            s.id ===
-            (hit?.spaceId ??
-              edit?.data.facts.get(edit.hits[0]?.ref ?? "")?.spaceId),
-        ) ?? spaces[0];
-      if (picker) picker.value = target.id;
-      pattern.value = hit?.cell.pattern ?? initial;
-      showSpace(target);
+    const hit = focusHit
+      ? (current() ?? edit?.data.facts.get(edit.hits[0]?.ref ?? ""))
+      : undefined;
+    const options = spaces.flatMap((s) => {
+      const axis =
+        s.template.layout.slices.includes("mood") &&
+        s.template.axes.find((a) => a.id === "mood");
+      return axis
+        ? axis.values.map((v) => ({
+            space: s,
+            mood: v.id,
+            title: label("mood", v.id),
+          }))
+        : [{ space: s, mood: "", title: name(s.template.id) }];
+    });
+    const start = options.findIndex(
+      (o) =>
+        o.space.id === hit?.spaceId &&
+        (!o.mood || o.mood === hit.coordinate.mood),
+    );
+    const pick = (index: number) => {
+      const o = options[index];
+      mood = o.mood;
+      showSpace(o.space);
     };
-    if (binding?.form) binding.form.onchange = focus;
-    if (edit) {
-      const typed = pattern.value,
-        previousNote = analysis.value,
-        wasEditing = !!space;
-      focus();
-      pattern.value = typed;
-      if (wasEditing) analysis.value = previousNote;
-      describe();
-    } else showSpace(spaces[0]);
+    if (options.length > 1) {
+      const picker = dropdown(
+        spacesControl,
+        "形式",
+        options.map((_, i) => String(i)),
+        (id) => options[Number(id)].title,
+      );
+      picker.selectedIndex = Math.max(0, start);
+      picker.onchange = () => pick(picker.selectedIndex);
+    }
+    pick(Math.max(0, start));
+  }
+  function reset(requested?: string) {
+    if (mode.kind === "append") {
+      visible = true;
+      navigate(mode.spaces, true);
+      return;
+    }
+    const next = partsOf(tagControl!.values());
+    // 添加性、变格法或自定义标签时不销毁已经选择的格位。
+    if (!requested && visible && parts.join() === next.join()) return;
+    parts = next;
+    partId = parts[0] ?? "";
+    sidebar.replaceChildren();
+    visible = !!partId;
+    section.hidden = !visible;
+    analysis.parentElement!.hidden = !visible;
+    if (!visible) {
+      selected.clear();
+      removed = "";
+      activePart = "";
+      if (feedback) feedback.hidden = true;
+      return;
+    }
+    const hit = current() ?? edit?.data.facts.get(edit.hits[0]?.ref ?? "");
+    const stored = existing?.morphology.find((s) => s.id === hit?.spaceId);
+    const owner = stored
+      ? (workspaceOwner(registry, stored) ?? existing?.partOfSpeech)
+      : undefined;
+    activePart =
+      requested ??
+      (parts.includes(activePart)
+        ? activePart
+        : owner && parts.includes(owner)
+          ? owner
+          : partId);
+    if (parts.length > 1)
+      for (const id of parts) {
+        const tab = sidebar.createEl("button", { text: name(id) });
+        tab.type = "button";
+        tab.setAttribute("aria-current", String(id === activePart));
+        tab.onclick = () => {
+          if (id !== activePart) reset(id);
+        };
+      }
+    const saved = existing?.morphology ?? [];
+    const spaces = registry.part(activePart).morphology.map((template) => {
+      const scoped = workspaceSpace(registry, activePart, template.id);
+      const explicit = saved.find((s) => s.id === scoped.id);
+      if (explicit) return explicit;
+      if (activePart !== partId) return scoped;
+      return (
+        saved.find((s) => s.id === template.id) ??
+        new MorphologySpace(template.id, template)
+      );
+    });
+    // P5 允许更正主词性而保留历史格位。原词次仍指向旧模板时，必须能原位改写它。
+    if (
+      stored &&
+      activePart === partId &&
+      !spaces.some((s) => s.id === stored.id) &&
+      !workspaceOwner(registry, stored)
+    )
+      spaces.push(stored);
+    if (binding?.form)
+      binding.form.onchange = () => {
+        const item = current();
+        pattern.value = item?.cell.pattern ?? initial;
+        const addr = saved.find((s) => s.id === item?.spaceId);
+        const part = addr && workspaceOwner(registry, addr);
+        reset(part && parts.includes(part) ? part : partId);
+        analysis.value = item?.cell.note ?? "";
+      };
+    navigate(spaces, true);
   }
   // 实时预览原型只更新视图。切换词性或取消新建时，未提交的拼写不能泄漏到空间中。
   function previewLemma() {
     if (
+      !visible ||
       existing ||
       !lemma ||
       !isOpenList(space) ||
@@ -358,7 +439,7 @@ export function mountMorphologyEditor(
       previewLemma();
       describe();
     };
-  if (pos) pos.onchange = reset;
+
   reset();
   const buttons = root.createEl("div");
   buttons.addClass("mousa-card-actions");
@@ -371,6 +452,8 @@ export function mountMorphologyEditor(
           ? "保存词条与本次关联"
           : "保存词形",
       async () => {
+        tagControl?.commit();
+        if (!visible) throw Error("请添加一个词性标签，例如名词或动词");
         const draft: FormDraft = {
           spaceId: space.id,
           coordinates: [...selected.values()],
@@ -379,15 +462,33 @@ export function mountMorphologyEditor(
         };
         if (mode.kind === "append") return mode.save(draft);
         const values: Record<string, PropertyValue> = {};
-        for (const [id, get] of attributes) {
-          const value = get();
-          if (value !== undefined) values[id] = value;
+        const tags = tagControl!.values();
+        for (const def of registry.part(partId).properties) {
+          const hits = def.options.filter((v) =>
+            tags.includes(label(def.feature, v)),
+          );
+          if (hits.length > 1)
+            throw Error(`请为${label(def.feature)}保留一个标签`);
+          if (hits.length) values[def.feature] = hits[0];
         }
         if (mode.kind === "edit") {
           if (removed && selected.size !== 1)
             throw Error("改格需要选择一个空格，或再点原格恢复");
           const sense = binding!.read();
-          const writing = !!selected.size || !mode.hits.length;
+          // 单纯浏览侧栏不应产生新原型，更不能覆盖另一个词性下已有的说明。
+          const changedPattern =
+            pattern.value.trim() !== (current()?.cell.pattern ?? initial);
+          const changedNote =
+            analysis.value.trim() !== (current()?.cell.note ?? "");
+          const otherSpace = current() && current()?.spaceId !== space.id;
+          const writing =
+            !!selected.size ||
+            !mode.hits.length ||
+            !!(
+              otherSpace &&
+              isOpenList(space) &&
+              (changedPattern || changedNote)
+            );
           const note =
             !writing &&
             (current() || analysis.value.trim()) &&
@@ -404,18 +505,22 @@ export function mountMorphologyEditor(
               pattern.value.trim() !== (current()?.cell.pattern ?? initial)
                 ? pattern.value.trim()
                 : undefined,
+            tags,
             properties: values,
             draft: writing ? draft : undefined,
             moveFrom: removed || undefined,
             note,
           });
         }
+        const sense = binding!.read();
         await mode.save(
           {
             lemma: lemma!.value.trim(),
             partOfSpeech: partId,
+            tags,
             properties: values,
-            gloss: { zh: zh!.value.trim(), en: en!.value.trim() },
+            gloss: { zh: sense.first.zh.trim(), en: sense.first.en.trim() },
+            sense,
           },
           draft,
         );
