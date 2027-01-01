@@ -36,6 +36,17 @@ const first = lessonEntry(
 );
 const doc = { ...first, meta: parse(first.raw.split("---")[1]) };
 const idx = readingIndex([doc]);
+// 正文标题属于个人笔记，不得让它覆盖文件名或成为一个自动识别的形式。
+assert.doesNotMatch(first.raw, /^# /m);
+const renamed = readingIndex([
+  { ...doc, name: "λόγος", raw: doc.raw + "\n# 我的备注\n" },
+]);
+assert.equal(renamed.entries[0].structured.lexeme.lemma, "λόγος");
+assert.equal(
+  renamed.entries[0].structured.lexeme.id,
+  idx.entries[0].structured.lexeme.id,
+);
+assert.equal(renamed.get("λόγος").length, 0);
 const match = idx.get("ἐστι")[0];
 assert(match.ref);
 assert.equal(idx.get("εἰμί").length, 0);

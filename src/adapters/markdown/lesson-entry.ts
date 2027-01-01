@@ -134,7 +134,7 @@ export function lessonEntry(
     name: string,
     sense = "01";
   if (action.kind === "create") {
-    name = action.entry.lemma.normalize("NFC");
+    name = checkedLemma(action.entry.lemma);
     raw = newEntryMarkdown(action.entry, action.draft);
     sense = action.entry.sense.id;
     for (const [k, v] of Object.entries({
@@ -151,15 +151,19 @@ export function lessonEntry(
     const edited = editEntryMarkdown(data, action);
     raw = edited.raw;
     sense = edited.sense;
+    name = edited.lemma;
   }
   // 用完整的阅读索引回读新文本，右邻后附词、可选词尾、大小写规则与高亮路径一致。
   const meta = parse(
     raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "",
   );
-  const idx = readingIndex([
-    ...context.filter((d) => d.name !== name),
-    { name, raw, meta },
-  ]);
+  // 同名候选会令 find() 取到另一篇笔记，必须先排除旧快照并拒绝重名，再做词形匹配。
+  const others = context.filter(
+    (d) => action.kind !== "existing" || d.name !== action.name,
+  );
+  if (others.some((d) => d.name.normalize("NFC") === name))
+    throw Error("已有同名词条，请选择关联");
+  const idx = readingIndex([...others, { name, raw, meta }]);
   if (idx.issues.length) throw Error(idx.issues.join("；"));
   const entry = idx.entries.find((e) => e.name === name),
     data = entry?.structured;
@@ -204,11 +208,7 @@ export function editEntryMarkdown(
   // 词头、词性和格位各自独立。只更新确实改过的字段，保留自定义标题与稳定 ID。
   const old = data.lexeme,
     lemma = action.lemma === undefined ? old.lemma : checkedLemma(action.lemma);
-  if (lemma !== old.lemma) {
-    raw = raw.replace(/^# ([^\r\n]+)$/m, (line, title) =>
-      title === old.lemma ? "# " + lemma : line,
-    );
-  }
+  // 词典形交给宿主以文件改名落盘。这里不搜索或改写任何手写标题。
   if (action.moveFrom) {
     const original = data.facts.get(action.moveFrom);
     if (
@@ -258,5 +258,5 @@ export function editEntryMarkdown(
       }
     });
   if (action.tags) raw = tagFields(raw, false).write(action.tags);
-  return { raw, sense: edited.id };
+  return { raw, sense: edited.id, lemma };
 }

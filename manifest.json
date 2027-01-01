@@ -1,9 +1,9 @@
 {
   "id": "mousa-ancient-greek",
   "name": "Moûsa",
-  "version": "0.13.4",
+  "version": "1.0.0",
   "minAppVersion": "1.6.0",
-  "description": "古希腊语阅读、词形识别、词条悬浮卡片与例句摘录。",
+  "description": "古希腊语精读：词形高亮、标签词条、形态表、例句与课文汇总。",
   "author": "Moûsa 本地学习工具",
   "isDesktopOnly": true
 }

@@ -162,7 +162,6 @@ async function ok() {
       `tags: [${tag}]`,
       `首见单元: ${JSON.stringify(unit)}`,
       "---",
-      `# ${lemma}`,
       "## 释义",
       `**01**　释义：  ${gloss}`,
       "英文释义： ^sense-01",
@@ -524,7 +523,8 @@ async function ok() {
     Object.keys(yaml.parse(n.raw.split("---")[1])).sort(),
     ["tags", "首见单元", "首见例句", "学习日期"].sort(),
   );
-  assert(n.raw.includes("# ἀγρῷ"));
+  assert.doesNotMatch(n.raw, /^# /m);
+  const beforeRename = n.raw;
   assert.match(n.raw, /<!-- mousa:id /);
   assert.doesNotMatch(n.raw, /初见词形:|首见时间:/);
   assert.match(n.raw, /A1#\^lx-/);
@@ -532,7 +532,8 @@ async function ok() {
   controls()[0].value = "ἀγρός";
   await ok();
   assert(f.raw.includes("ὁ ἀγρῷ· ^lx-") && !f.raw.includes("|ἀγρῷ]]"));
-  assert(n.raw.includes("# ἀγρός"));
+  assert.equal(n.raw, beforeRename);
+  assert.equal(n.basename, "ἀγρός");
   assert(!n.raw.includes("状态:"));
   assert.doesNotMatch(n.raw, /初见词形:|首见时间:/);
   const g = await paste("A2", "ἀγρῷ ἀγρός ἀγρόν. λόγος.");
@@ -873,7 +874,7 @@ async function ok() {
     set("分析", "本句作宾语");
     await ok();
     assert.equal(item.path, "02 Lexicon/λόγον.md");
-    assert(item.raw.includes("# λόγον"));
+    assert.doesNotMatch(item.raw, /^# /m);
     const result = (await plugin.index()).get("λόγον")[0];
     assert.equal(result.entry.structured.lexeme.lemma, "λόγον");
     assert.equal(

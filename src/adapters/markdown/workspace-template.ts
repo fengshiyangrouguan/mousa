@@ -13,8 +13,9 @@ export function expandTemplate(
   now = new Date(),
 ) {
   const source = template.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
-  if (!/^# [ \t]*\{\{lemma\}\}[ \t]*$/m.test(source))
-    throw Error("请保留一级标题 # {{lemma}}");
+  // 文件名是词典形的唯一来源；正文可以直接从二级章节开始。个人模板可在任意位置引用词典形。
+  if (!/^#{1,6}[ \t]+\S/m.test(source))
+    throw Error("模板至少需要一个 Markdown 标题");
   if (
     /<!--\s*(?:mousa|lexis|lex-index):|^\s*(?:`{3,}|~{3,})\s*mousa-morphology\b|\^sense-\d+/m.test(
       source,
@@ -28,8 +29,6 @@ export function expandTemplate(
     /\{\{(lemma|date|sense)\}\}/g,
     (_, key: keyof typeof values) => values[key],
   );
-  if (/^#[ \t]+(.+)$/m.exec(text)?.[1].trim() !== lemma)
-    throw Error("第一个一级标题应为 # {{lemma}}");
   if (/^---[ \t]*\n/.test(text)) {
     const header = /^---[ \t]*\n([\s\S]*?)^(?:---|\.\.\.)[ \t]*$/m.exec(text);
     if (!header) throw Error("模板的 YAML 属性没有闭合");

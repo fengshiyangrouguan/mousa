@@ -2,6 +2,8 @@
 
 [首页](../README.md) · [数据边界](Architecture.md) · [进度看板](Status.md)
 
+见 [1.0 正式发布与迁移](Release-1.0.0.md)。
+
 ## 三个目录，三个不同职责
 
 开发仓库为 `E:\project\mousa`，包含 `.git`、TypeScript、构建脚本、测试和此 Wiki。个人学习库为 `E:\Knowledge\语言与文字\古希腊语`。Obsidian 实际加载的是学习库下的 `.obsidian\plugins\mousa-ancient-greek`，而不是开发仓库。移动仓库不会自动升级插件，运行测试也不需要写入个人笔记。
@@ -36,12 +38,12 @@ git status -sb
 
 ## 如何只验证一个提交
 
-需要确认已发布功能时，可以从指定提交导出到一个全新的临时目录。这样既不必重置工作区，也不会顺带发布未完成的交互。下面以 0.13.4 对应的代码为例，后续版本应更换提交号。这不是另一个长期开发仓库。
+需要确认已发布功能时，可以从指定提交导出到一个全新的临时目录。这样既不必重置工作区，也不会顺带发布未完成的交互。下面以 1.0.0 对应的代码为例，后续版本应更换提交号。这不是另一个长期开发仓库。
 
 ```powershell
 $check = Join-Path $env:TEMP ('mousa-check-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $check | Out-Null
-git archive --format=zip -o "$check\source.zip" cce8b58
+git archive --format=zip -o "$check\source.zip" v1.0.0
 Expand-Archive -LiteralPath "$check\source.zip" -DestinationPath "$check\src"
 Push-Location "$check\src"
 try {

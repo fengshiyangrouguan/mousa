@@ -1332,23 +1332,12 @@ export default class Mousa extends Plugin {
           if (
             !target ||
             !data ||
-            updated.name !== name ||
             target.basename !== name ||
             this.v().getAbstractFileByPath(target.path) !== target ||
             this.hasPendingEdits(target, data.raw)
           )
             throw Error("词条已变化，请重新选择");
-          const lemma =
-            action.kind === "existing"
-              ? action.lemma?.normalize("NFC")
-              : undefined;
-          // 只同步以旧词头命名的文件，手动命名的同形异义词条继续沿用原路径。
-          const next =
-            lemma && lemma !== data.lexeme.lemma && name === data.lexeme.lemma
-              ? lemma
-              : name;
-          await this.saveHeadword(target, data.raw, updated.raw, next);
-          updated.name = next;
+          await this.saveHeadword(target, data.raw, updated.raw, updated.name);
         }
         new Notice("已关联 " + updated.name);
       };
@@ -1481,12 +1470,7 @@ export default class Mousa extends Plugin {
     b.button("确认补正", async () => {
       const name = safe(inbox.value);
       if (!simple.test(name)) throw Error("请填一个希腊语词头");
-      await this.saveHeadword(
-        f,
-        raw,
-        raw.replace(/^# [^\r\n]+/m, () => "# " + name),
-        name,
-      );
+      await this.saveHeadword(f, raw, raw, name);
       new Notice("已更新词头，原文显示形式保留。");
     });
     b.open();

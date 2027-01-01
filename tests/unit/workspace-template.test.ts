@@ -61,7 +61,8 @@ async function run() {
   const warn = (s: string) => warnings.push(s);
   const fallback = await newEntryText(async () => undefined, "τις", warn);
   assert.equal(warnings.length, 0);
-  assert(fallback.includes("# τις"));
+  assert(fallback.startsWith("## 释义"));
+  assert(!fallback.includes("# τις"));
   assert.equal(await newEntryText(async () => "无效", "τις", warn), fallback);
   assert.equal(warnings.length, 1);
   assert(warnings[0].includes(templatePath));

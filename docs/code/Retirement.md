@@ -4,7 +4,7 @@
 
 ## 从 main 理解读取路径
 
-从 [main.ts](../../src/main.ts) 进入 [readingIndex](../../src/application/reading-index.ts)，再看 [restoreLexeme](../../src/adapters/markdown/structured-entry.ts)。词条身份来自文末 `mousa:id`，词典形来自一级标题，分类来自原生 `tags`。没有形态块也是合法词条，但不会凭词典形制造候选。只有旧 YAML 身份的文件、身份重复的文件和没有明确词性归属的旧空间都不能进入索引。需要转换时先在副本上使用[离线工具包](../../archive/README.md)。
+从 [main.ts](../../src/main.ts) 进入 [readingIndex](../../src/application/reading-index.ts)，再看 [restoreLexeme](../../src/adapters/markdown/structured-entry.ts)。词条身份来自文末 `mousa:id`，词典形自 1.0 起来自文件名而非一级标题，分类来自原生 `tags`。没有形态块也是合法词条，但不会凭词典形制造候选。只有旧 YAML 身份的文件、身份重复的文件和没有明确词性归属的旧空间都不能进入索引。需要转换时先在副本上使用[离线工具包](../../archive/README.md)。
 
 [checkedEntryBody](../../src/adapters/markdown/workspace-body.ts) 是索引与单格编辑共用的检查入口。它把形态块解码一次，核对每个空间的归属，再用相同快照验证词次和首见引用。草稿可以没有身份，正式索引则要求身份唯一。`workspace` 这个名字并不代表实验功能：单格编辑仍依赖草稿和写前检查。
 

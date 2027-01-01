@@ -72,7 +72,7 @@ export function registerMorphology(
           {
             kind: "create",
             save: async (entry, draft) => {
-              const lemma = entry.lemma.normalize("NFC");
+              const lemma = entry.lemma.trim().normalize("NFC");
               entry.template = await readEntryTemplate(app);
               const raw = newEntryMarkdown(entry, draft);
               const path = folder + lemma + ".md";
@@ -133,20 +133,14 @@ export function registerMorphology(
       hits: [],
       save: async (changes) => {
         check();
-        const { raw: updated } = editEntryMarkdown(data, changes);
-        const next = indexEntry(file, updated);
+        const { raw: updated, lemma } = editEntryMarkdown(data, changes);
+        indexEntry(file, updated);
         if ((await vault.read(file)) !== raw)
           throw Error("笔记已变化，请重新打开");
         check();
-        if (updated !== raw)
-          await saveHeadword(
-            file,
-            raw,
-            updated,
-            file.basename === data.lexeme.lemma
-              ? next.lexeme.lemma
-              : file.basename,
-          );
+        // 只改词典形时，正文会逐字相同；仍须走重名检查与文件改名事务。
+        if (updated !== raw || lemma !== data.lexeme.lemma)
+          await saveHeadword(file, raw, updated, lemma);
       },
     });
   };

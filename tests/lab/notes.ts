@@ -47,14 +47,9 @@ export function isLabEntry(path?: string) {
 }
 interface Snapshot {
   raw: string;
+  lemma: string;
   file?: TFile;
   path?: string;
-}
-function lemmaOf(text: string) {
-  const lemma = /^#[ \t]+([^\r\n]+)/m.exec(text)?.[1].trim();
-  if (!lemma || !/^[\p{L}\p{M}’'ʼ -]+$/u.test(lemma))
-    throw Error("请用一级标题填写词典形（例如 # ἀγρός）");
-  return lemma.normalize("NFC");
 }
 const pathFor = (lemma: string) => `${folder}/${prefix}${lemma}.md`;
 export class LabNotes {
@@ -99,7 +94,7 @@ export class LabNotes {
         lemma,
         warn,
       );
-      this.snapshots.set(seed.id, { raw });
+      this.snapshots.set(seed.id, { raw, lemma });
       return { ...seed, text: raw };
     };
     return { ...seed, prepare: () => (prepared ??= prepare()) };
@@ -120,7 +115,7 @@ export class LabNotes {
       const raw = file ? await vault.read(file) : seed.text;
       if (file && this.entryPath) this.checkBuffers(file, raw);
       const note = loadWorkspaceNote(raw, greekContext().registry);
-      const label = file ? lemmaOf(note.text) : seed.label;
+      const label = file ? file.basename.replace(/^Lab - /, "") : seed.label;
       const keys = [...seed.keys, label];
       for (const space of note.morphology?.spaces ?? [])
         for (const cell of space.cells)
@@ -141,7 +136,7 @@ export class LabNotes {
           }),
         });
       }
-      this.snapshots.set(seed.id, { raw, file, path });
+      this.snapshots.set(seed.id, { raw, file, path, lemma: label });
       list.push({
         ...seed,
         ...note,
@@ -209,12 +204,12 @@ export class LabNotes {
       throw Error("独立词条不能写入其他目标或创建课文关联");
     const entry = this.snapshots.get(draft.original.id);
     if (!entry) throw Error("候选已失效");
-    const path = entry.path ?? pathFor(lemmaOf(draft.text));
+    if (!/^[\p{L}\p{M}’'ʼ -]+$/u.test(entry.lemma)) throw Error("词典形无效");
+    const path = entry.path ?? pathFor(entry.lemma.normalize("NFC"));
     let result = saveWorkspaceNote(entry.raw, entry.raw, draft, {
       ...greekContext(),
       spellings: greekSpellings,
     });
-    lemmaOf(draft.text);
     if (binding) {
       const { at, choose, check } = binding;
       const current = resolveWord(this.index, at).chosen;
@@ -253,7 +248,7 @@ export class LabNotes {
     return this.write(entry, path, result, binding?.check);
   }
   private async write(
-    entry: Snapshot,
+    entry: Omit<Snapshot, "lemma">,
     path: string,
     result: string,
     check?: () => void,

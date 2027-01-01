@@ -156,7 +156,12 @@ export function readingIndex(docs: Document[]) {
     if (doc.meta.示例 === true || /^#结构示例\s*$/m.test(doc.raw)) continue;
     try {
       // 先按显式身份与围栏恢复。坏围栏、坏身份直接进入 issues，绝不能降级为旧词头。
-      const lexeme = restoreLexeme(doc.raw, doc.meta, greekContext().registry);
+      const lexeme = restoreLexeme(
+        doc.name,
+        doc.raw,
+        doc.meta,
+        greekContext().registry,
+      );
       if (!lexeme) {
         throw Error("缺少结构化词条身份，请先离线迁移旧词表");
       }
