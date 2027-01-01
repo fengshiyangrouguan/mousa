@@ -9,7 +9,7 @@ export function bindingFields(
   prior?: { label: string; sense?: string },
 ) {
   const field = (title: string) => panel.createEl("label", { text: title });
-  const form = field("本次格位").createEl("select");
+  const form = field("分析").createEl("select");
   if (hits.length > 1)
     form.createEl("option", { text: "仅绑定词条和义项，暂不消歧", value: "" });
   for (const hit of hits)

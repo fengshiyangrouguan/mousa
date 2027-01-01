@@ -713,21 +713,14 @@ lemma: εἰμί
     const lesson = await paste("父节点测试", "οἰκεῖ.");
     const at = view(lesson, lesson.raw.indexOf("οἰκεῖ"));
     await plugin.word(at, true);
-    const inherited = box.querySelector('[data-parent="ε-缩约动词"]');
-    assert(inherited.disabled && inherited.checked);
-    box.querySelector('[data-parent="后置词"]').click();
+    const before = edges.raw;
+    assert.equal(box.querySelector("[data-parent]"),null);
+    assert.equal(box.querySelector(".mousa-grid summary").firstChild.textContent,"词形变化");
     await ok();
-    assert(edges.raw.includes("[[οἰκέω]] | has_feature | [[后置词]]"));
-    await plugin.word(at, true);
-    const check = box.querySelector('[data-parent="后置词"]');
-    assert(check.checked);
-    check.click();
-    await ok();
-    assert(!edges.raw.includes("has_feature"));
-    assert.equal(edges.raw.match(/follows_paradigm/g).length, 1);
+    assert.equal(edges.raw,before);
     files.delete(lesson.path);
     files.delete(feature.path);
-    console.log("PASS: 父节点可选关联、撤销与词干继承去重");
+    console.log("PASS: 录入卡移除父节点，不改动已有关系");
   }
   const idx = await plugin.index();
   for (const f of ["οἰκέω", "οἰκῶ", "οἰκεῖ"])
@@ -1237,7 +1230,7 @@ spaces:
     cells:
       - {coordinate: {variant: lemma}, pattern: οὐ}
       - {coordinate: {variant: v-1}, pattern: οὐκ, note: 我的说明}`, el, {});
-    assert.equal(el.querySelector("table").rows[2].cells[2].textContent, "我的说明");
+    assert.equal(el.querySelector("table").rows[2].cells[1].textContent, "我的说明");
     plugin.renderForms(source, el, {frontmatter: {languagePack: "other"}});
     assert.match(el.textContent, /未加载语言包/);
     plugin.renderForms(source, el, {getSectionInfo: () => ({text: fence + "\n" + fence})});
@@ -1261,11 +1254,15 @@ spaces:
       input.selectedIndex = option.index;
       input.onchange?.();
     };
+    const byLabel = label => [...box.querySelectorAll("label")].find(el=>el.firstChild.textContent===label).querySelector("input,textarea");
     const start = (lemma, pos, pattern) => {
       plugin.newStructured();
       box.querySelector("input").value = lemma;
       choose("词性", pos);
-      box.querySelectorAll("input")[1].value = pattern;
+      byLabel("填入词形").value = pattern;
+      byLabel("填入词形").oninput();
+      assert.equal(box.querySelector("summary").textContent,"词形变化");
+      assert(!box.textContent.includes("用法说明"));
     };
     const append = async f => {
       const el = document.createElement("div");
@@ -1274,6 +1271,7 @@ spaces:
     };
     const cell = label => box.querySelector(`button[aria-label="${label}"]`);
     start("ἰατρός", "名词", "ἰατρῷ");
+    assert(byLabel("分析").readOnly);
     choose("性", "通性");
     choose("变格法", "第二变格法");
     await assert.rejects(ok(), /选择一个空格位/);
@@ -1309,7 +1307,7 @@ spaces:
     start("λύω", "动词", "λύεται");
     choose("语态", "中动");
     const middle = "现在 · 中动 · 直陈式 · 第三人称 · 单数";
-    const input = box.querySelectorAll("input")[1];
+    const input = byLabel("填入词形");
     const typePattern = text => {
       input.value = text;
       input.dispatchEvent(new window.Event("input"));
@@ -1345,7 +1343,7 @@ spaces:
     cell("中性 · 主格 · 单数").click();
     cell("中性 · 宾格 · 单数").click();
     const selectedText = () => [...box.querySelectorAll('button[aria-pressed="true"]')].map(b => b.textContent);
-    const adjectiveInput = box.querySelectorAll("input")[1];
+    const adjectiveInput = byLabel("填入词形");
     for (const [draft, expected] of [["   ","✓"],["καλὸν","καλὸν"],["καλόν","καλόν"]]) {
       adjectiveInput.value = draft;
       adjectiveInput.dispatchEvent(new window.Event("input"));
@@ -1359,6 +1357,8 @@ spaces:
     start("οὐ", "副词", "οὐκ");
     box.querySelector("input").oninput();
     assert.equal(box.querySelector("td[data-prototype]").textContent, "οὐ");
+    assert(!byLabel("分析").readOnly);
+    assert.equal(box.querySelector("table thead").textContent,"词形分析");
     box.querySelector("textarea").value = "用法笔记";
     await ok();
     const adverb = active;
@@ -1369,9 +1369,15 @@ spaces:
     await assert.rejects(ok(), /不重复/);
     assert.equal(spaces(adverb)[0].cells.length, 2);
     start("καί", "连词", "καὶ");
+    assert.equal(byLabel("分析").value,"原型");
+    assert(byLabel("分析").readOnly);
+    byLabel("释义").value="和";
+    byLabel("英文释义").value="and";
     await ok();
     assert.equal(spaces(active)[0].cells.length, 1);
     assert.equal(spaces(active)[0].openValues, undefined);
+    assert(active.raw.includes("释义：和<br>\n英文释义：and ^sense-01"));
+    assert(!active.raw.includes("mousa:first"));
     // P4：沿真实课文入口选择已有格位，首见只在主动勾选时建立，不按拼写数量计数。
     const conjunction = active;
     noun.raw = noun.raw

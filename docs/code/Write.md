@@ -48,10 +48,10 @@ word(v) 或 runTool(intent, …)
 1. 回调先 `await check()`、检查 `ready`，重新查其他词条是否已人工占用了这个词次，随后再次核对课文。`safe(name)` 不是重名校验的替代。对已有词条来说，稍后 `process()` 内还要比较 `s === original`。
 2. 勾选格位时 `record` 产生新词条字符串。无格位、与词典形不同且满足收录条件时走 [supplement](api/supplements.md)。`note === null` 表示只清理无说明的行；空字符串表示明确收录但说明为空；`usage` 返回 `undefined` 才是没有这一行。若写成 `if (!usage(...))`，就把两种状态混在了一起。
 3. `firstLemma` 解决先学 `οὐκ`、后在首课主动绑定 `οὐ` 的情况。代码检查是旧目标、与词头相同、没选格位、存在本课首见的词头命中，且本课尚无对应声明事件。`changedForm` 先于义项写入计算，避免仅改翻译也制造学习记录。
-4. `changedEdges(name)` 返回候选关系表字符串，有变化时先 `GraphStore.check`。`fields.apply` 返回更新后的词条与义项编号。文件内的 `remember()` 按 `[id,ordinal]` 前缀替换或追加 `mousa:word`，只有需要新建或更新指定时才调用。它与 `cardFields` 内保存草稿的同名局部函数并不是一回事。
-5. 已有目标用 `vault.process` 做快照比较，新目标补齐属性后用 `vault.create`。之后再次 `check()`，按 `changedForm` 决定是否调用 `addEvent`。选中多个格位会生成多条 `lexis:form`，但合并成一次追加；无格位使用 `collectOnly`。最后调用 `GraphStore.update()`，不是 `commit()`。
+4. `fields.apply` 返回更新后的词条与义项编号。文件内的 `remember()` 按 `[id,ordinal]` 前缀替换或追加 `mousa:word`，只有需要新建或更新指定时才调用。它与 `cardFields` 内保存草稿的同名局部函数并不是一回事。
+5. 已有目标用 `vault.process` 做快照比较，新目标补齐属性后用 `vault.create`。之后再次 `check()`，按 `changedForm` 决定是否调用 `addEvent`。选中多个格位会生成多条 `lexis:form`，但合并成一次追加；无格位使用 `collectOnly`。录入卡不再改写构词关系表。
 
-这不是跨文件事务。比如词条创建成功后，关系表在另一窗口发生变化，插件会提示词条已保存而父节点需重选。修复故障时先看词条、课文事件和构词表哪一处已经落地；不能从「最后一步报错」推出「前面全部没写」。若准备重构，可先提取一个只接收快照和选择、返回三个目标差异的纯函数，再保留一个薄的异步提交器；当前并没有这样的独立类。
+旧格式的词条保存和课文事件追加不是跨文件事务，修复故障时请分别核对两处。结构化词次则把事件写到词条一侧，见 [阅读绑定](StructuredIndex.md)。
 
 ## 逆向读：管理关联与其他写入口
 

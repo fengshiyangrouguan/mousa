@@ -19,11 +19,13 @@ interface EditorContext {
   registry: TemplateRegistry;
   labels: Labels;
   name: (id: string) => string;
+  spellings: (pattern: string) => ReadonlySet<string>;
 }
 interface NewEntry {
   lemma: string;
   partOfSpeech: string;
   properties: Properties;
+  gloss: { zh: string; en: string };
 }
 type Mode =
   | {
@@ -50,22 +52,36 @@ export function openMorphologyEditor(
     mode.kind === "create" ? "新建结构化词条" : "补充词形",
   );
   const root = box.contentEl;
+  root.addClass("mousa-word-card");
+  root.addClass("mousa-structured-card");
   const lemma = mode.kind === "create" ? box.input("词典形") : undefined;
   const pos =
     mode.kind === "create"
       ? box.select("词性", registry.partIds.map(name))
       : undefined;
   const properties = root.createEl("div");
-  const spacesControl = root.createEl("div");
-  const filters = root.createEl("div");
-  const grid = root.createEl("div");
-  grid.addClass("mousa-grid");
-  grid.style.overflowX = "auto";
-  const summary = box.note("");
-  summary.setAttribute("aria-live", "polite");
+  properties.addClass("mousa-fields");
+  // 建词时只初始化 01；补写格位不能修改原来的释义，也不会凭空生成首见。
+  const zh = lemma && box.input("释义");
+  const en = lemma && box.input("英文释义");
   const pattern = box.input("填入词形");
-  pattern.oninput = () => previewSelection(grid, pattern.value);
-  const note = box.input("用法说明（可选）", "", true);
+  pattern.parentElement!.addClass("mousa-wide");
+  if (lemma) pattern.placeholder = "留空时使用词典形";
+  const section = root.createEl("details");
+  section.addClass("mousa-grid");
+  section.open = true;
+  section.createEl("summary", { text: "词形变化" });
+  const spacesControl = section.createEl("div");
+  const filters = section.createEl("div");
+  filters.addClass("mousa-fields");
+  const grid = section.createEl("div");
+  grid.style.overflowX = "auto";
+  const analysis = box.input("分析", "", true);
+  analysis.addClass("mousa-analysis");
+  pattern.oninput = () => {
+    previewSelection(grid, pattern.value);
+    describe();
+  };
   const selected = new Map<string, Coordinate>();
   const attributes = new Map<string, () => PropertyValue | undefined>();
   let space: MorphologySpace;
@@ -82,18 +98,43 @@ export function openMorphologyEditor(
       select.createEl("option", { text: display(id), value: id });
     return select;
   }
+  // 比较键与写入器一致。输入中括号尚未闭合时仅暂停判断，由保存入口作严格校验。
+  function isPrototype() {
+    if (!lemma || !space.template.initialization) return false;
+    const text = pattern.value.trim();
+    if (!text) return true;
+    try {
+      const base = context.spellings(lemma.value);
+      return [...context.spellings(text)].every((key) => base.has(key));
+    } catch {
+      return false;
+    }
+  }
   function describe() {
-    summary.textContent = isOpenList(space)
-      ? "原型取自词典形。只有新的拼写才会追加一行。"
-      : selected.size
-        ? `已选 ${selected.size} 格：` +
-          [...selected.values()]
+    // 共用一个分析框：开放异形由人说明，其他空间由选中坐标计算。
+    // 原型和自动分析仅用于显示，不得把中文标签回写为格位的 note。
+    const open = isOpenList(space);
+    const prototype = open && isPrototype();
+    const editable = open && !prototype;
+    if (editable) {
+      if (analysis.readOnly) analysis.value = "";
+      analysis.placeholder = "可填写这个词形的使用条件";
+    } else {
+      analysis.value = prototype
+        ? label(
+            space.template.initialization!.axis,
+            space.template.initialization!.value,
+          )
+        : [...selected.values()]
             .map((at) => formatCoordinate(space.template, at, labels))
-            .join("；")
-        : "点击 ＋ 选择一个或多个空格位，可跨切片选择。";
+            .join("；");
+      analysis.placeholder = "点击 ＋ 选择格位，可多选";
+    }
+    analysis.readOnly = !editable;
   }
   function showSpace(target: MorphologySpace) {
     space = target;
+    analysis.value = "";
     selected.clear();
     filters.replaceChildren();
     const { layout, axes, analysisOrder } = space.template;
@@ -179,29 +220,41 @@ export function openMorphologyEditor(
     const cell = grid.querySelector<HTMLElement>("td[data-prototype]");
     if (cell) cell.textContent = lemma.value.trim();
   }
-  if (lemma) lemma.oninput = previewLemma;
+  if (lemma)
+    lemma.oninput = () => {
+      previewLemma();
+      describe();
+    };
   if (pos) pos.onchange = reset;
   reset();
-  if (mode.kind === "create")
-    box.note("实验格式：尚未接入课文索引。词形留空时使用词典形。");
-  box.button("取消", async () => {});
-  box.button("保存词形", async () => {
-    const draft: FormDraft = {
-      spaceId: space.id,
-      coordinates: [...selected.values()],
-      pattern: pattern.value.trim() || lemma?.value.trim() || "",
-      note: note.value,
-    };
-    if (mode.kind === "append") return mode.save(draft);
-    const values: Record<string, PropertyValue> = {};
-    for (const [id, get] of attributes) {
-      const value = get();
-      if (value !== undefined) values[id] = value;
-    }
-    await mode.save(
-      { lemma: lemma!.value.trim(), partOfSpeech: partId, properties: values },
-      draft,
-    );
-  });
+  const buttons = root.createEl("div");
+  buttons.addClass("mousa-card-actions");
+  buttons.append(box.button("取消", async () => {}));
+  buttons.append(
+    box.button(mode.kind === "create" ? "创建词条" : "保存词形", async () => {
+      const draft: FormDraft = {
+        spaceId: space.id,
+        coordinates: [...selected.values()],
+        pattern: pattern.value.trim() || lemma?.value.trim() || "",
+        note:
+          isOpenList(space) && !analysis.readOnly ? analysis.value : undefined,
+      };
+      if (mode.kind === "append") return mode.save(draft);
+      const values: Record<string, PropertyValue> = {};
+      for (const [id, get] of attributes) {
+        const value = get();
+        if (value !== undefined) values[id] = value;
+      }
+      await mode.save(
+        {
+          lemma: lemma!.value.trim(),
+          partOfSpeech: partId,
+          properties: values,
+          gloss: { zh: zh!.value.trim(), en: en!.value.trim() },
+        },
+        draft,
+      );
+    }),
+  );
   box.open();
 }

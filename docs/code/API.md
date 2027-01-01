@@ -64,5 +64,4 @@
 |---|---|
 | [paradigm.ts](api/paradigm.md) · 关系表行、直接边与继承 | `stems`、`systems`、`roots`、`Edge`、`rows`、`same`、`editEdge`、`setEdge`、`Route`、`routes`、`parents`、`stripIndexes` |
 | [relation-graph.ts](api/relation-graph.md) · 关系合法性与 Vault 提交 | `dirs`、`Kind`、`kindOf`、`Item`、`describe`、`Slot`、`slots`、`connect`、`graph`、`Graph`、`Draft`、`draft`、`GraphStore` |
-| [parent-picker.ts](api/parent-picker.md) · 延迟提交父节点 | `Parent`、`parentPicker` |
 | [relation-bar.ts](api/relation-bar.md) · 关系栏的绘制与失效 | `paint`、`place`、`mountRelations`、`cleanLegacy` |

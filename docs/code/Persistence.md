@@ -2,7 +2,7 @@
 
 [API 索引](API.md) · [P1 定义层](Schema.md) · [实施边界](../plans/Progress.md)
 
-从 [Mousa.onload](../../src/main.ts#L874) 进入，先跟 `registerMorphology(...)`，不要从 `wordAt()` 开始。前者负责新代码块显示和 [P3 实验录入](EntryEditor.md)，后者还是旧表录入流程。这里有意让两者分开：显示一张表不需要写文件，而保存一次编辑必须确认用户操作的是哪个版本的笔记。
+从 [Mousa.onload](../../src/main.ts#L872) 进入，先跟 `registerMorphology(...)`，不要从 `wordAt()` 开始。前者负责新代码块显示和 [P3 实验录入](EntryEditor.md)，后者还是旧表录入流程。这里有意让两者分开：显示一张表不需要写文件，而保存一次编辑必须确认用户操作的是哪个版本的笔记。
 
 ## 先做一次可重复的观察
 

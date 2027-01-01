@@ -251,9 +251,13 @@ body.css-settings-manager:not(.mousa-show-dual) .mousa-dual-cell {
   .lexis-box.mousa-word-card, .mousa-word-card .mousa-fields {grid-template-columns:minmax(0,1fr);}
 }
 
-.mousa-word-card .mousa-parents {display:flex;gap:8px 20px;flex-wrap:wrap;border:1px solid var(--background-modifier-border);border-radius:8px;padding:10px 14px;}
-.mousa-word-card .mousa-parents label { display:flex; align-items:center; gap:6px; cursor:pointer; }
-.mousa-word-card .mousa-parents legend { color:var(--text-muted); font-size:var(--font-ui-small); }
+/* 同一张录入卡容纳开放列表与枚举表；切片选择沿用双栏布局，窄屏自然回落。 */
+.mousa-word-card > label.mousa-wide { grid-column: 1/-1; }
+.mousa-structured-card .mousa-fields:empty { display: none; }
+.mousa-structured-card .mousa-grid > div:not(:empty) { margin-bottom: 8px; }
+.mousa-structured-card textarea.mousa-analysis { min-height: 3em; height: 3.5em; }
+.mousa-structured-card textarea.mousa-analysis:read-only { background: var(--background-secondary); color: var(--text-muted); }
+.mousa-structured-card .mousa-card-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* 构词关系栏只继承正文的手稿字体和主题色；不改标题、属性区或编辑器中的笔记文字。 */
 .mousa-rel, .mousa-rel-picker {

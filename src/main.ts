@@ -18,7 +18,6 @@ import { mountCoverage } from "./ui/reading/coverage";
 import { patterns } from "./languages/ancient-greek/pattern-parser";
 import { GraphStore } from "./adapters/obsidian/relation-graph";
 import { mountRelations, cleanLegacy } from "./ui/relations/relation-bar";
-import { parentPicker, type Parent } from "./ui/relations/parent-picker";
 import { sourceLine, originRecords } from "./adapters/markdown/origins";
 import { gridDraft, cardFields, morphologyGrid } from "./ui/lexicon/word-card";
 import { usage, supplement, searchKey } from "./adapters/markdown/supplements";
@@ -68,7 +67,6 @@ import {
   systems,
   setEdge,
   rows,
-  features,
   parents,
 } from "./legacy/paradigm";
 import {
@@ -1414,24 +1412,11 @@ export default class Mousa extends Plugin {
       pos = b.select("词性", Object.keys(colors));
     const info = b.note("");
     const fields = cardFields(b.contentEl, w.form);
-    const parentPanel = b.contentEl.createEl("fieldset");
-    parentPanel.addClass("mousa-parents");
-    const edgeFile = this.v().getAbstractFileByPath(relations);
-    const edgeRaw =
-      edgeFile instanceof TFile ? await this.v().read(edgeFile) : "";
-    const nodes: Parent[] = this.files(features).map((f) => ({
-      name: f.basename,
-    }));
-    for (const file of this.files(paradigms)) {
-      const system = meta(await this.v().cachedRead(file)).形态系统;
-      if (system) nodes.push({ name: file.basename, system });
-    }
-    let changedEdges = (name: string) => edgeRaw;
-    const written = b.input("填入形式 · 可修改，原文不变", initialForm);
+    const written = b.input("填入词形", initialForm);
     written.dataset.field = "填入形式";
     const grid = b.contentEl.createEl("div");
     grid.addClass("mousa-grid");
-    const analysis = b.select("此处的形态 · 仅本次出现", []);
+    const analysis = b.select("分析", []);
     let selectedCells: () => HTMLButtonElement[] = () => [];
     let priorSense = "",
       priorAnalysis = "",
@@ -1439,7 +1424,7 @@ export default class Mousa extends Plugin {
       gridSource = "";
     const route = b.note("");
     route.addClass("mousa-route");
-    const description = b.input("补充词形 · 使用说明（可选）", "", true);
+    const description = b.input("分析", "", true);
     description.placeholder = "记录这个词形在什么条件下使用";
     description.addClass("mousa-usage");
     status.value = states[1];
@@ -1463,7 +1448,7 @@ export default class Mousa extends Plugin {
       route.textContent = cells.length
         ? `${form} → ${cells.map((c) => c.title).join("；")}`
         : visible
-          ? `${form} → 补充词形`
+          ? `${form} → 异形`
           : recognized
             ? `${w.form} · 已在词条中，沿用现有形式`
             : `${form} · 与词典形相同，不重复建表`;
@@ -1517,11 +1502,7 @@ export default class Mousa extends Plugin {
       const id = ++seq;
       ready = false;
       show(description, false);
-      parentPanel.hidden =
-        fields.panel.hidden =
-        grid.hidden =
-        route.hidden =
-          true;
+      fields.panel.hidden = grid.hidden = route.hidden = true;
       if (existing.selectedIndex < 0) {
         for (const control of [lemma, status, pos, analysis, written])
           show(control, false);
@@ -1651,13 +1632,6 @@ export default class Mousa extends Plugin {
         priorSense,
         w.target.match(/#\^sense-(\d+)$/)?.[1] || "",
       );
-      changedEdges = parentPicker(
-        parentPanel,
-        edgeRaw,
-        edgeRaw ? nodes : [],
-        old ? existing.value : "",
-        entry?.pos || pos.value,
-      );
       gridSource = gridDraft(data, entry?.pos || pos.value);
       knownLabels = labels;
       selectedCells = morphologyGrid(
@@ -1779,9 +1753,6 @@ export default class Mousa extends Plugin {
       const changedForm = cells.length
         ? data !== original
         : !old || !recognized || firstLemma;
-      const updatedEdges = changedEdges(name);
-      const store = new GraphStore(this.app);
-      if (updatedEdges !== edgeRaw) await store.check(edgeRaw);
       const result = fields.apply(data, source, field);
       data = result.raw;
       const selected = !analysis.disabled
@@ -1833,11 +1804,6 @@ export default class Mousa extends Plugin {
             " -->",
         );
         await addEvent(events.join("\n"));
-      }
-      try {
-        await store.update(edgeRaw, updatedEdges);
-      } catch (e) {
-        throw Error("词条已保存，请重新勾选父节点：" + String(e));
       }
       new Notice("已关联 " + name);
     });

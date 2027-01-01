@@ -2,7 +2,7 @@
 
 [上一章：课文汇总](Refresh.md) · [paradigm.ts](../../src/legacy/paradigm.ts) · [relation-graph.ts](../../src/adapters/obsidian/relation-graph.ts) · [下一章：动手实验](Lab.md)
 
-先在 [main.ts](../../src/main.ts) 搜索 `paradigm(v`、`changedEdges` 和 `mountRelations`。三处都可能让词条多出一个父节点，但表单和关系栏的提交时机不同。理解这部分代码的关键，是分清**用户写下的边、计算出来的路径、允许在界面上执行的操作**。当前版本仍读写关系表，并没有把任意自然语言描述编译成边。
+先在 [main.ts](../../src/main.ts) 搜索 `paradigm(v` 和 `mountRelations`。录入卡不再读写父节点，已有关系仍由独立关系栏管理。理解这部分代码的关键，是分清**用户写下的边、计算出来的路径、允许在界面上执行的操作**。当前版本仍读写关系表，并没有把任意自然语言描述编译成边。
 
 ## 在内存里走一遍继承
 
@@ -18,10 +18,9 @@
 
 `editEdge` 处理的是字符串，不接触 Vault。它检查端点、自连和重复等条件，范式替换以系统为界。`setEdge` 是范式操作的快捷入口，空目标表示解除。`GraphStore.load()` 才会读取文件并构建图；`check` 比对打开的编辑器和磁盘，`update` 对没有变化的文本直接返回，否则先检查再通过 `process` 落盘。即使刚从 `load` 取得快照，也不能省掉写前检查：用户可能花了一分钟才选完父节点。
 
-## 顺着三个入口读写入代码
+## 顺着两个入口读写入代码
 
 - **范式命令**：`Mousa.paradigm(v)` 取得当前节点，保存回调把系统和选择交给 `setEdge`，再交给 `GraphStore.update`。想改变「换范式」的行为，从这里做最小实验最容易。
-- **词条表单**：[parentPicker](api/parent-picker.md) 返回的是函数。打开时还不知道新词最终会用哪个名字，等保存时才用最终词条名求出关系表的新文本。`wordAt` 检查 `changedEdges`，在主记录写入前检查冲突，之后再更新关系表。不要在勾选时立刻写磁盘，否则取消按钮就失去意义。
 - **关系栏**：[relation-bar](api/relation-bar.md) 的选择操作交给 `GraphStore.commit`。如需顺手创建节点，`template` 和 `draft` 负责准备内容，目前创建范围限定在词干、词根和范式。提交会重新核实端点及连接。新文件创建成功后关系更新仍可能失败；此时先找已经创建的文件，再补关联，不要盲目重建。
 
 ## 为什么读图和重绘分开

@@ -1,3 +1,4 @@
+import { isOpenList } from "../../domain/morphology/record-draft";
 import { formatCoordinate } from "../../presentation/formatters/morphology";
 import type { MorphologyData } from "../../domain/morphology/data";
 import { projectSpace } from "../../domain/morphology/projection";
@@ -75,6 +76,7 @@ export function renderMorphology(
   }
   for (const space of data.spaces) {
     const { layout } = space.template;
+    const open = isOpenList(space);
     function drawCell(tr: HTMLTableRowElement, coordinate: Coordinate) {
       const cell = space.get(coordinate);
       const td = add(tr, "td", cell?.pattern ?? "");
@@ -113,8 +115,11 @@ export function renderMorphology(
       if (data.spaces.length > 1) caption.unshift(space.id);
       const headers = layout.columns
         ? columns.map((v) => label(layout.columns!, v))
-        : ["词形", "说明"];
-      const body = grid(caption.join(" · "), [label(layout.rows), ...headers]);
+        : ["词形", "分析"];
+      const body = grid(
+        caption.join(" · "),
+        open ? headers : [label(layout.rows), ...headers],
+      );
       if (layout.columns === "number") {
         const dual = columns.indexOf("dual");
         if (dual >= 0)
@@ -125,7 +130,7 @@ export function renderMorphology(
       rendered = true;
       for (const id of rows) {
         const tr = add(body, "tr");
-        add(tr, "th", label(layout.rows, id)).scope = "row";
+        if (!open) add(tr, "th", label(layout.rows, id)).scope = "row";
         if (layout.rows === "number" && id === "dual")
           tr.classList.add("mousa-dual-cell");
         const base = { ...at, [layout.rows]: id };
@@ -140,7 +145,14 @@ export function renderMorphology(
           const td = drawCell(tr, base);
           if (space.template.initialization?.value === id)
             td.dataset.prototype = "true";
-          add(tr, "td", cell?.note ?? "");
+          add(
+            tr,
+            "td",
+            cell?.note ||
+              (space.template.initialization?.value === id
+                ? label(layout.rows, id)
+                : ""),
+          );
         }
       }
     }

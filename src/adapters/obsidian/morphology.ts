@@ -30,34 +30,42 @@ export function registerMorphology(
     callback: () => {
       try {
         const context = greekContext();
-        openMorphologyEditor(app, context, {
-          kind: "create",
-          save: async (entry, draft) => {
-            const lemma = entry.lemma.normalize("NFC");
-            if (!/^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u.test(lemma))
-              throw Error("词典形必须是单个希腊语词");
-            const path = folder + lemma + ".md";
-            if (vault.getAbstractFileByPath(path))
-              throw Error("已有同名词条，请打开原词条补充");
-            const lexeme = createLexeme(context.registry, {
-              ...entry,
-              lemma,
-              id: crypto.randomUUID(),
-            });
-            const outcome = recordDraft(
-              lexeme.morphology,
-              draft,
-              greekSpellings,
-            );
-            if (outcome === "covered" && draft.note?.trim())
-              throw Error(
-                "原型已包含此拼写，不会新增异形，请移除说明或填写新词形",
+        openMorphologyEditor(
+          app,
+          { ...context, spellings: greekSpellings },
+          {
+            kind: "create",
+            save: async (entry, draft) => {
+              const lemma = entry.lemma.normalize("NFC");
+              if (!/^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u.test(lemma))
+                throw Error("词典形必须是单个希腊语词");
+              const path = folder + lemma + ".md";
+              if (vault.getAbstractFileByPath(path))
+                throw Error("已有同名词条，请打开原词条补充");
+              const lexeme = createLexeme(context.registry, {
+                ...entry,
+                lemma,
+                id: crypto.randomUUID(),
+              });
+              const outcome = recordDraft(
+                lexeme.morphology,
+                draft,
+                greekSpellings,
               );
-            const raw = structuredEntry(lexeme, context.registry);
-            const file = await vault.create(path, raw);
-            await app.workspace.getLeaf("tab").openFile(file);
+              if (outcome === "covered" && draft.note?.trim())
+                throw Error(
+                  "原型已包含此拼写，不会新增异形，请清空分析或填写新词形",
+                );
+              const raw = structuredEntry(
+                lexeme,
+                context.registry,
+                entry.gloss,
+              );
+              const file = await vault.create(path, raw);
+              await app.workspace.getLeaf("tab").openFile(file);
+            },
           },
-        });
+        );
       } catch (error) {
         problem(error);
       }
@@ -96,20 +104,31 @@ export function registerMorphology(
     )
       throw Error("形态块已变化，请刷新后重试");
     const { spaces } = readMorphology(snapshot, context.registry)!;
-    openMorphologyEditor(app, context, {
-      kind: "append",
-      spaces,
-      save: async (draft) => {
-        check();
-        await vault.process(file, (current) => {
+    openMorphologyEditor(
+      app,
+      { ...context, spellings: greekSpellings },
+      {
+        kind: "append",
+        spaces,
+        save: async (draft) => {
           check();
-          return editMorphology(snapshot, current, context.registry, (data) => {
-            if (recordDraft(data.spaces, draft, greekSpellings) === "covered")
-              throw Error("已有表达式覆盖该词形，不重复收录");
+          await vault.process(file, (current) => {
+            check();
+            return editMorphology(
+              snapshot,
+              current,
+              context.registry,
+              (data) => {
+                if (
+                  recordDraft(data.spaces, draft, greekSpellings) === "covered"
+                )
+                  throw Error("已有表达式覆盖该词形，不重复收录");
+              },
+            );
           });
-        });
+        },
       },
-    });
+    );
   }
 
   plugin.registerMarkdownCodeBlockProcessor(

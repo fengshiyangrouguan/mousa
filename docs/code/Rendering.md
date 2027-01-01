@@ -6,7 +6,7 @@
 
 ## 路线一：从形态坐标到表格
 
-从 [Mousa.onload](../../src/main.ts#L874) 进入 [registerMorphology](../../src/adapters/obsidian/morphology.ts)。阅读笔记时，代码块处理器解码后直接调用 [renderMorphology](../../src/ui/morphology/table-renderer.ts)。录入时，[openMorphologyEditor](../../src/ui/morphology/table-editor.ts) 维护选择集合、切片和输入草稿，再调用同一个渲染器。两条路线唯一区别是后者可以传入 `GridInteraction`。保存仍由适配器负责，表格组件不访问 Vault。
+从 [Mousa.onload](../../src/main.ts#L872) 进入 [registerMorphology](../../src/adapters/obsidian/morphology.ts)。阅读笔记时，代码块处理器解码后直接调用 [renderMorphology](../../src/ui/morphology/table-renderer.ts)。录入时，[openMorphologyEditor](../../src/ui/morphology/table-editor.ts) 维护选择集合、切片和输入草稿，再调用同一个渲染器。两条路线唯一区别是后者可以传入 `GridInteraction`。保存仍由适配器负责，表格组件不访问 Vault。
 
 [formatCoordinate](../../src/presentation/formatters/morphology.ts) 是两个组件共用的纯函数。它接收模板、已校验的完整坐标、译名表和可选的紧凑开关。即使输入对象先写数再写格，描述顺序仍由模板的 `analysisOrder` 决定。以下示例假定 `registry` 和 `labels` 来自古希腊语包。
 
@@ -21,7 +21,7 @@ formatCoordinate(noun, at, labels, true); // 与复
 
 ## 路线二：从课文词次到悬浮卡片
 
-从 [Mousa.showPopover](../../src/main.ts#L420) 开始。主类取得词次、关联目标、候选、义项和父节点。[P4 阅读适配器](StructuredIndex.md) 负责从坐标生成标签，主类整理本次命中的属性和说明，画卡片的组件不访问索引。
+从 [Mousa.showPopover](../../src/main.ts#L418) 开始。主类取得词次、关联目标、候选、义项和父节点。[P4 阅读适配器](StructuredIndex.md) 负责从坐标生成标签，主类整理本次命中的属性和说明，画卡片的组件不访问索引。
 
 [presentHover](../../src/presentation/models/hover-card.ts) 把这些证据变成 `HoverModel`。`hint` 是可选的候选提示；`toolbar.items` 只包含动作 ID 和按钮标题；`lines` 是有顺序的词形、属性、释义和分析文本。选中多词时只提供例句操作，未关联的新词没有管理入口。已经指定的义项在词条里找不到时，不能擅自借用另一个编号的译文。只有相关证据一致，才显示后附或附加锐音说明。这些判断都能在没有浏览器的环境里运行。
 

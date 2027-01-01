@@ -110,10 +110,11 @@ export function morphologyGrid(
       group.open =
         cells[0] === "格" ||
         (cells[0] !== "系统" && root.childElementCount <= 2);
-      group.createEl("summary", {
-        text: (title || cells[0]) + " · 可多选，再点取消",
-      });
+      const heading = group.createEl("summary", { text: "词形变化" });
       const table = group.createEl("table");
+      // 旧动词可能有多张表。保留切片标题作为副标题，而非将变格、变位写入通用控件名。
+      if (title && !["变格", "变位", "词形变化"].includes(title))
+        heading.createEl("small", { text: ` · ${title}` });
       body = table.createEl("tbody");
       const tr = table.createEl("thead").createEl("tr");
       table.prepend(tr.parentElement!);
