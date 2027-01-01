@@ -10,11 +10,11 @@
 
 保存后，笔记中会有两个限定动词格位，不定式和分词空间仍为空。点击表格下的「补充词形」，把空间切换到不定式，即可另存 `λύειν`。**切换切片保留选择，切换空间或词性会清空选择。** 一次保存只针对一个空间，不能让同一次勾选从限定动词悄悄转成不定式。已经填写的格位只展示内容，不提供覆盖按钮。
 
-这个实验入口没有课文上下文，不产生首见记录、义项绑定或学习事件。P4 尚未让课文索引读取这些文件，日常录入仍使用原课文入口。不要在正式词典里为同一个词并行维护两种格式。
+这个实验入口没有课文上下文，不产生首见记录、义项绑定或学习事件。[P4](StructuredIndex.md) 已能从课文关联这些词条；在独立编辑器补写后，回到课文明确标记首见。不要在正式词典里为同一个词并行维护两种格式。
 
 ## 入口如何分开创建与追加
 
-从 [Mousa.onload](../../src/main.ts#L773) 找到 [registerMorphology](../../src/adapters/obsidian/morphology.ts)。主类只传入插件实例、词典目录和检查未保存编辑的函数。适配器注册一个独立命令和一个代码块处理器。两者都调用 [openMorphologyEditor](../../src/ui/morphology/table-editor.ts)，但传入不同的 `mode`。
+从 [Mousa.onload](../../src/main.ts#L874) 找到 [registerMorphology](../../src/adapters/obsidian/morphology.ts)。主类只传入插件实例、词典目录和检查未保存编辑的函数。适配器注册一个独立命令和一个代码块处理器。两者都调用 [openMorphologyEditor](../../src/ui/morphology/table-editor.ts)，但传入不同的 `mode`。
 
 `create` 模式让用户选择词性。`TemplateRegistry.partIds` 按语言包定义顺序列出所有词性，`registry.part(id)` 决定属性和默认空间。中文名称来自[界面译名](../../language-packs/grc/locales/editor.zh-CN.yaml)，名词的通性选项来自属性定义，不是界面写死的第四种性。选择后取得对应的完整值 `[masculine, feminine]`，由 `createLexeme` 再次校验。预览期间只构造临时空间，正式保存才初始化原型。
 

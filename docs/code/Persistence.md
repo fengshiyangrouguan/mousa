@@ -2,7 +2,7 @@
 
 [API 索引](API.md) · [P1 定义层](Schema.md) · [实施边界](../plans/Progress.md)
 
-从 [Mousa.onload](../../src/main.ts#L773) 进入，先跟 `registerMorphology(...)`，不要从 `wordAt()` 开始。前者负责新代码块显示和 [P3 实验录入](EntryEditor.md)，后者还是旧表录入流程。这里有意让两者分开：显示一张表不需要写文件，而保存一次编辑必须确认用户操作的是哪个版本的笔记。
+从 [Mousa.onload](../../src/main.ts#L874) 进入，先跟 `registerMorphology(...)`，不要从 `wordAt()` 开始。前者负责新代码块显示和 [P3 实验录入](EntryEditor.md)，后者还是旧表录入流程。这里有意让两者分开：显示一张表不需要写文件，而保存一次编辑必须确认用户操作的是哪个版本的笔记。
 
 ## 先做一次可重复的观察
 
@@ -68,4 +68,4 @@ await vault.process(file, current =>
 
 ## 如何验证边界
 
-在仓库根目录执行 `npm test`。[单元测试](../../tests/unit/morphology-block.test.ts)不启动 Obsidian；[插件集成测试](../../tests/integration/plugin.cjs)使用宿主替身，从真正的 `onload()` 取得处理器并检查 DOM。它能验证表格内容，不能代替真实主题和实时预览的目视验收。旧表命令不会给新格式补写另一套词形表，旧词形索引也跳过新块。因此在 P4 接入新索引、P5 完成预检和迁移之前，日常学习仍用旧格式。
+在仓库根目录执行 `npm test`。[单元测试](../../tests/unit/morphology-block.test.ts)不启动 Obsidian；[插件集成测试](../../tests/integration/plugin.cjs)使用宿主替身，从真正的 `onload()` 取得处理器并检查 DOM。它能验证表格内容，不能代替真实主题和实时预览的目视验收。旧表命令不会给新格式补写另一套词形表，旧表解析器也跳过新块。开发版 [P4 阅读适配器](StructuredIndex.md) 单独恢复这些词条，再与旧表合并查询；正式库仍使用旧格式。
