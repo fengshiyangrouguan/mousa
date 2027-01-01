@@ -1,0 +1,20 @@
+# 此处仅保存界面译名。可选项及顺序来自 pos.yaml，不从本表反推定义。
+noun: 名词
+verb: 动词
+adjective: 形容词
+article: 冠词
+pronoun: 代词
+numeral: 数词
+preposition: 介词
+conjunction: 连词
+adverb: 副词
+particle: 小品词
+interjection: 感叹词
+other: 未分类
+finite-verb: 限定动词
+infinitive: 不定式
+participle: 分词
+nominal: 名词变格
+gendered-nominal: 三性变格
+gendered-four-case: 三性四格
+variant: 异形

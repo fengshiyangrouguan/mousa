@@ -15,7 +15,7 @@ const run = (file, env = {}) =>
   });
 try {
   const options = {
-    loader: { ".yaml": "text" },
+    loader: { ".yaml": "text", ".md": "text" },
     bundle: true,
     platform: "node",
     format: "cjs",

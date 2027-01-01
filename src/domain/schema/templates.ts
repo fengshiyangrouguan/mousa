@@ -165,6 +165,11 @@ export class TemplateRegistry {
     return this.template(templateId);
   }
 
+  /** 按语言包声明顺序列出词性，界面不再维护另一份枚举。 */
+  get partIds() {
+    return [...this.parts.keys()];
+  }
+
   part(id: string): ResolvedPartOfSpeech {
     const part = this.parts.get(id);
     if (!part)

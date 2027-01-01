@@ -151,8 +151,8 @@ export function skipLegacyProcessing(raw: string): boolean {
   }
 }
 
-/** P3 前不允许旧命令在结构化词条里追加第二套表。损坏的围栏也应直接阻止写入。 */
+/** 不允许旧命令在结构化词条里追加第二套表。损坏的围栏也应直接阻止写入。 */
 export function assertLegacyWritable(raw: string) {
   if (locateMorphology(raw))
-    throw Error("结构化形态块目前只读，请勿用旧表命令修改");
+    throw Error("旧表命令对结构化词条只读，请使用「补充词形」");
 }

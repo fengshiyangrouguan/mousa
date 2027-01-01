@@ -2,11 +2,21 @@ import type { MorphologyData } from "../../domain/morphology/data";
 import { projectSpace } from "../../domain/morphology/projection";
 import { featureLabel, type Labels } from "../../presentation/localization";
 
-/** 只读投影。所有手写内容作为纯文本输出，说明不得执行 HTML 或触发双链预览。 */
+import type { Coordinate } from "../../domain/morphology/space";
+
+/** 编辑器一次聚焦一个空间的一个切片。选择状态由外层维护，切换切片不丢失选择。 */
+export interface GridInteraction {
+  focus: Coordinate;
+  selected: (coordinate: Coordinate) => boolean;
+  toggle: (coordinate: Coordinate) => void;
+}
+
+/** 默认只读投影。所有手写内容作为纯文本输出，说明不得执行 HTML 或触发双链预览。 */
 export function renderMorphology(
   el: HTMLElement,
   data: MorphologyData,
   labels: Labels,
+  interaction?: GridInteraction,
 ) {
   const label = (id: string, value?: string) =>
     featureLabel(labels, labels, id, value);
@@ -49,8 +59,38 @@ export function renderMorphology(
   }
   for (const space of data.spaces) {
     const { layout } = space.template;
+    function drawCell(tr: HTMLTableRowElement, coordinate: Coordinate) {
+      const cell = space.get(coordinate);
+      const td = add(tr, "td", cell?.pattern ?? "");
+      if (cell?.note) td.title = cell.note;
+      if (interaction && !cell) {
+        const button = add(td, "button");
+        button.type = "button";
+        button.setAttribute(
+          "aria-label",
+          space.template.analysisOrder
+            .map((axis) => label(axis, coordinate[axis]))
+            .join(" · "),
+        );
+        const update = () => {
+          const pressed = interaction.selected(coordinate);
+          button.setAttribute("aria-pressed", String(pressed));
+          button.classList.toggle("mod-cta", pressed);
+          button.textContent = pressed ? "✓" : "＋";
+        };
+        button.onclick = () => {
+          interaction.toggle(coordinate);
+          update();
+        };
+        update();
+      }
+      return td;
+    }
     let rendered = false;
-    for (const { at, rows, columns } of projectSpace(space)) {
+    for (const { at, rows, columns } of projectSpace(
+      space,
+      interaction?.focus,
+    )) {
       const caption = Object.entries(at).map(([axis, id]) => label(axis, id));
       if (data.spaces.length > 1) caption.unshift(space.id);
       const headers = layout.columns
@@ -73,15 +113,15 @@ export function renderMorphology(
         const base = { ...at, [layout.rows]: id };
         if (layout.columns) {
           for (const col of columns) {
-            const cell = space.get({ ...base, [layout.columns]: col });
-            const td = add(tr, "td", cell?.pattern ?? "");
+            const td = drawCell(tr, { ...base, [layout.columns]: col });
             if (layout.columns === "number" && col === "dual")
               td.classList.add("mousa-dual-cell");
-            if (cell?.note) td.title = cell.note;
           }
         } else {
           const cell = space.get(base);
-          add(tr, "td", cell?.pattern ?? "");
+          const td = drawCell(tr, base);
+          if (space.template.initialization?.value === id)
+            td.dataset.prototype = "true";
           add(tr, "td", cell?.note ?? "");
         }
       }

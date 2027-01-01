@@ -1152,6 +1152,7 @@ lemma: λόγος
     registerEvent: noop,
     addRibbonIcon: noop,
     addCommand: (cmd) => {
+      if (cmd.id === "new-structured-lexeme") plugin.newStructured = cmd.callback;
       if (cmd.id === "clean-legacy-indexes") plugin.cleanup = cmd.callback;
       if (cmd.id === "convert-reading") plugin.convertCommand = cmd.callback;
       if (cmd.id === "preview-markers") plugin.preview = cmd.callback;
@@ -1227,6 +1228,107 @@ spaces:
     assert.equal(el.querySelector("b"), null);
     await assert.rejects(plugin.table({file:{path:"02 Lexicon/test.md"}, editor:{getValue:()=>"---\n词性: 动词\n---\n"+fence}}), /只读/);
     console.log("PASS 结构化词形只读投影、重复块保护与旧命令隔离");
+  }
+  // 从真实注册的命令与代码块按钮进入，不直接调用内部写入器。用合成文件验证整个保存周期。
+  {
+    const previous = active;
+    const data = f => f.raw.split("```mousa-morphology")[1].split("```")[0].trim();
+    const spaces = f => yaml.parse(data(f)).spaces;
+    const choose = (label, value) => {
+      const input = [...box.querySelectorAll("select")].find(e => e.parentElement.firstChild.textContent === label);
+      assert(input, label);
+      const option = [...input.options].find(o => o.textContent === value);
+      assert(option, value);
+      input.selectedIndex = option.index;
+      input.onchange?.();
+    };
+    const start = (lemma, pos, pattern) => {
+      plugin.newStructured();
+      box.querySelector("input").value = lemma;
+      choose("词性", pos);
+      box.querySelectorAll("input")[1].value = pattern;
+    };
+    const append = async f => {
+      const el = document.createElement("div");
+      plugin.renderForms(data(f), el, {sourcePath:f.path});
+      await el.querySelector("button").onclick();
+    };
+    const cell = label => box.querySelector(`button[aria-label="${label}"]`);
+    start("ἰατρός", "名词", "ἰατρῷ");
+    choose("性", "通性");
+    choose("变格法", "第二变格法");
+    await assert.rejects(ok(), /选择一个空格位/);
+    cell("与格 · 单数").click();
+    await ok();
+    const noun = active;
+    const meta = yaml.parse(noun.raw.split("---")[1]);
+    assert.deepEqual(meta.properties.gender, ["masculine", "feminine"]);
+    assert.equal(meta.properties.declension, "second");
+    assert.equal(spaces(noun)[0].cells.length, 1);
+    const snapshot = noun.raw;
+    await append(noun);
+    cell("主格 · 单数").click();
+    await [...box.querySelectorAll("button")].find(b => b.textContent === "取消").onclick();
+    assert.equal(noun.raw, snapshot);
+    await append(noun);
+    assert.equal(cell("与格 · 单数"), null);
+    box.querySelector("input").value = "ἰατρός";
+    cell("主格 · 单数").click();
+    noun.raw += "\n外部修改";
+    await assert.rejects(ok(), /笔记已变化/);
+    assert.equal(noun.raw, snapshot + "\n外部修改");
+    await append(noun);
+    cell("主格 · 单数").click();
+    box.querySelector("input").value = "ἰατρός";
+    await ok();
+    assert.equal(spaces(noun)[0].cells.length, 2);
+    assert(noun.raw.endsWith("外部修改"));
+    console.log("PASS 结构化名词通性单选、空格位保护、过期快照拒绝和局部追加");
+    start("λύω", "动词", "λύεται");
+    choose("语态", "中动");
+    const middle = "现在 · 中动 · 直陈式 · 第三人称 · 单数";
+    cell(middle).click();
+    choose("语态", "被动");
+    cell(middle.replace("中动", "被动")).click();
+    choose("语态", "中动");
+    assert.equal(cell(middle).getAttribute("aria-pressed"), "true");
+    await ok();
+    const verb = active;
+    assert.deepEqual(spaces(verb).map(s => s.cells.length), [2,0,0]);
+    assert.deepEqual(spaces(verb)[0].cells.map(c=>c.coordinate.voice), ["middle","passive"]);
+    await append(verb);
+    choose("形态空间", "不定式");
+    cell("现在 · 主动").click();
+    box.querySelector("input").value = "λύειν";
+    await ok();
+    assert.deepEqual(spaces(verb).map(s => s.cells.length), [2,1,0]);
+    start("καλός", "形容词", "καλόν");
+    choose("性", "中性");
+    cell("中性 · 主格 · 单数").click();
+    cell("中性 · 宾格 · 单数").click();
+    await ok();
+    const adjective = active;
+    assert.equal(spaces(adjective)[0].cells.length, 2);
+    console.log("PASS 结构化动词跨语态多选、独立不定式、形容词同形多格");
+    start("οὐ", "副词", "οὐκ");
+    box.querySelector("input").oninput();
+    assert.equal(box.querySelector("td[data-prototype]").textContent, "οὐ");
+    box.querySelector("textarea").value = "用法笔记";
+    await ok();
+    const adverb = active;
+    assert.deepEqual(spaces(adverb)[0].cells.map(c=>c.pattern), ["οὐ","οὐκ"]);
+    assert.equal(spaces(adverb)[0].cells[1].note, "用法笔记");
+    await append(adverb);
+    box.querySelector("input").value = "Οὐκ";
+    await assert.rejects(ok(), /不重复/);
+    assert.equal(spaces(adverb)[0].cells.length, 2);
+    start("καί", "连词", "καὶ");
+    await ok();
+    assert.equal(spaces(active)[0].cells.length, 1);
+    assert.equal(spaces(active)[0].openValues, undefined);
+    for (const f of [noun,verb,adjective,adverb,active]) files.delete(f.path);
+    active = previous;
+    console.log("PASS 一维原型初始化、额外拼写、用法说明和大小写重音去重");
   }
   // 模拟阅读模式完全没有编辑器：打开预览不写入，外部更改必须阻止提交。
   {

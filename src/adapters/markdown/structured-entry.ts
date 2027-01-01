@@ -1,0 +1,26 @@
+import { stringify } from "yaml";
+import type { Lexeme } from "../../domain/lexicon/lexeme";
+import type { TemplateRegistry } from "../../domain/schema/templates";
+import { createMorphologyBlock } from "./morphology-block";
+import skeleton from "./structured-entry.md";
+
+/** 只为全新词条初始化章节。禁止把已有词条送入模板重建，以免覆盖释义和私人笔记。 */
+export function structuredEntry(entry: Lexeme, registry: TemplateRegistry) {
+  if (entry.senses.length) throw Error("新建模板不能覆盖已有义项");
+  const { id, lemma, languagePack, partOfSpeech, properties, morphology } =
+    entry;
+  const metadata = stringify({
+    id,
+    lemma,
+    languagePack,
+    partOfSpeech,
+    properties,
+  }).trimEnd();
+  const block = createMorphologyBlock({ spaces: morphology }, registry);
+  // 使用回调替换而非替换字符串，说明中即使包含 $& 也必须按用户原文写入。
+  return skeleton
+    .replace(/\r\n/g, "\n")
+    .replace("{{metadata}}", () => metadata)
+    .replace("{{lemma}}", () => lemma)
+    .replace("{{morphology}}", () => block);
+}

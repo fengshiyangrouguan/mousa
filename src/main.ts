@@ -885,7 +885,7 @@ export default class Mousa extends Plugin {
     b.open();
   }
   async onload() {
-    registerMorphology(this);
+    registerMorphology(this,lex,(file,raw)=>this.hasPendingEdits(file,raw));
     this.readingStopped = false;
     // 设置完全由 Style Settings 保存。预览复用课文的样式，不写入词条或插件数据。
     this.addCommand({
