@@ -8,7 +8,7 @@
 
 ## 定位实现
 
-[`constructor`](../../../src/ui/components/box.ts#L6) · [`note`](../../../src/ui/components/box.ts#L11) · [`input`](../../../src/ui/components/box.ts#L14) · [`select`](../../../src/ui/components/box.ts#L20) · [`button`](../../../src/ui/components/box.ts#L27) · [`Mousa`](../../../src/main.ts#L134) · [`loadReading`](../../../src/main.ts#L156) · [`enterWord`](../../../src/main.ts#L174) · [`selectTools`](../../../src/main.ts#L183) · [`intentContext`](../../../src/main.ts#L209) · [`insertEvent`](../../../src/main.ts#L246) · [`runTool`](../../../src/main.ts#L252) · [`manageWord`](../../../src/main.ts#L262) · [`showPopover`](../../../src/main.ts#L418) · [`removePopover`](../../../src/main.ts#L561) · [`bindWord`](../../../src/main.ts#L564) · [`renderReading`](../../../src/main.ts#L597) · [`v`](../../../src/main.ts#L632) · [`file`](../../../src/main.ts#L635) · [`files`](../../../src/main.ts#L640) · [`index`](../../../src/main.ts#L645) · [`openFile`](../../../src/main.ts#L661) · [`relations`](../../../src/main.ts#L665) · [`hasPendingEdits`](../../../src/main.ts#L675) · [`schedule`](../../../src/main.ts#L695) · [`paradigm`](../../../src/main.ts#L699) · [`repairSources`](../../../src/main.ts#L750) · [`refresh`](../../../src/main.ts#L809) · [`related`](../../../src/main.ts#L847) · [`relatedAt`](../../../src/main.ts#L850) · [`onload`](../../../src/main.ts#L872) · [`convert`](../../../src/main.ts#L1136) · [`importer`](../../../src/main.ts#L1227) · [`template`](../../../src/main.ts#L1296) · [`context`](../../../src/main.ts#L1301) · [`scan`](../../../src/main.ts#L1328) · [`word`](../../../src/main.ts#L1338) · [`wordAt`](../../../src/main.ts#L1341) · [`extract`](../../../src/main.ts#L1813) · [`extractAt`](../../../src/main.ts#L1816) · [`status`](../../../src/main.ts#L1850) · [`lemma`](../../../src/main.ts#L1872) · [`table`](../../../src/main.ts#L1954) · [`evidence`](../../../src/main.ts#L1990) · [`review`](../../../src/main.ts#L2026)
+[`constructor`](../../../src/ui/components/box.ts#L6) · [`note`](../../../src/ui/components/box.ts#L11) · [`input`](../../../src/ui/components/box.ts#L14) · [`select`](../../../src/ui/components/box.ts#L20) · [`button`](../../../src/ui/components/box.ts#L27) · [`Mousa`](../../../src/main.ts#L134) · [`loadReading`](../../../src/main.ts#L156) · [`enterWord`](../../../src/main.ts#L174) · [`selectTools`](../../../src/main.ts#L183) · [`intentContext`](../../../src/main.ts#L209) · [`runTool`](../../../src/main.ts#L252) · [`manageWord`](../../../src/main.ts#L262) · [`showPopover`](../../../src/main.ts#L418) · [`removePopover`](../../../src/main.ts#L561) · [`bindWord`](../../../src/main.ts#L564) · [`renderReading`](../../../src/main.ts#L597) · [`v`](../../../src/main.ts#L632) · [`file`](../../../src/main.ts#L635) · [`files`](../../../src/main.ts#L640) · [`index`](../../../src/main.ts#L645) · [`openFile`](../../../src/main.ts#L661) · [`relations`](../../../src/main.ts#L665) · [`hasPendingEdits`](../../../src/main.ts#L675) · [`schedule`](../../../src/main.ts#L695) · [`paradigm`](../../../src/main.ts#L699) · [`repairSources`](../../../src/main.ts#L750) · [`refresh`](../../../src/main.ts#L809) · [`related`](../../../src/main.ts#L847) · [`relatedAt`](../../../src/main.ts#L850) · [`onload`](../../../src/main.ts#L872) · [`convert`](../../../src/main.ts#L1136) · [`importer`](../../../src/main.ts#L1227) · [`template`](../../../src/main.ts#L1296) · [`context`](../../../src/main.ts#L1301) · [`scan`](../../../src/main.ts#L1328) · [`word`](../../../src/main.ts#L1338) · [`wordAt`](../../../src/main.ts#L1341) · [`extract`](../../../src/main.ts#L1813) · [`extractAt`](../../../src/main.ts#L1816) · [`status`](../../../src/main.ts#L1850) · [`lemma`](../../../src/main.ts#L1872) · [`evidence`](../../../src/main.ts#L1990) · [`review`](../../../src/main.ts#L2026)
 
 ## 类型与签名
 
@@ -38,7 +38,6 @@ export default class Mousa extends Plugin {
     private enterWord;
     private selectTools;
     private intentContext;
-    private insertEvent;
     private runTool;
     private manageWord;
     showPopover(target: HTMLElement, selection?: Intent, anchor?: DOMRect, selected?: Word, hit?: ReturnType<Index["resolve"]>): Promise<void>;
@@ -86,7 +85,6 @@ export default class Mousa extends Plugin {
         a: number;
         z: number;
         check: () => void;
-        addEvent: (event: string) => void;
         unit: string;
     };
     scan(v: MarkdownView): Promise<void>;
@@ -96,7 +94,6 @@ export default class Mousa extends Plugin {
     private extractAt;
     status(v: MarkdownView): Promise<void>;
     lemma(v: MarkdownView): Promise<void>;
-    table(v: MarkdownView): Promise<void>;
     evidence(v: MarkdownView): Promise<void>;
     review(v: MarkdownView): Promise<void>;
 }
@@ -115,11 +112,10 @@ export {};
 | `enterWord(node, pick, editor?)` | `void`。非折叠选区优先；普通进入时交由悬浮控制器计时。 |
 | `selectTools(node, pick, rect, editor?)` | `void`。按选择范围决定工具，矩形用作浮层锚点。 |
 | `closeTools()` | `void`。这是箭头函数字段，可作为回调传递；取消悬浮计时并移除当前卡片。 |
-| `intentContext(intent)` | 异步返回满足 `TaskContext` 的对象。重新定位并验证来源，保留再次检查和按需写事件的闭包；来源不再一致时拒绝操作。 |
+| `intentContext(intent)` | 异步返回满足 `TaskContext` 的对象。重新定位并验证来源，保留再次检查原句的闭包；来源不再一致时拒绝操作。 |
 | `runTool(intent, action)` | `Promise<void>`。识别 `word`、`edit`、`extract`、`related`。管理已有绑定走独立的 `manageWord`，不是第五个 action。 |
 | `wordAt(ctx, edit = false)` | `Promise<void>`。解析选词并装配表单；写入发生在确认回调内。`edit` 控制进入已有记录的编辑路径。 |
 | `manageWord(intent)` | `Promise<void>`。按选中词次列出绑定与事件，具体修改在内部 `patch` 路径。 |
-| `insertEvent(ed, event)` | `void`。操作编辑器中的课文受管标记前区域，阅读模式无编辑器时不能调用。 |
 | `extractAt(ctx)`、`relatedAt(ctx)` | 均返回 `Promise<void>`。前者准备摘录并等待用户另行确认，后者查找重叠来源。 |
 | `hasPendingEdits(file, snapshot)` | `boolean`。检查打开视图的内容；不是对磁盘的加锁操作。 |
 | `schedule()` | `void`。重置 300 毫秒计时器。需要观察本轮写入完成时要跟进 `refresh`，不能等待这个函数。 |
@@ -127,10 +123,10 @@ export {};
 
 ## 文件级函数：哪些可以脱离宿主读
 
-`meta(raw)` 解析开头的 YAML，`field(raw,key,value)` 更新或追加一行属性并返回完整文本，缺少属性区时抛错。`safe(s)` 校验文件名，不负责检查库中是否重名。`problem(e)` 则依赖宿主，用 `Notice` 展示错误。`field`、`remember`、`record`、`verbTable` 和 `append` 已提取至[旧格式写入器](../../../src/adapters/markdown/legacy-writer.ts)，它们不依赖宿主。
+`meta(raw)` 解析开头的 YAML，`field(raw,key,value)` 更新或追加一行属性并返回完整文本，缺少属性区时抛错。`safe(s)` 校验文件名，不负责检查库中是否重名。`problem(e)` 则依赖宿主，用 `Notice` 展示错误。`field` 与 `append` 见[单行属性和正文辅助函数](../../../src/adapters/markdown/metadata-field.ts)。
 
-`remember(raw,id,n,form,label,sense = "")` 按句块与词序写入或替换人工记录。`record(raw,form,slots)` 接受形如 `行号:列号` 的数组，按原表的分隔符切片，只允许写空格；所有格位处理完后才清理空补充行。两个函数都返回新字符串，前者改变一个位置的解释，后者改变后续所有课文可识别的形式。`analyses(labels)` 对标签去重并去除非格位标志。`verbTable(title,imperative)` 生成空表，命令式略去第一人称。`append(raw,s)` 保证新增内容尽量排在旧反向索引前。
+词次、义项与形态写入见[课文录入 API](word-card.md)。
 
 ## 将公开命令映射到具体实现
 
-`scan(v)` 只计数；`review(v)` 用同一组句块组织未连接词次、已关联词条及例句，并为待处理项注册定位按钮。若你想练习只读 API，从两者之间抽出一个「只看当前句」的命令最合适，见[实验二](../Lab.md)。`word`、`extract`、`related` 都把编辑视图适配后转发到对应的 `At` 方法。`status`、`lemma`、`table` 直接针对词条工作，`evidence` 针对语法文档，`paradigm` 则要检查关系表。新增操作前先确定它依赖哪类文件，不能因为都收 `MarkdownView` 就假设能在任何笔记执行。
+`scan(v)` 只计数；`review(v)` 用同一组句块组织未连接词次、已关联词条及例句，并为待处理项注册定位按钮。若你想练习只读 API，从两者之间抽出一个「只看当前句」的命令最合适，见[实验二](../Lab.md)。`word`、`extract`、`related` 都把编辑视图适配后转发到对应的 `At` 方法。`status`、`lemma` 直接针对词条工作，`evidence` 针对语法文档，`paradigm` 则要检查关系表。新增操作前先确定它依赖哪类文件，不能因为都收 `MarkdownView` 就假设能在任何笔记执行。

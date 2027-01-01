@@ -1,3 +1,4 @@
+import type { NewEntry } from "../../adapters/markdown/lesson-entry";
 import { formatCoordinate } from "../../presentation/formatters/morphology";
 import type { App } from "obsidian";
 import { Box } from "../components/box";
@@ -12,7 +13,7 @@ import {
   MorphologySpace,
 } from "../../domain/morphology/space";
 import type { TemplateRegistry } from "../../domain/schema/templates";
-import type { Properties } from "../../domain/lexicon/properties";
+
 import type { PropertyValue } from "../../domain/schema/feature";
 
 interface EditorContext {
@@ -21,12 +22,7 @@ interface EditorContext {
   name: (id: string) => string;
   spellings: (pattern: string) => ReadonlySet<string>;
 }
-interface NewEntry {
-  lemma: string;
-  partOfSpeech: string;
-  properties: Properties;
-  gloss: { zh: string; en: string };
-}
+
 type Mode =
   | {
       kind: "create";
@@ -44,17 +40,29 @@ export function openMorphologyEditor(
   context: EditorContext,
   mode: Mode,
 ) {
-  const { registry, labels, name } = context;
-  const label = (id: string, value?: PropertyValue) =>
-    featureLabel(labels, labels, id, value);
   const box = new Box(
     app,
     mode.kind === "create" ? "新建结构化词条" : "补充词形",
   );
+  mountMorphologyEditor(box, context, mode);
+  box.open();
+}
+
+/** 同一套形态控件既能独立打开，也能嵌入课文词次卡片。初值仅供填写，原句仍由调用端定位。 */
+export function mountMorphologyEditor(
+  box: Box,
+  context: EditorContext,
+  mode: Mode,
+  initial = "",
+) {
+  const { registry, labels, name } = context;
+  const label = (id: string, value?: PropertyValue) =>
+    featureLabel(labels, labels, id, value);
   const root = box.contentEl;
   root.addClass("mousa-word-card");
   root.addClass("mousa-structured-card");
-  const lemma = mode.kind === "create" ? box.input("词典形") : undefined;
+  const lemma =
+    mode.kind === "create" ? box.input("词典形", initial) : undefined;
   const pos =
     mode.kind === "create"
       ? box.select("词性", registry.partIds.map(name))
@@ -64,7 +72,7 @@ export function openMorphologyEditor(
   // 建词时只初始化 01；补写格位不能修改原来的释义，也不会凭空生成首见。
   const zh = lemma && box.input("释义");
   const en = lemma && box.input("英文释义");
-  const pattern = box.input("填入词形");
+  const pattern = box.input("填入词形", initial);
   pattern.parentElement!.addClass("mousa-wide");
   if (lemma) pattern.placeholder = "留空时使用词典形";
   const section = root.createEl("details");
@@ -256,5 +264,4 @@ export function openMorphologyEditor(
       );
     }),
   );
-  box.open();
 }

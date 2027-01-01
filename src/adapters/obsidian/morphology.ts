@@ -1,12 +1,12 @@
 import { type Plugin, TFile, parseYaml } from "obsidian";
-import { structuredEntry } from "../markdown/structured-entry";
+import { newEntryMarkdown } from "../markdown/lesson-entry";
 import {
   locateMorphology,
   morphologyLanguage,
   editMorphology,
   readMorphology,
 } from "../markdown/morphology-block";
-import { createLexeme } from "../../domain/lexicon/lexeme";
+
 import { recordDraft } from "../../domain/morphology/record-draft";
 import { greekSpellings } from "../../languages/ancient-greek/input";
 import { openMorphologyEditor } from "../../ui/morphology/table-editor";
@@ -23,10 +23,10 @@ export function registerMorphology(
 ) {
   const { app } = plugin;
   const vault = app.vault;
-  // 独立实验命令不接管课文词次，不能伪造首次遇见的来源。只新建，不替换任何同名文件。
+  // 独立命令不接管课文词次，不能伪造首次遇见的来源。只新建，不替换任何同名文件。
   plugin.addCommand({
     id: "new-structured-lexeme",
-    name: "新建结构化词条（实验）",
+    name: "新建结构化词条",
     callback: () => {
       try {
         const context = greekContext();
@@ -37,30 +37,10 @@ export function registerMorphology(
             kind: "create",
             save: async (entry, draft) => {
               const lemma = entry.lemma.normalize("NFC");
-              if (!/^(?:\p{Script=Greek}\p{M}*)+['’ʼ᾽᾿]?$/u.test(lemma))
-                throw Error("词典形必须是单个希腊语词");
+              const raw = newEntryMarkdown(entry, draft);
               const path = folder + lemma + ".md";
               if (vault.getAbstractFileByPath(path))
                 throw Error("已有同名词条，请打开原词条补充");
-              const lexeme = createLexeme(context.registry, {
-                ...entry,
-                lemma,
-                id: crypto.randomUUID(),
-              });
-              const outcome = recordDraft(
-                lexeme.morphology,
-                draft,
-                greekSpellings,
-              );
-              if (outcome === "covered" && draft.note?.trim())
-                throw Error(
-                  "原型已包含此拼写，不会新增异形，请清空分析或填写新词形",
-                );
-              const raw = structuredEntry(
-                lexeme,
-                context.registry,
-                entry.gloss,
-              );
               const file = await vault.create(path, raw);
               await app.workspace.getLeaf("tab").openFile(file);
             },

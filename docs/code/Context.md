@@ -51,11 +51,10 @@ console.assert(map.text.slice(2) === w.form);
 type TaskContext = {
   raw: string; f: TFile; a: number; z: number; row?: Row; unit: string;
   check: () => void | Promise<void>;
-  addEvent: (event: string) => void | Promise<void>;
 };
 ```
 
-最值得学的是最后两个字段。它们是捕获原文件和原快照的闭包。编辑模式可以立即 `replaceRange`，阅读模式需要等待磁盘上的 `process`；业务层统一 `await check()` 和 `await addEvent(...)`。如果从 `wordAt` 直接改成 `app.workspace.getActiveViewOfType(...)` 取当前文档，用户在弹窗期间切换标签就可能改错文件。`check()` 也不是永久加锁：只要中间还有 `await`，写入前就要再次确认相应快照。
+`check` 捕获原文件和原快照。课文只提供定位，格位和义项首见现在都在词条；不再需要向编辑器插入学习事件。写入前仍需复核用户是否已修改或切换文档。
 
 ## 第四步：沿例句分支检查坐标有没有用反
 

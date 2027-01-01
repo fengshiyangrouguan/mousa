@@ -1,7 +1,7 @@
 import type { StructuredReading } from "../../application/reading-index";
 import type { Hit } from "../../languages/ancient-greek/form-index";
 
-/** 只让用户在本词次的真实候选里选择，选项文本只用于阅读，不参与回查。 */
+/** 只保存引用键和义项编号。首次学习由提交动作决定，切换义项只切换本地草稿。 */
 export function bindingFields(
   panel: HTMLElement,
   data: StructuredReading,
@@ -9,50 +9,48 @@ export function bindingFields(
   prior?: { label: string; sense?: string },
 ) {
   const field = (title: string) => panel.createEl("label", { text: title });
-  const form = field("分析").createEl("select");
-  if (hits.length > 1)
-    form.createEl("option", { text: "仅绑定词条和义项，暂不消歧", value: "" });
-  for (const hit of hits)
-    form.createEl("option", { text: hit.label, value: hit.ref! });
-  form.selectedIndex = 0;
-  if (prior) form.value = prior.label;
+  const form = hits.length ? field("分析").createEl("select") : undefined;
+  if (form) {
+    if (hits.length > 1)
+      form.createEl("option", {
+        text: "仅绑定词条和义项，暂不消歧",
+        value: "",
+      });
+    for (const h of hits)
+      form.createEl("option", { text: h.label, value: h.ref! });
+    if (prior?.label) form.value = prior.label;
+  }
   const sense = field("本次义项").createEl("select");
-  for (const s of data.lexeme.senses)
+  const drafts = new Map<string, { zh: string; en: string }>();
+  for (const s of data.lexeme.senses) {
     sense.createEl("option", {
       text: `${s.id} ${s.text || s.english || "（尚未填写释义）"}`,
       value: s.id,
     });
+    drafts.set(s.id, { zh: s.text, en: s.english ?? "" });
+  }
+  sense.createEl("option", { value: "new", text: "新增义项" });
+  const zh = field("释义").createEl("input"),
+    en = field("英文释义").createEl("input");
   sense.value = prior?.sense || "01";
-  const mark = (text: string) => {
-    const input = field(text).createEl("input");
-    input.type = "checkbox";
-    return input;
+  let current = "";
+  const load = () => {
+    if (current) drafts.set(current, { zh: zh.value, en: en.value });
+    current = sense.value;
+    const draft = drafts.get(current);
+    zh.value = draft?.zh ?? "";
+    en.value = draft?.en ?? "";
   };
-  const learnForm = mark("本课首次学习这个格位"),
-    learnSense = mark("本课首次学习这个义项");
-  // 切换候选时不沿用之前的勾选。已经有来源的记录只能在关联管理中主动撤销。
-  const resetForm = () => {
-    learnForm.checked = false;
-    learnForm.disabled = !form.value || data.origins.has(form.value);
-  };
-  const resetSense = () => {
-    learnSense.checked = false;
-    learnSense.disabled =
-      !sense.value || hits[0]?.entry.senseUnits.has(sense.value);
-  };
-  form.onchange = resetForm;
-  sense.onchange = resetSense;
-  resetForm();
-  resetSense();
+  sense.onchange = load;
+  load();
   return () => {
-    const hit = hits.find((h) => h.ref === form.value);
-    if (form.selectedIndex < 0) throw Error("原有格位已失效，请重新选择");
+    if ((form && form.selectedIndex < 0) || !sense.value)
+      throw Error("原有关联失效，请重新选择");
     return {
-      entry: hits[0].entry,
-      ref: hit?.ref ?? "",
-      sense: sense.value,
-      learnForm: learnForm.checked,
-      learnSense: learnSense.checked,
+      id: sense.value,
+      zh: zh.value,
+      en: en.value,
+      ref: form?.value ?? "",
     };
   };
 }

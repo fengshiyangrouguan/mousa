@@ -48,7 +48,7 @@ function project(doc: Document, lexeme: Lexeme): Entry {
     firstUnit: String(doc.meta.首见单元 || doc.meta.首见例句 || ""),
     senseUnits: new Map(),
     pos: name(lexeme.partOfSpeech),
-    pending: false,
+    pending: doc.meta.状态 === "待确认",
     forms: new Map(),
     formOrder: new Map(),
   };

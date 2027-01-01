@@ -13,15 +13,15 @@ export function bindReading(
     entry: Hit["entry"];
     ref: string;
     sense: string;
-    learnForm: boolean;
-    learnSense: boolean;
+    // 新填的同形格位可以有多个；本次消歧仍然至多一个。
+    added?: readonly string[];
   },
 ) {
-  const { entry, ref, sense, learnForm, learnSense } = choice;
+  const { entry, ref, sense, added = [] } = choice;
   if (
     entry.structured !== data ||
     (ref && !data.facts.has(ref)) ||
-    (!ref && learnForm)
+    added.some((r) => !data.facts.has(r))
   )
     throw Error("请选择有效的格位");
   if (!data.lexeme.senses.some((s) => s.id === sense))
@@ -37,9 +37,11 @@ export function bindReading(
   let result = old
     ? raw.slice(0, old.from) + line + nl + raw.slice(old.to)
     : raw + (raw.endsWith("\n") ? "" : nl) + line + nl;
-  if (learnForm && !data.origins.has(ref))
-    result += encodeOrigin(["form", ref, source, block, word.ordinal]) + nl;
-  if (learnSense && !entry.senseUnits.has(sense))
+  // 首见由提交推导，重复提交既不搬迁旧来源，也不为尚未消歧的候选伪造学习记录。
+  for (const id of new Set([...added, ...(ref ? [ref] : [])]))
+    if (!data.origins.has(id))
+      result += encodeOrigin(["form", id, source, block, word.ordinal]) + nl;
+  if (!entry.senseUnits.has(sense))
     result += encodeOrigin(["sense", sense, source, block, word.ordinal]) + nl;
   return result;
 }

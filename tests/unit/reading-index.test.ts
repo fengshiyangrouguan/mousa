@@ -43,8 +43,6 @@ doc.raw = bindReading(
     entry: first.entry,
     ref: first.ref!,
     sense: "01",
-    learnForm: true,
-    learnSense: false,
   },
 );
 assert(!/(?<!\r)\n/.test(doc.raw));

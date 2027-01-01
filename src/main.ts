@@ -1,26 +1,20 @@
+import { isOpenList } from "./domain/morphology/record-draft";
 import { readingIndex } from "./application/reading-index";
 import { bindingFields } from "./ui/reading/binding-fields";
-import { bindReading } from "./adapters/markdown/reading-binding";
+import { lessonEntry } from "./adapters/markdown/lesson-entry";
+import { mountMorphologyEditor } from "./ui/morphology/table-editor";
+import { greekContext } from "./languages/ancient-greek/pack";
+import { greekSpellings } from "./languages/ancient-greek/input";
 import { registerMorphology } from "./adapters/obsidian/morphology";
-import {
-  assertLegacyWritable,
-  skipLegacyProcessing,
-} from "./adapters/markdown/morphology-block";
+import { skipLegacyProcessing } from "./adapters/markdown/morphology-block";
 import { Box, problem } from "./ui/components/box";
-import {
-  field,
-  remember,
-  verbTable,
-  record,
-  append,
-} from "./adapters/markdown/legacy-writer";
+import { field, append } from "./adapters/markdown/metadata-field";
 import { mountCoverage } from "./ui/reading/coverage";
-import { patterns } from "./languages/ancient-greek/pattern-parser";
+
 import { GraphStore } from "./adapters/obsidian/relation-graph";
 import { mountRelations, cleanLegacy } from "./ui/relations/relation-bar";
-import { sourceLine, originRecords } from "./adapters/markdown/origins";
-import { gridDraft, cardFields, morphologyGrid } from "./ui/lexicon/word-card";
-import { usage, supplement, searchKey } from "./adapters/markdown/supplements";
+import { originRecords } from "./adapters/markdown/origins";
+import { usage, searchKey } from "./adapters/markdown/supplements";
 import {
   records,
   sameOccurrence,
@@ -33,7 +27,6 @@ import { projection, renderBlock } from "./ui/reading/reading-renderer";
 import { SourceIndex } from "./application/source-index";
 import { editorBridge } from "./adapters/obsidian/editor-bridge";
 import {
-  colors,
   markers,
   locate,
   selectedWord,
@@ -57,7 +50,6 @@ type TaskContext = {
   row?: Row;
   unit: string;
   check: () => void | Promise<void>;
-  addEvent: (event: string) => void | Promise<void>;
 };
 import { ReaderHover } from "./ui/reading/reader-hover";
 import {
@@ -87,20 +79,17 @@ import {
   TFile,
   MarkdownRenderChild,
   MarkdownView,
-  Editor,
   parseYaml,
   normalizePath,
 } from "obsidian";
 import {
   Index,
-  parseEntry,
   cut,
   tokens,
   sentences,
   excerpt,
   simple,
   norm,
-  formKey,
   strip,
 } from "./legacy/core";
 const lex = "02 Lexicon/",
@@ -230,24 +219,7 @@ export default class Mousa extends Plugin {
       }
     };
     await check();
-    // 只有用户明确收录新词形才写已有的学习事件。悬浮、选区和例句摘录绝不改课文。
-    const addEvent = async (event: string) => {
-      if (ed) return this.insertEvent(ed, event);
-      await this.v().process(f, (now) => {
-        if (now !== raw) throw Error("课文已变化，未追加学习记录");
-        const at = now.indexOf(start);
-        return at < 0 || now.includes(event)
-          ? now
-          : now.slice(0, at) + event + "\n" + now.slice(at);
-      });
-    };
-    return { ...located, raw, f, unit: `[[${f.basename}]]`, check, addEvent };
-  }
-  private insertEvent(ed: Editor, event: string) {
-    const now = ed.getValue(),
-      at = now.indexOf(start);
-    if (at >= 0 && !now.includes(event))
-      ed.replaceRange(event + "\n", ed.offsetToPos(at), ed.offsetToPos(at));
+    return { ...located, raw, f, unit: `[[${f.basename}]]`, check };
   }
   private async runTool(
     intent: Intent,
@@ -278,26 +250,17 @@ export default class Mousa extends Plugin {
       file: TFile,
       snapshot: string,
       rec: Pick<WordRecord, "from" | "to" | "label">,
-      replacement = "",
     ) => {
       await ctx.check();
-      const ed = file === ctx.f ? intent.editor?.editor : undefined;
-      if (ed) {
-        // 使用编辑器事务，支持撤销；不把尚未保存的编辑覆盖回磁盘。
-        ed.replaceRange(
-          replacement,
-          ed.offsetToPos(rec.from),
-          ed.offsetToPos(rec.to),
-        );
-      } else {
-        const dirty = this.hasPendingEdits(file, snapshot);
-        if (dirty || this.v().getAbstractFileByPath(file.path) !== file)
-          throw Error("笔记已变更，请保存后重新选择");
-        await this.v().process(file, (now) => {
-          if (now !== snapshot) throw Error("笔记已变更，请重新选择");
-          return now.slice(0, rec.from) + replacement + now.slice(rec.to);
-        });
-      }
+      if (
+        this.hasPendingEdits(file, snapshot) ||
+        this.v().getAbstractFileByPath(file.path) !== file
+      )
+        throw Error("笔记已变更，请保存后重新选择");
+      await this.v().process(file, (now) => {
+        if (now !== snapshot) throw Error("笔记已变更，请重新选择");
+        return now.slice(0, rec.from) + now.slice(rec.to);
+      });
     };
     const remove = (
       title: string,
@@ -324,6 +287,10 @@ export default class Mousa extends Plugin {
       );
     if (!manual.length) b.note("没有人工指定，按原文链接或词形表匹配。");
     for (const entry of manual) {
+      if (!entry.structured) {
+        b.note(`${entry.name} · 旧格式只读，请先迁移`);
+        continue;
+      }
       const file = this.file(lex + entry.name + ".md");
       const raw = await this.v().read(file);
       for (const rec of records(raw, "mousa:word").filter(match)) {
@@ -377,41 +344,7 @@ export default class Mousa extends Plugin {
     }
     if (!events.length && !structuredEvents)
       b.note("这次出现没有学习记录。其他位置的记录不会在这里显示。");
-    // 修改学习历史与修改当前消歧分开进行。只允许选择此词条已收录的分析，不创建虚假格位。
-    const labels = analyses(
-      index
-        .matches(w, id)
-        .filter((h) => h.entry.name === current)
-        .map((h) => h.label),
-    );
-    for (const rec of events) {
-      const options = [...new Set([rec.label, collectOnly, ...labels])];
-      if (options.length > 1) {
-        const select = b.select("本课汇总中的分析", options);
-        const save = b.button("修改这条学习记录", async () => {
-          const ending =
-            ctx.raw.slice(rec.from, rec.to).match(/\r?\n$/)?.[0] || "";
-          const line =
-            "<!-- lexis:form " +
-            JSON.stringify([rec.id, rec.ordinal, rec.form, select.value]) +
-            " -->" +
-            ending;
-          await patch(ctx.f, ctx.raw, rec, line);
-          new Notice("已修改学习记录，不影响本次人工分析");
-        });
-        save.disabled = true;
-        select.onchange = () => {
-          save.disabled = select.value === rec.label;
-        };
-      } else b.note(rec.label);
-      remove(
-        "删除这条学习记录",
-        "只删除此处的学习事件，不取消人工关联。其他出现位置仍可能产生汇总行。",
-        ctx.f,
-        ctx.raw,
-        rec,
-      );
-    }
+    if (events.length) b.note("旧课文学习事件只读，请先迁移。");
     await ctx.check();
     b.open();
   }
@@ -465,10 +398,16 @@ export default class Mousa extends Plugin {
       const raw = await this.v().cachedRead(file),
         data = meta(raw);
       const entry = { name: file.basename, raw, meta: data };
-      const indexed =
+      const cached =
         hit?.entry.name === file.basename
           ? hit.entry
           : this.readingDB?.index.entries.find((e) => e.name === file.basename);
+      // 新建后视图可能比共享索引先刷新；同一路径解码结构化笔记，不能回落到旧词头解析。
+      const fallback =
+        !cached || (cached.structured && cached.structured.raw !== raw)
+          ? readingIndex([entry])
+          : undefined;
+      const indexed = fallback ? fallback.entries[0] : cached;
       const structured = indexed?.structured;
       const lemma = data.lemma || file.basename;
       const bound =
@@ -487,7 +426,9 @@ export default class Mousa extends Plugin {
               (e) => e.to,
             )
           : [];
-      const evidence = matches.filter((h) => h.entry.name === file.basename);
+      const evidence = (fallback?.get(form || "") ?? matches).filter(
+        (h) => h.entry.name === file.basename,
+      );
       const boundRef =
         structured && intent && activeWord
           ? indexed?.occurrences.find(
@@ -496,13 +437,7 @@ export default class Mousa extends Plugin {
           : undefined;
       const labels = structured
         ? evidence.map((h) => h.label)
-        : analyses(
-            evidence.length
-              ? evidence.map((h) => h.label)
-              : parseEntry(file.basename, raw, data)
-                  ?.forms.get(formKey(form || ""))
-                  ?.keys() || [],
-          );
+        : analyses(evidence.map((h) => h.label));
       detail = {
         form,
         lemma,
@@ -701,7 +636,13 @@ export default class Mousa extends Plugin {
     await v.save();
     const info = meta(await this.v().read(f));
     const stem = f.path.startsWith(stems);
-    if (!stem && !(f.path.startsWith(lex) && info.词性 === "动词"))
+    if (
+      !stem &&
+      !(
+        f.path.startsWith(lex) &&
+        (info.partOfSpeech === "verb" || info.词性 === "动词")
+      )
+    )
       throw Error("请打开动词或动词词干");
     if (stem && !systems.includes(info.形态系统))
       throw Error("请先在词干的「形态系统」填写现在系统等动词系统");
@@ -761,10 +702,12 @@ export default class Mousa extends Plugin {
     const skipped: string[] = [];
     for (const file of [...this.files(lex), ...this.files(examples)]) {
       const raw = await vault.cachedRead(file);
-      // 结构化笔记只允许修复隐藏来源，不让旧属性修复逻辑进入 YAML 形态块。
+      // 旧词条只读。结构化笔记只修复首见属性和隐藏来源，不触碰形态块。
       const structured = skipLegacyProcessing(raw);
+      if (file.path.startsWith(lex) && !structured) continue;
       if (structured) {
-        if (!raw.includes("<!-- mousa:first ")) continue;
+        if (!raw.includes("<!-- mousa:first ") && !raw.includes("首见例句:"))
+          continue;
         try {
           const one = readingIndex([
             { name: file.basename, raw, meta: meta(raw) },
@@ -775,11 +718,7 @@ export default class Mousa extends Plugin {
           continue;
         }
       }
-      const updated = index.repair(
-        raw,
-        file.path.startsWith(examples),
-        structured,
-      );
+      const updated = index.repair(raw, file.path.startsWith(examples), false);
       if (updated === raw) continue;
       if (updated === null || this.hasPendingEdits(file, raw)) {
         skipped.push(file.basename);
@@ -1129,7 +1068,7 @@ export default class Mousa extends Plugin {
     action("paradigm", "选择变位范式", (v) => this.paradigm(v));
     action("status", "设置词典形确认状态", (v) => this.status(v));
     action("lemma", "补全或修正 lemma", (v) => this.lemma(v));
-    action("table", "追加动词变位空表", (v) => this.table(v));
+
     action("evidence", "为知识点选择例句（可多选）", (v) => this.evidence(v));
   }
   // 直接转换当前编辑器，不创建第二份阅读文件。仅处理纯文本，复杂 Markdown 交由用户先划分正文。
@@ -1321,7 +1260,7 @@ export default class Mousa extends Plugin {
       a,
       z,
       check,
-      addEvent: (event: string) => this.insertEvent(ed, event),
+
       unit: `[[${f.basename}]]`,
     };
   }
@@ -1338,10 +1277,7 @@ export default class Mousa extends Plugin {
   async word(v: MarkdownView, edit = false) {
     return this.wordAt(this.context(v), edit);
   }
-  private async wordAt(
-    { row, f, a, z, check, unit, addEvent, raw }: TaskContext,
-    edit = false,
-  ) {
+  private async wordAt({ row, f, a, z, check }: TaskContext, edit = false) {
     if (!row) throw Error("请在句内选词");
     const words = tokens(row.line);
     const ws = words.filter((w) =>
@@ -1394,7 +1330,9 @@ export default class Mousa extends Plugin {
     const keys = new Map(
       idx.entries.map((e) => [
         e.name,
-        [e.name, ...e.forms.keys()].map(searchKey),
+        [e.name, e.structured?.lexeme.lemma || e.name, ...e.forms.keys()].map(
+          searchKey,
+        ),
       ]),
     );
     if (current) existing.value = current;
@@ -1407,252 +1345,148 @@ export default class Mousa extends Plugin {
       .normalize("NFD")
       .replace(/\u0300/g, "\u0301")
       .normalize("NFC");
-    const lemma = b.input("词典形 lemma", initialForm),
-      status = b.select("词典形确认状态", [...states]),
-      pos = b.select("词性", Object.keys(colors));
     const info = b.note("");
-    const fields = cardFields(b.contentEl, w.form);
-    const written = b.input("填入词形", initialForm);
-    written.dataset.field = "填入形式";
-    const grid = b.contentEl.createEl("div");
-    grid.addClass("mousa-grid");
-    const analysis = b.select("分析", []);
-    let selectedCells: () => HTMLButtonElement[] = () => [];
-    let priorSense = "",
-      priorAnalysis = "",
-      recognized = false,
-      gridSource = "";
-    const route = b.note("");
-    route.addClass("mousa-route");
-    const description = b.input("分析", "", true);
-    description.placeholder = "记录这个词形在什么条件下使用";
-    description.addClass("mousa-usage");
-    status.value = states[1];
-    let dictionary = "";
-    // 切换词性或筛选候选时按目标保存草稿，避免说明丢失或串到另一个词条。
-    const drafts = new Map<string, string>();
-    description.oninput = () => drafts.set(existing.value, description.value);
-    let knownLabels: string[] = [];
-    const updateDescription = () => {
-      const head = existing.selectedIndex > 0 ? dictionary : lemma.value;
-      const cells = selectedCells(),
-        form = recognized && !cells.length ? w.form : norm(written.value);
-      for (const cell of cells) cell.textContent = form || "…";
-      const different = formKey(head) !== formKey(form);
-      const visible =
-        different &&
-        !cells.length &&
-        (!recognized || usage(original, w.form) !== undefined);
-      show(description, visible);
-      show(written, !!cells.length || !recognized);
-      route.textContent = cells.length
-        ? `${form} → ${cells.map((c) => c.title).join("；")}`
-        : visible
-          ? `${form} → 异形`
-          : recognized
-            ? `${w.form} · 已在词条中，沿用现有形式`
-            : `${form} · 与词典形相同，不重复建表`;
-      // 多格收录说明这个写法有多种可能，并不表示课文中的同一个词同时采用这些分析。
-      const candidates = [
-        ...new Set([...knownLabels, ...cells.map((c) => c.title)]),
-      ];
-      const previous = analysis.value;
-      analysis.empty();
-      if (candidates.length > 1) {
-        analysis.createEl("option", { text: "暂不确定", value: "" });
-        for (const label of candidates)
-          analysis.createEl("option", { text: label, value: label });
-        if (candidates.includes(previous)) analysis.value = previous;
-        else if (
-          !previous &&
-          candidates.includes(priorAnalysis) &&
-          !analysis.dataset.manual
-        )
-          analysis.value = priorAnalysis;
-      }
-      show(analysis, candidates.length > 1);
-    };
-    analysis.onchange = () => {
-      analysis.dataset.manual = "1";
-    };
-    written.oninput = updateDescription;
-    lemma.oninput = () => {
-      if (!lemma.value.trim()) status.value = states[0];
-      updateDescription();
-    };
-
-    let original = "",
-      seq = 0,
-      ready = false;
-    let mode: "new" | "add" | "choose" | "known" = "new";
-    // 隐藏整行而非仅禁用输入框。当前模式决定保存逻辑，不能读到上一次选择的隐藏值。
-    const show = (
-      control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
-      visible: boolean,
-    ) => {
-      control.parentElement!.hidden = !visible;
-      control.disabled = !visible;
-    };
-    const binding = b.contentEl.createEl("fieldset");
-    let commitBinding: (() => Promise<void>) | undefined;
-    const change = async () => {
-      binding.empty();
-      binding.hidden = true;
-      commitBinding = undefined;
-      const id = ++seq;
-      ready = false;
-      show(description, false);
-      fields.panel.hidden = grid.hidden = route.hidden = true;
-      if (existing.selectedIndex < 0) {
-        for (const control of [lemma, status, pos, analysis, written])
-          show(control, false);
-        info.hidden = false;
-        info.textContent = "请选择：" + exact.join(" / ") + "，或新建词条。";
-        save.disabled = true;
+    b.contentEl.addClass("mousa-structured-card");
+    const editorContext = { ...greekContext(), spellings: greekSpellings };
+    const lessonPath = f.path;
+    // 只在确认时取最新词典构建待写入文本；期间切换候选、课文改名或目标变化都会使旧操作失效。
+    let revision = 0;
+    const change = () => {
+      const version = ++revision;
+      while (info.nextSibling) info.nextSibling.remove();
+      info.textContent = "";
+      const name = existing.value;
+      if (!name) {
+        info.textContent = "请选择已有词条，或新建词条。";
         return;
       }
-      save.disabled = false;
-      const old = existing.selectedIndex > 0;
-      for (const field of [lemma, status, pos]) show(field, !old);
-      show(analysis, false);
-
-      const data = old
-        ? await this.v().read(this.file(lex + existing.value + ".md"))
-        : await this.template(
-            // 优先使用同名专用模板。没有模板的词性共用基础词条，后续新增模板无需改代码。
-            this.v().getAbstractFileByPath(
-              `90 Templates/${pos.value}模板.md`,
-            ) instanceof TFile
-              ? pos.value
-              : "词条",
-            "{{title}}",
-          );
-      if (seq !== id) return;
-      const structured = old
-        ? idx.entries.find((e) => e.name === existing.value)?.structured
-        : undefined;
-      if (structured) {
-        if (data !== structured.raw) throw Error("词条已更新，请重试");
-        const name = existing.value,
-          file = this.file(lex + name + ".md");
-        const candidates = hits.filter(
-          (h) => h.entry.structured === structured,
-        );
-        show(written, false);
-        info.hidden = false;
-        info.textContent = candidates.length
-          ? "只绑定本次出现；勾选首见才会计入本课生词。"
-          : "请先打开结构化词条，在形态表补充该词形。";
-        save.textContent = "保存本次关联";
-        save.disabled = !candidates.length;
-        if (!candidates.length) return;
-        binding.hidden = false;
-        const choice = bindingFields(
-          binding,
-          structured,
-          candidates,
-          candidates[0].entry.occurrences.find(sameOccurrence(row.id, w)),
-        );
-        commitBinding = async () => {
-          const updated = bindReading(
-            structured,
-            w,
-            row.id,
-            f.basename,
-            choice(),
-          );
-          const now = await this.index();
-          if (now.issues.length) throw Error(now.issues.join("；"));
+      const create = existing.selectedIndex === 0;
+      const entry = idx.entries.find((e) => e.name === name),
+        data = entry?.structured;
+      const target = create
+        ? undefined
+        : this.files(lex).find((file) => file.basename === name);
+      const commit = async (action: Parameters<typeof lessonEntry>[0]) => {
+        const docs = await this.documents(lex),
+          now = readingIndex(docs);
+        if (now.issues.length) throw Error(now.issues.join("；"));
+        if (
+          now.entries.some(
+            (e) =>
+              (create || e.name !== name) &&
+              e.occurrences.some(sameOccurrence(row.id, w)),
+          )
+        )
+          throw Error("请先取消其他词条的人工关联");
+        const updated = lessonEntry(action, w, row.id, f.basename, docs);
+        await check();
+        if (
+          f.path !== lessonPath ||
+          this.v().getAbstractFileByPath(lessonPath) !== f ||
+          version !== revision ||
+          existing.value !== name
+        )
+          throw Error("课文或所选词条已变化，请重试");
+        if (create) {
+          const path = lex + updated.name + ".md";
           if (
-            now.entries.some(
-              (e) =>
-                e.name !== name &&
-                e.occurrences.some(sameOccurrence(row.id, w)),
+            this.v().getAbstractFileByPath(path) ||
+            this.files(lex).some(
+              (file) => key(file.basename) === key(updated.name),
             )
           )
-            throw Error("请先取消其他词条的人工关联");
-          await check();
+            throw Error("已有同名词条，请选择关联");
+          await this.v().create(path, updated.raw);
+        } else {
           if (
-            seq !== id ||
-            this.v().getAbstractFileByPath(lex + name + ".md") !== file ||
-            this.hasPendingEdits(file, data)
+            !target ||
+            !data ||
+            updated.name !== name ||
+            target.basename !== name ||
+            this.v().getAbstractFileByPath(target.path) !== target ||
+            this.hasPendingEdits(target, data.raw)
           )
             throw Error("词条已变化，请重新选择");
-          await this.v().process(file, (current) => {
-            if (current !== data) throw Error("词条已更新，请重试");
-            return updated;
+          await this.v().process(target, (current) => {
+            if (current !== data.raw) throw Error("词条已更新，请重试");
+            return updated.raw;
           });
-        };
-        ready = true;
+        }
+        new Notice("已关联 " + updated.name);
+      };
+      if (create) {
+        const status = b.select("词典形确认状态", [...states]);
+        status.value = "已确认";
+        mountMorphologyEditor(
+          b,
+          editorContext,
+          {
+            kind: "create",
+            save: (entry, draft) =>
+              commit({
+                kind: "create",
+                entry,
+                draft,
+                status: status.value,
+                day: day(),
+              }),
+          },
+          initialForm,
+        );
         return;
       }
-      assertLegacyWritable(data);
-      original = data;
-      dictionary = String(meta(data).lemma || "");
-      description.value =
-        drafts.get(existing.value) ?? usage(data, w.form) ?? "";
-      const entry = old ? parseEntry(existing.value, data, meta(data)) : null;
-      const related = hits.filter((h) => h.entry.name === existing.value);
-      const labels = analyses(related.map((h) => h.label));
-      mode = !old
-        ? "new"
-        : labels.length > 1
-          ? "choose"
-          : (labels.length ||
-                related.some((h) => h.candidateOnly || h.host) ||
-                (exact.length > 1 && related.length)) &&
-              !edit
-            ? "known"
-            : "add";
-      info.textContent = old
-        ? [
-            entry?.pos,
-            hasNominalFields(entry?.pos || "") ? meta(data).性 : "",
-            mode === "known" ? labels[0] : "",
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : exact.length > 1
-          ? "该写法对应多个词条，请先选择对应的词条。"
-          : "";
-      info.hidden = !info.textContent;
-      analysis.empty();
-      delete analysis.dataset.manual;
-      const prior = entry?.occurrences.find(sameOccurrence(row.id, w));
-      priorSense = prior?.sense || "";
-      priorAnalysis = prior?.label || "";
-      recognized =
-        !!entry?.forms.has(formKey(w.form)) ||
-        related.some((h) => h.candidateOnly || h.host);
-      fields.load(
-        existing.value,
-        entry?.pos || pos.value,
-        data,
-        meta(data),
-        priorSense,
-        w.target.match(/#\^sense-(\d+)$/)?.[1] || "",
-      );
-      gridSource = gridDraft(data, entry?.pos || pos.value);
-      knownLabels = labels;
-      selectedCells = morphologyGrid(
-        grid,
-        gridSource,
-        w.form,
-        updateDescription,
-      );
-      route.hidden = false;
-      if (mode === "choose") {
-        updateDescription();
-        if (
-          resolved?.entry.name === existing.value &&
-          labels.includes(resolved.label)
-        )
-          analysis.value = resolved.label;
-        show(analysis, true);
+      if (!data || !entry) {
+        info.textContent = "旧格式只读或词条无法解析，请检查并迁移后再编辑。";
+        return;
       }
-      save.textContent = old ? "保存词条与本次关联" : "创建词条";
-      ready = true;
-      updateDescription();
+      info.textContent = [entry.pos, data.gender, data.declension]
+        .filter(Boolean)
+        .join(" · ");
+      const matches = hits.filter((h) => h.entry === entry);
+      const panel = b.contentEl.createEl("fieldset");
+      panel.addClass("mousa-fields");
+      const choice = bindingFields(
+        panel,
+        data,
+        matches,
+        entry.occurrences.find(sameOccurrence(row.id, w)),
+      );
+      const appendForm = () =>
+        mountMorphologyEditor(
+          b,
+          editorContext,
+          {
+            kind: "append",
+            spaces: data.lexeme.morphology,
+            save: (draft) =>
+              commit({ kind: "existing", name, data, draft, sense: choice() }),
+          },
+          initialForm,
+        );
+      if (!matches.length) {
+        appendForm();
+        return;
+      }
+      const actions = b.contentEl.createEl("div");
+      actions.addClass("mousa-card-actions");
+      // 同形补录与已有格位消歧是互斥动作。保留义项草稿，但不要同时显示两个「分析」控件。
+      if (data.lexeme.morphology.some((s) => !isOpenList(s)))
+        actions.append(
+          b.button(
+            "补充同形格位",
+            async () => {
+              actions.remove();
+              panel.querySelector("select")!.parentElement!.hidden = true;
+              appendForm();
+            },
+            true,
+          ),
+        );
+      actions.append(
+        b.button("保存本次关联", async () =>
+          commit({ kind: "existing", name, data, sense: choice() }),
+        ),
+      );
     };
     // 动态缩小原下拉框的候选范围。检索本身不指定词条，避免同形多解时误存第一项。
     search.oninput = () => {
@@ -1671,7 +1505,7 @@ export default class Mousa extends Plugin {
         : 1;
       if (query) existing.selectedIndex = -1;
       else existing.value = prior || names[0];
-      void change().catch(problem);
+      change();
       if (query && existing.options.length === 1)
         info.textContent = "未找到匹配的词条，可以新建。";
     };
@@ -1684,130 +1518,11 @@ export default class Mousa extends Plugin {
       ) {
         e.preventDefault();
         existing.selectedIndex = 1;
-        void change().catch(problem);
+        change();
       }
     };
-    existing.onchange = pos.onchange = () => change().catch(problem);
-    const save = b.button("创建词条", async () => {
-      await check();
-      if (!ready) throw Error("正在读取模板");
-      if (commitBinding) return commitBinding();
-      const old = existing.selectedIndex > 0,
-        l = norm(lemma.value),
-        name = old
-          ? existing.value
-          : l || "待补-" + norm(w.form) + "-" + uid().slice(0, 5);
-      safe(name);
-      // 不在另一个词条中叠加相同位置的指定，否则索引会得到两个相互冲突的目标。
-      const other = (await this.index()).entries.find(
-        (e) => e.name !== name && e.occurrences.some(sameOccurrence(row.id, w)),
-      );
-      if (other)
-        throw Error(
-          `此处已指定 ${other.name}，请先在「管理关联」中取消原关联。`,
-        );
-      await check();
-      if (!old && !l && hits.length)
-        throw Error("该词形已被收录。请选已有词条，或为同形词填写不同的词头。");
-      if (!old && l && !simple.test(l))
-        throw Error("lemma 请填一个希腊语单词，或留空");
-      // 写入目标由用户勾选的格位、词典形和现有词形推导。没有指定格位不等于猜测一个格位。
-      const cells = selectedCells(),
-        form = recognized && !cells.length ? w.form : norm(written.value);
-      const different = formKey(old ? dictionary : l) !== formKey(form);
-      const source = `[[${f.basename}#^${row.id}]] · 第 ${w.ordinal} 词`;
-      let data = original;
-      if (
-        !written.disabled &&
-        (![...patterns(form)].length || /[,，、/／]/.test(form))
-      )
-        throw Error("请填写一个希腊语词形，可使用可选组和末尾 *");
-      if (cells.length)
-        data = record(
-          gridSource,
-          form,
-          cells.map((c) => c.dataset.slot!),
-        );
-      else if (
-        different &&
-        (!recognized || usage(original, w.form) !== undefined)
-      ) {
-        const value = recognized ? w.form : form;
-        data = supplement(data, value, description.value);
-        if (!recognized) data = sourceLine(data, "form", value, source);
-      }
-      // 从 οὐκ 建立 οὐ 时，词典形已可检索，但还没有自己的学习事件。
-      // 只在首见课主动保存、且确实命中独立词头时补记一次。不能把后续课文、
-      // 已有格位、后附重音或可选词尾的展开结果当成另一条「仅收录」。
-      const firstLemma =
-        old &&
-        !different &&
-        !cells.length &&
-        hits.some(
-          (h) =>
-            h.entry.name === name &&
-            h.label === "词头" &&
-            sourceTarget(h.entry.firstUnit) === key(f.basename),
-        ) &&
-        !lessonForms(raw, idx).has(lessonFormKey(name, w.form));
-      const changedForm = cells.length
-        ? data !== original
-        : !old || !recognized || firstLemma;
-      const result = fields.apply(data, source, field);
-      data = result.raw;
-      const selected = !analysis.disabled
-        ? analysis.value
-        : cells[0]?.title || priorAnalysis;
-      if (
-        !old ||
-        selected ||
-        current !== name ||
-        !analysis.disabled ||
-        result.id !== priorSense
-      )
-        data = remember(data, row.id, w.ordinal, w.form, selected, result.id);
-      if (old) {
-        const file = this.file(lex + name + ".md");
-        if (data !== original)
-          await this.v().process(file, (s) => {
-            if (s !== original) throw Error("词条已更新，请重试");
-            return data;
-          });
-      } else {
-        if (this.files(lex).some((e) => norm(e.basename) == norm(name)))
-          throw Error("词条已存在，请选择关联");
-        data = data.replaceAll("{{title}}", name);
-        for (const [k, val] of Object.entries({
-          lemma: l,
-          词性: pos.value,
-          首见单元: unit,
-          首见例句: `[[${f.basename}#^${row.id}]]`,
-          学习日期: day(),
-        }))
-          data = field(data, k, val);
-        if (!l && status.value === states[1])
-          throw Error("已确认的词条需要填写 lemma");
-        data = field(data, "状态", status.value);
-        await this.v().create(lex + name + ".md", data);
-      }
-      await check();
-      // 不改句子，也不在正文末尾追加可见的“词形消歧”清单。
-      // 只记用户在本篇主动补录的词形，不从全文反猜第一次学习的日期。
-      if (changedForm) {
-        // 以原句词次定位，每个格位一条可单独撤销的学习记录；一次写入避免多次校验旧课文。
-        const events = (
-          cells.length ? cells.map((c) => c.title) : [collectOnly]
-        ).map(
-          (choice) =>
-            "<!-- lexis:form " +
-            JSON.stringify([row.id, w.ordinal, w.form, choice]) +
-            " -->",
-        );
-        await addEvent(events.join("\n"));
-      }
-      new Notice("已关联 " + name);
-    });
-    await change();
+    existing.onchange = change;
+    change();
     b.open();
   }
   async extract(v: MarkdownView) {
@@ -1847,12 +1562,18 @@ export default class Mousa extends Plugin {
     });
     b.open();
   }
+  private requireStructured(f: TFile, raw: string) {
+    const doc = readingIndex([{ name: f.basename, raw, meta: meta(raw) }]);
+    if (!doc.entries[0]?.structured)
+      throw Error(doc.issues.join("；") || "旧格式词条只读，请先迁移");
+  }
   async status(v: MarkdownView) {
     const f = v.file;
     if (!f?.path.startsWith(lex)) throw Error("请在词条中执行");
     await v.save();
     const raw = await this.v().read(f),
       info = meta(raw);
+    this.requireStructured(f, raw);
     const b = new Box(this.app, "词典形确认状态 · " + f.basename),
       choice = b.select("词典形确认状态", [...states]);
     choice.value = info.状态 === states[1] ? states[1] : states[0];
@@ -1874,7 +1595,7 @@ export default class Mousa extends Plugin {
     if (!f.path.startsWith(lex)) throw Error("请打开需要补正的词条");
     await v.save();
     const raw = await this.v().read(f);
-    assertLegacyWritable(raw);
+    this.requireStructured(f, raw);
     const old = f.basename,
       b = new Box(this.app, "补正 lemma · " + old),
       inbox = b.input("新词头", meta(raw).lemma || ""),
@@ -1901,33 +1622,12 @@ export default class Mousa extends Plugin {
       const prev = f.path;
       if (dest !== prev) await this.app.fileManager.renameFile(f, dest);
       await this.v().process(f, (s) => {
-        // 占位词典形改正后，保留曾经实际收录的表面形式，但不保留纯粹的错别字。
-        const prior = String(meta(s).lemma || "");
-        const seen = records(s, "mousa:word").find(
-          (r) => prior && formKey(r.form) === formKey(prior),
+        // 补正只修改词典属性和标题；不推断格位，不制造新的学习事件。
+        if (s !== raw) throw Error("词条已变化，请重新打开");
+        const updated = field(field(s, "lemma", name), "状态", choice.value);
+        return updated.replace(/^# ([^\r\n]+)$/m, (line, title) =>
+          title === old ? "# " + name : line,
         );
-        let updated = supplement(
-          field(field(s, "lemma", name), "状态", choice.value),
-          name,
-          null,
-        );
-        if (
-          seen &&
-          !parseEntry(name, updated, meta(updated))?.forms.has(
-            formKey(seen.form),
-          )
-        ) {
-          updated = supplement(updated, seen.form, "");
-          const first = String(meta(s).首见例句 || "");
-          if (first.endsWith(`#^${seen.id}]]`))
-            updated = sourceLine(
-              updated,
-              "form",
-              seen.form,
-              `${first} · 第 ${seen.ordinal} 词`,
-            );
-        }
-        return updated.replace("# " + old + "\n", "# " + name + "\n");
       });
       // 如果用户关闭了自动更新链接，只修复本仓库中仍指向旧词头的明确维基链接，保留原词形和义项锚点。
       if (dest !== prev)
@@ -1945,45 +1645,10 @@ export default class Mousa extends Plugin {
                     : whole,
             );
           const src = await this.v().read(note);
+          if (note.path.startsWith(lex) && !skipLegacyProcessing(src)) continue;
           if (patch(src) !== src) await this.v().process(note, patch);
         }
       new Notice("已更新词头，原文显示形式保留。");
-    });
-    b.open();
-  }
-  async table(v: MarkdownView) {
-    if (
-      !v.file?.path.startsWith(lex) ||
-      meta(v.editor.getValue()).词性 != "动词"
-    )
-      throw Error("请先打开动词词条");
-    assertLegacyWritable(v.editor.getValue());
-    const b = new Box(this.app, "追加变位空表"),
-      tense = b.select("时态", [
-        "现在",
-        "未完成过去",
-        "将来",
-        "不定过去",
-        "完成",
-        "过去完成",
-        "将来完成",
-      ]),
-      voice = b.select("语态", ["主动", "中动", "被动"]),
-      mood = b.select("语气", ["直陈式", "虚拟式", "祈愿式", "命令式"]);
-    b.button("插入", async () => {
-      if (
-        (["未完成过去", "过去完成"].includes(tense.value) &&
-          mood.selectedIndex !== 0) ||
-        (tense.value.startsWith("将来") && [1, 3].includes(mood.selectedIndex))
-      )
-        throw Error("请核对时态与语气的组合");
-      const title = [tense.value, voice.value, mood.value].join(" · "),
-        s = v.editor.getValue();
-      assertLegacyWritable(s);
-      if (s.includes("### " + title)) throw Error("已有这张表");
-      v.editor.setValue(
-        append(s, verbTable(title, mood.selectedIndex === 3).trim()),
-      );
     });
     b.open();
   }

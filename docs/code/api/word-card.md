@@ -1,38 +1,13 @@
-# `word-card.ts` · 义项与格位表单
+# 课文录入 API · 表单、草稿与提交
 
-[API 索引](../API.md) · [调用链导读](../Write.md) · [打开源码](../../../src/ui/lexicon/word-card.ts)
+[API 索引](../API.md) · [从 main.ts 开始](../Write.md)
 
-P3.5 后，`senses` 由 Markdown 适配器提供，`hasNominalFields` 属于旧词条规则。下方签名包含这两个协作函数。`senses` 返回义项和源码范围；`saveSense` 返回新文本和最终编号。使用 `cardFields` 时先 `load` 装入当前词条和已绑定义项，再 `apply`，通过传入的 `field` 函数处理属性。返回值尚未写入文件。
+旧的 `word-card.ts` 和 `legacy-writer.ts` 已在 P5 删除。过去由一个组件完成的任务，现在沿以下接口传递。这里保留原文档地址，便于从旧链接进入。
 
-`gridDraft` 准备格位文本，`morphologyGrid` 创建控件并返回读取所选按钮的函数。点击可以多选，保存时再调用读取函数；若只在初始化时取一次数组，后续选择不会反映到提交中。
+[openMorphologyEditor(app, context, mode)](../../../src/ui/morphology/table-editor.ts) 创建独立窗口。`mountMorphologyEditor(box, context, mode, initial)` 则把同一套控件装进现有窗口；`initial` 仅预填录入值，不替换原文。`mode.kind` 为 `create` 时回调取得 `NewEntry` 与 `FormDraft`，为 `append` 时只取得 `FormDraft`。当前格位和拼写在点击确认之前都只是内存中的选择。
 
-## 定位实现
+[bindingFields(panel, data, hits, prior)](../../../src/ui/reading/binding-fields.ts) 返回读取本次选择的函数。返回的 `SenseDraft` 包含 `id`、`zh`、`en` 和 `ref`。`id` 为 `new` 表示新增义项，空 `ref` 表示没有指定本次坐标。选择已有义项后修改译文会影响整个词条，切换义项不会立即保存。
 
-[`senses`](../../../src/adapters/markdown/senses.ts#L2) · [`saveSense`](../../../src/ui/lexicon/word-card.ts#L13) · [`gridDraft`](../../../src/ui/lexicon/word-card.ts#L59) · [`morphologyGrid`](../../../src/ui/lexicon/word-card.ts#L82) · [`hasNominalFields`](../../../src/legacy/lexicon-policy.ts#L6) · [`cardFields`](../../../src/ui/lexicon/word-card.ts#L160)
+[lessonEntry(action, word, block, source, context)](../../../src/adapters/markdown/lesson-entry.ts) 返回 `{name, raw}`。`context` 是最新词典快照；`block` 是句块 ID，`source` 是课文名。函数负责重建候选与验证，不访问 Vault。独立创建只调用同文件中的 `newEntryMarkdown(entry, draft)`。
 
-## 类型与签名
-
-```ts
-export declare function senses(raw: string): {
-    id: string;
-    zh: string;
-    en: string;
-    from: number;
-    length: number;
-}[];
-export declare function saveSense(raw: string, selected: string, zh: string, en: string, source: string): {
-    raw: string;
-    id: string;
-};
-export declare function gridDraft(raw: string, kind: string): string;
-export declare function morphologyGrid(root: HTMLElement, raw: string, form: string, changed: () => void): () => HTMLButtonElement[];
-export declare const hasNominalFields: (kind: string) => boolean;
-export declare function cardFields(root: HTMLElement, form: string): {
-    panel: HTMLDivElement;
-    load: (name: string, kind: string, raw: string, meta: Record<string, unknown>, bound: string, explicit: string) => void;
-    apply: (raw: string, source: string, field: (s: string, k: string, v: string) => string) => {
-        raw: string;
-        id: string;
-    };
-};
-```
+[saveSense(raw, selected, zh, en)](../../../src/adapters/markdown/sense-editor.ts) 返回 `{raw, id}`，它不推断首见。[bindReading(data, word, block, source, choice)](../../../src/adapters/markdown/reading-binding.ts) 接受唯一的词次选择 `ref` 和可多选的新增格位 `added`。把两者分开才能同时记录同形知识，又不替本句做强制消歧。提交结果使用原文换行符，发现重复关联时抛错。
