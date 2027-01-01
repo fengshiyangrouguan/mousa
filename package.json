@@ -13,6 +13,7 @@
   "scripts": {
     "build": "node build-styles.cjs && esbuild src/main.ts --bundle --loader:.yaml=text --loader:.md=text --external:obsidian --external:@codemirror/* --platform=node --format=cjs --outfile=main.js",
     "test": "npm run typecheck && node scripts/test.cjs",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "preflight": "node scripts/preflight.cjs"
   }
 }
