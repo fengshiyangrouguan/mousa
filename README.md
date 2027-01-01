@@ -21,7 +21,7 @@ Moûsa 是一款为 Obsidian 设计的古希腊语精读插件。它要解决的
 | 07 | [构词图的读写路径](docs/code/Graph.md) | `Edge`、`Route` 与 `GraphStore` 各管什么？如何增加一种关系？ |
 | 08 | [动手实验与调试路线](docs/code/Lab.md) | 不启动 Obsidian 怎样跑通一个词？如何加一个命令并检验写入边界？ |
 
-**P5 开发版**：课文内可直接建词、补格和修改义项。旧表只读，见[录入与首见](docs/code/Write.md)。[P5 · 旧库只读预检](docs/code/Migration.md) 是独立命令，不会随插件加载自动迁移笔记。
+**P5 开发版 · Dev.8**：[新建就是编辑，编辑就是载入已有数据](docs/decisions/README.md)。在课文中用同一张表修改词条、补同形、改格或选择本句义项。旧表只读，见[录入与首见](docs/code/Write.md)。[P5 · 旧库只读预检](docs/code/Migration.md) 是独立命令，不会随插件加载自动迁移笔记。
 
 **查签名时用 [插件 API 索引](docs/code/API.md)**。每个模块有独立的速查页，列出导出类型、参数、返回结构、上下游和容易误用的地方。`main.ts` 的私有方法和内嵌回调则由各章按执行顺序拆解。这里的 API 是仓库内部契约，不是向其他插件承诺稳定的 SDK。
 
