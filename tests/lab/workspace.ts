@@ -50,7 +50,7 @@ class Probe extends Modal {
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.3.0 · 词条工作台（仅内存）");
+    this.setTitle("P5.5 · Lab 0.4.0 · 词条工作台（仅内存）");
     const session = new DocumentSession({
       path: this.origin.file!.path,
       sentence:

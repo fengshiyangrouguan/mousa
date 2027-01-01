@@ -9,7 +9,7 @@ const build = buildSync({
   bundle: true,
   platform: "node",
   format: "cjs",
-  external: ["obsidian"],
+  external: ["obsidian", "@codemirror/*"],
   write: false,
 });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "Mousa-P55-"));
@@ -23,7 +23,7 @@ fs.writeFileSync(
       id,
       name: "Moûsa Lab",
       author: "Moûsa",
-      version: "0.3.0",
+      version: "0.4.0",
       minAppVersion: "1.6.0",
       description: "仅验证无文件的嵌入编辑器，不保存草稿。",
       isDesktopOnly: true,

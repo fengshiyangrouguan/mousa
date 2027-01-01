@@ -1,3 +1,4 @@
+import { attachDraftPreview } from "../../adapters/obsidian/draft-preview";
 import { MarkdownView } from "obsidian";
 import { ScratchView } from "../../adapters/obsidian/scratch-view";
 import {
@@ -10,6 +11,7 @@ import { searchKey } from "../../adapters/markdown/supplements";
 import { lexemeQuery } from "./search";
 
 export interface Candidate extends DocumentTarget {
+  path?: string;
   label: string;
   keys: string[];
   isNew?: boolean;
@@ -144,6 +146,17 @@ export class DocumentPane {
             view.release();
             return;
           }
+          view.register(
+            attachDraftPreview(
+              host,
+              this.source.app,
+              target.path ?? this.source.file?.path ?? "",
+              () => {
+                if (!this.closed && this.active?.view === view)
+                  view.editor.focus();
+              },
+            ),
+          );
           page = { host, view };
           this.views.set(target.id, page);
         } catch (error) {
