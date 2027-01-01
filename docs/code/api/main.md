@@ -96,7 +96,6 @@ export default class Mousa extends Plugin {
     lemma(v: MarkdownView): Promise<void>;
     /** 两个入口共用词头保存。先核对重名和快照，再提交；改名失败时仅回滚自己的写入。 */
     private saveHeadword;
-    evidence(v: MarkdownView): Promise<void>;
     review(v: MarkdownView): Promise<void>;
 }
 export {};
@@ -131,4 +130,4 @@ export {};
 
 ## 将公开命令映射到具体实现
 
-`scan(v)` 只计数；`review(v)` 用同一组句块组织未连接词次、已关联词条及例句，并为待处理项注册定位按钮。若你想练习只读 API，从两者之间抽出一个「只看当前句」的命令最合适，见[实验二](../Lab.md)。`word`、`extract`、`related` 都把编辑视图适配后转发到对应的 `At` 方法。`status`、`lemma` 直接针对词条工作，`evidence` 针对语法文档，`paradigm` 则要检查关系表。新增操作前先确定它依赖哪类文件，不能因为都收 `MarkdownView` 就假设能在任何笔记执行。
+`scan(v)` 只计数；`review(v)` 用同一组句块组织未连接词次、已关联词条及例句，并为待处理项注册定位按钮。若你想练习只读 API，从两者之间抽出一个「只看当前句」的命令最合适，见[实验二](../Lab.md)。`word`、`extract`、`related` 都把编辑视图适配后转发到对应的 `At` 方法。`status`、`lemma` 直接针对词条工作，`paradigm` 则要检查关系表。新增操作前先确定它依赖哪类文件，不能因为都收 `MarkdownView` 就假设能在任何笔记执行。

@@ -50,7 +50,7 @@ function project(doc: Document, lexeme: Lexeme): Entry {
   const entry: Entry = {
     structured,
     name: doc.name,
-    occurrences: records(doc.raw, "mousa:word"),
+    occurrences: records(doc.raw),
     firstUnit: String(doc.meta.首见单元 || doc.meta.首见例句 || ""),
     senseUnits: new Map(),
     pos: name(lexeme.partOfSpeech),
@@ -158,8 +158,6 @@ export function readingIndex(docs: Document[]) {
       // 先按显式身份与围栏恢复。坏围栏、坏身份直接进入 issues，绝不能降级为旧词头。
       const lexeme = restoreLexeme(doc.raw, doc.meta, greekContext().registry);
       if (!lexeme) {
-        if (doc.meta.languagePack !== undefined)
-          throw Error("结构化词条缺少形态块");
         throw Error("缺少结构化词条身份，请先离线迁移旧词表");
       }
       ids.set(lexeme.id, (ids.get(lexeme.id) ?? 0) + 1);

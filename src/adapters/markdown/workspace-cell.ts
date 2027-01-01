@@ -36,11 +36,11 @@ export function editWorkspaceCell(
   )
     throw Error("表格已更新，请重开词条核对，未覆盖新内容");
   const { registry } = rules;
-  const note = loadWorkspaceNote(raw, registry, rules);
+  const note = loadWorkspaceNote(raw, registry);
   const { spaceId, coordinate } = ref;
   const space = note.morphology?.spaces.find((s) => s.id === spaceId);
   if (!space) throw Error("找不到原形态空间");
-  const part = note.owners?.get(spaceId) ?? workspaceOwner(registry, space);
+  const part = workspaceOwner(registry, space);
   if (!part) throw Error("无法确定格位所属词性");
   const old = space.get(coordinate);
   // 分析与拼写独立。只更新原坐标的说明，不把分析传给拼写解析，也不走删除词形的路径。
@@ -74,7 +74,7 @@ export function editWorkspaceCell(
     throw Error("存在无法验证的历史引用，不能删除");
   if (note.lexemeId) {
     const key = referenceKey({ ...ref, lexemeId: note.lexemeId });
-    if (records(raw, "mousa:word").some((w) => w.label === key))
+    if (records(raw).some((w) => w.label === key))
       throw Error("此格位仍有关联的课文词次，不能删除");
     if (
       [...originRecords(raw)].some(
@@ -95,18 +95,16 @@ export function editWorkspaceCell(
       throw Error("此格位被形态视图引用，不能删除");
     const target = data.spaces.find((s) => s.id === spaceId)!;
     target.remove(coordinate);
-    // P5 头部依赖原空间；新词条也保留被视图使用的空间。空格本身绝不写回空字符串。
+    // 保留被视图使用的空间。空格本身绝不写回空字符串。
     if (
-      !note.owners &&
       !target.cells.length &&
       data.spaces.length > 1 &&
       !views.some((v) => v.spaceId === spaceId)
     )
       data.spaces.splice(data.spaces.indexOf(target), 1);
   });
-  const checked = loadWorkspaceNote(result, registry, rules);
+  const checked = loadWorkspaceNote(result, registry);
   if (
-    !note.owners &&
     !checked.morphology?.spaces.some((s) => s.cells.length) &&
     !Object.keys(checked.morphology?.views ?? {}).length
   ) {

@@ -60,6 +60,6 @@ type TaskContext = {
 
 `runTool` 对 `extract`、`related` 分别调用 `extractAt()`、`relatedAt()`，编辑器命令对应 `extract(v)` 和 `related(v)`。`excerpt(raw,start,end)` 先对每个句块求交集，然后把源码范围转换成可见范围，返回 `{id,text,from,to}[]`。完整包住的旧链接可保留原壳，截到半个链接时只留可见文本。零选区的整句摘录由 `extractAt` 先扩展范围，而不是 `excerpt` 自动把任何零宽区间变成一句。
 
-`extractAt` 把结果写成一份例句，起点显示为 `from + 1`，终点显示为 `to`。`Relations` 再解析时只对起点减一。`relatedAt` 用同一类范围查询重叠。若修改后恰好漏掉首字符或误选紧挨的下一句，先对照这两个方向，而不是立即改正则。`evidence(v)` 则完全是另一条路径：它以语法文档为输入，维护 `lexis:evidence` 受管块，不应更改原课文。
+`extractAt` 把结果写成一份例句，起点显示为 `from + 1`，终点显示为 `to`。`Relations` 再解析时只对起点减一。`relatedAt` 用同一类范围查询重叠。若修改后恰好漏掉首字符或误选紧挨的下一句，先对照这两个方向，而不是立即改正则。语法关联不再单独写入。`summarize()` 会从例句与知识点两端读取原生双链。
 
 **改动练习。** 如果准备实现新增段落初始化，将发现候选段落的代码置于粗切与正式句块解析之间，返回计划而不是直接替换文件。不要让 `sentences` 每次读取时发明随机 ID。否则两次 `locate()` 即使读取同一份文件，也不能证明它们指向同一句。

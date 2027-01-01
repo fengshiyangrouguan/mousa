@@ -1,17 +1,11 @@
-import {
-  createMorphologyBlock,
-  hasEntryIdentity,
-  locateMorphology,
-} from "./morphology-block";
+import { createMorphologyBlock, locateMorphology } from "./morphology-block";
 import { expandTemplate } from "./workspace-template";
 import standardTemplate from "./workspace-template.md";
 import { addStudyProperties, localDay } from "./study-properties";
 import { tagFields } from "./workspace-tags";
 import { workspaceSpace } from "../../application/workspace-morphology";
 import type { MorphologySpace } from "../../domain/morphology/space";
-import { correctCell, updateProperties } from "./correct-cell";
-import { spacesForPart } from "../../domain/lexicon/lexeme";
-import type { Properties } from "../../domain/lexicon/properties";
+import { correctCell } from "./correct-cell";
 import {
   recordDraft,
   type FormDraft,
@@ -30,7 +24,7 @@ import { bindReading } from "./reading-binding";
 import { saveSense } from "./sense-editor";
 import { parse } from "yaml";
 
-/** 主词性沿用 P5 原有空间 ID，不能为接入标签改写已有引用。其他词性只在
+/** 每个词性只在
  * 首次真正提交格位时增加独立空间；同模板的形容词与冠词也不会共用事实。 */
 function ensureTaggedSpace(
   spaces: readonly MorphologySpace[],
@@ -69,7 +63,7 @@ function checkedLemma(value: string) {
 export function newEntryMarkdown(entry: NewEntry, draft: FormDraft) {
   const { registry } = greekContext();
   const lemma = checkedLemma(entry.lemma);
-  // 新建时只接受有词性归属的空间。旧 ID 只能由已有词条读取，不能悄悄切换到旧模板。
+  // 新建时只接受有词性归属的空间。避免让没有归属的格位进入词形索引。
   const morphology = ensureTaggedSpace([], draft, entry.tags, lemma);
   if (!morphology.length) throw Error("新词条必须使用标签对应的形态空间");
   const result = recordDraft(morphology, draft, greekSpellings);
@@ -109,12 +103,10 @@ function applySenses(raw: string, sense: SenseDraft) {
 export interface ExistingChanges {
   tags?: string[];
   sense: SenseDraft;
-  properties?: Properties;
   draft?: FormDraft;
   // 用户从表中取消了原格并且选择了唯一空格时，才需要迁移旧地址。
   moveFrom?: string;
   lemma?: string;
-  partOfSpeech?: string;
   pattern?: string;
   note?: string;
 }
@@ -208,29 +200,15 @@ export function editEntryMarkdown(
   const s = action.sense;
   const edited = applySenses(data.raw, s);
   let raw = edited.raw;
-  const compact = hasEntryIdentity(raw);
   const draft = action.draft;
   // 词头、词性和格位各自独立。只更新确实改过的字段，保留自定义标题与稳定 ID。
   const old = data.lexeme,
     lemma = action.lemma === undefined ? old.lemma : checkedLemma(action.lemma);
-  const part = action.partOfSpeech ?? old.partOfSpeech;
   if (lemma !== old.lemma) {
-    raw = (compact ? raw : field(raw, "lemma", lemma)).replace(
-      /^# ([^\r\n]+)$/m,
-      (line, title) => (title === old.lemma ? "# " + lemma : line),
+    raw = raw.replace(/^# ([^\r\n]+)$/m, (line, title) =>
+      title === old.lemma ? "# " + lemma : line,
     );
   }
-  if (!compact && part !== old.partOfSpeech) {
-    raw = field(raw, "partOfSpeech", part);
-    const { registry } = greekContext();
-    raw = editMorphology(raw, raw, registry, (d) => {
-      Object.assign(d, {
-        spaces: spacesForPart(registry, part, d.spaces, lemma),
-      });
-    });
-  }
-  if (!compact && action.properties)
-    raw = updateProperties(raw, data, action.properties, part);
   if (action.moveFrom) {
     const original = data.facts.get(action.moveFrom);
     if (
@@ -259,7 +237,7 @@ export function editEntryMarkdown(
       action.note,
       action.pattern,
     );
-  } else if (draft && compact && !locateMorphology(raw)) {
+  } else if (draft && !locateMorphology(raw)) {
     const spaces = ensureTaggedSpace([], draft, action.tags, lemma);
     recordDraft(spaces, draft, greekSpellings);
     raw =

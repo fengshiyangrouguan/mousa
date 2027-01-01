@@ -259,9 +259,6 @@ body.css-settings-manager:not(.mousa-show-dual) .mousa-dual-cell {
 .mousa-structured-card textarea.mousa-analysis:read-only { background: var(--background-secondary); color: var(--text-muted); }
 .mousa-structured-card .mousa-card-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
-/* 手动清理历史索引的确认按钮。 */
-.mousa-rel-actions {display:flex; justify-content:flex-end; gap:10px; margin-top:16px;}
-
 /* P5 双栏录入卡：只扩展标签和导航，不覆盖主题的正文、表格和按钮样式。 */
 .mousa-word-card .mousa-tags {display:flex;margin-top:5px;align-items:center;flex-wrap:wrap;gap:4px;min-height:var(--input-height);padding:3px 6px;border:1px solid var(--background-modifier-border);border-radius:var(--input-radius);background:var(--background-modifier-form-field)}
 .mousa-word-card .mousa-tags:focus-within {border-color:var(--interactive-accent)}

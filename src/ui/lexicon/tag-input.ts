@@ -5,7 +5,6 @@ export function tagInput(
   initial: readonly string[],
   message: HTMLElement,
   changed: (tags: string[]) => void,
-  legacy = false,
 ) {
   const chips = tagBox.createEl("span");
   chips.className = "mousa-tags";
@@ -26,14 +25,13 @@ export function tagInput(
     chips.replaceChildren();
     for (const tag of tags) {
       const chip = chips.createEl("button", {
-        text: tag + (legacy ? "" : " ×"),
+        text: tag + " ×",
       });
       chip.type = "button";
-      chip.disabled = !!legacy;
       chip.setAttribute("aria-label", `移除标签 ${tag}`);
       chip.onclick = () => change(tags.filter((t) => t !== tag));
     }
-    if (!legacy) chips.append(input);
+    chips.append(input);
   };
   const change = (next: string[]) => {
     tags = next;

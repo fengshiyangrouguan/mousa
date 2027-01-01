@@ -1,4 +1,3 @@
-import { inspectOwnership } from "../../src/application/workspace-morphology";
 import assert from "node:assert/strict";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
 import { GreekFormIndex } from "../../src/languages/ancient-greek/structured-index";
@@ -70,18 +69,3 @@ assert.throws(() => workspaceSpace(registry, "noun", "variant"));
 console.log(
   "PASS: 两词性同模板、同拼写、同坐标经 YAML 往返仍有两个候选，保留历史引用",
 );
-
-assert.equal(
-  inspectOwnership(registry, "article", old).get("legacy"),
-  "article",
-);
-assert.throws(() => inspectOwnership(registry, "noun", old), /不符/);
-assert.throws(
-  () => inspectOwnership(registry, "article", { spaces: [prior, article] }),
-  /重复模板/,
-);
-assert.equal(
-  inspectOwnership(registry, "article", saved).get(adj.id),
-  "adjective",
-);
-console.log("PASS: 旧空间只读归属遵循原词性，拒绝模板冲突与重复页面");

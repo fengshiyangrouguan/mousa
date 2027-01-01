@@ -19,7 +19,7 @@ import { originRecords } from "../../src/adapters/markdown/origins";
 /** 只在内存副本中逐格尝试移到同一切片的空位，验证引用，不推断任何实际的语言知识。 */
 const root = process.argv[2];
 const rules = { ...greekContext(), spellings: greekSpellings };
-const load = (raw: string) => loadWorkspaceNote(raw, rules.registry, rules);
+const load = (raw: string) => loadWorkspaceNote(raw, rules.registry);
 const stats = {
   files: 0,
   exact: 0,
@@ -47,7 +47,7 @@ for (const file of readdirSync(root).filter((f) => f.endsWith(".md"))) {
     stats.exact++;
     // 在内存中模拟从旧分类行保存到原生属性，再重读整个词条。比较事实而非行号，
     // 因为插入属性会改变正文偏移，但绝不能改变义项、词次、形态引用或首见。
-    if (!doc.inheritedTags) {
+    {
       const trial = new DocumentDraft({ id: file, ...doc });
       const fields = tagFields(trial.text);
       trial.text = fields.write(fields.tags);
@@ -77,8 +77,7 @@ for (const file of readdirSync(root).filter((f) => f.endsWith(".md"))) {
     for (const space of doc.morphology?.spaces ?? [])
       for (const cell of space.cells) {
         const { layout } = space.template;
-        const owner =
-          doc.owners?.get(space.id) ?? workspaceOwner(rules.registry, space);
+        const owner = workspaceOwner(rules.registry, space);
         if (isOpenList(space) || !layout.columns || !owner) {
           stats.skipped++;
           continue;
@@ -116,8 +115,8 @@ for (const file of readdirSync(root).filter((f) => f.endsWith(".md"))) {
         )!;
         assert.equal(restored.get(cell.coordinate), undefined);
         assert.equal(restored.get(to)?.pattern, cell.pattern);
-        const words = records(raw, "mousa:word"),
-          after = records(output, "mousa:word");
+        const words = records(raw),
+          after = records(output);
         assert.equal(words.length, after.length);
         const origins = [...originRecords(raw)],
           next = [...originRecords(output)];

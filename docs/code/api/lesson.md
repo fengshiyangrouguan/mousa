@@ -47,7 +47,7 @@ export declare class Relations {
     constructor(examples: Doc[], lex: Doc[], grammar: Doc[]);
     find(name: string, ranges?: Span[]): Doc[];
 }
-export declare const start = "<!-- lexis:lesson -->", end = "<!-- /lexis:lesson -->";
+export declare const start = "<!-- mousa:lesson -->", end = "<!-- /mousa:lesson -->";
 export declare function heading(id: string): string;
 export declare function page(unit: string, body: string, date: string): string;
 export declare function summarize(name: string, raw: string, db: Relations): string;

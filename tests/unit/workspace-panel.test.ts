@@ -1,5 +1,3 @@
-import { legacySample } from "../lab/legacy-sample";
-import { loadWorkspaceNote } from "../../src/adapters/markdown/workspace-save";
 import { workspaceSpace } from "../../src/application/workspace-morphology";
 import assert from "node:assert/strict";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
@@ -150,19 +148,6 @@ click("取消本表选择");
 assert(!loaded.dirty);
 assert.equal(root.querySelector("input")!.value, "ἀγρῷ");
 console.log("PASS: 点击已存格载入原词，取消再选新格，退出不改动已存数据");
-
-const legacy = new DocumentDraft({
-  id: "sample",
-  ...loadWorkspaceNote(legacySample, context.registry, context),
-});
-panel.update(legacy);
-assert.match(root.textContent!, /#名词 #阳性/);
-click("λόγῳ");
-click("λόγῳ");
-root.querySelectorAll("tbody tr")[2].querySelector("button")!.click();
-assert.equal(legacy.form("noun", "nominal")?.coordinates[0].case, "dative");
-assert.equal(legacy.form("noun", "pos:noun:nominal"), undefined);
-console.log("PASS: 原属性调出旧空间，界面改格不新建第二份同模板空间");
 
 // 多词性、非默认语气和切片同时定位，首次单击进入移格，再点恢复。
 const verb = workspaceSpace(context.registry, "verb", "finite-verb");

@@ -206,12 +206,8 @@ export function registerMorphology(
     (source, el, ctx) => {
       try {
         const context = greekContext();
-        const language = ctx.frontmatter?.languagePack;
-        if (
-          language !== undefined &&
-          language !== context.registry.features.languageId
-        )
-          throw Error(`当前未加载语言包：${language}`);
+        if (ctx.frontmatter?.languagePack !== undefined)
+          throw Error("旧版词条请先离线迁移");
         const full = ctx.getSectionInfo?.(el)?.text;
         if (full) locateMorphology(full);
         let data = decodeMorphology(source, context.registry);
@@ -222,7 +218,6 @@ export function registerMorphology(
           renderMorphology(el, data, context.labels);
           return;
         }
-        const part = ctx.frontmatter?.partOfSpeech;
         el.classList.add("mousa-entry-tables");
         const paint = () => {
           const cells = new InlineCells({
@@ -304,7 +299,9 @@ export function registerMorphology(
             document.body.classList.contains(dual),
             (id) => {
               const space = data.spaces.find((s) => s.id === id)!;
-              return workspaceOwner(context.registry, space) ?? part;
+              const owner = workspaceOwner(context.registry, space);
+              if (!owner) throw Error("形态空间缺少词性归属，请先离线迁移");
+              return owner;
             },
             cells.bind,
           );

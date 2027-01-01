@@ -1,57 +1,9 @@
-import { parse, parseDocument, isMap, visit } from "yaml";
-import {
-  normalizeProperties,
-  type Properties,
-} from "../../domain/lexicon/properties";
 import { referenceKey } from "../../domain/morphology/form-index";
 import type { Coordinate } from "../../domain/morphology/space";
 import type { StructuredReading } from "../../application/reading-index";
 import { greekContext } from "../../languages/ancient-greek/pack";
 import { editMorphology } from "./morphology-block";
 import { moveReferences } from "./move-references";
-
-/** 仅更新 properties 值，其他 YAML、日期、用户注释和正文均不参与序列化。 */
-export function updateProperties(
-  raw: string,
-  data: StructuredReading,
-  input: Properties,
-  partId = data.lexeme.partOfSpeech,
-) {
-  const defs = greekContext().registry.part(partId).properties;
-  const values = normalizeProperties(defs, input);
-  if (JSON.stringify(values) === JSON.stringify(data.lexeme.properties))
-    return raw;
-  const head = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
-  if (!head) throw Error("缺少词条属性");
-  const yaml = head[1],
-    doc = parseDocument(yaml),
-    node = doc.get("properties", true);
-  const start = raw.indexOf("\n") + 1;
-  const value = JSON.stringify(values);
-  if (node === undefined)
-    return (
-      raw.slice(0, start) +
-      "properties: " +
-      value +
-      (raw.includes("\r\n") ? "\r\n" : "\n") +
-      raw.slice(start)
-    );
-  if (!isMap(node) || !node.range) throw Error("属性区不是可编辑的映射");
-  let annotated = false;
-  visit(node, {
-    Node(_, n) {
-      if (n.comment || n.commentBefore) annotated = true;
-    },
-  });
-  if (annotated) throw Error("属性映射内有注释，请先移至正文");
-  const [a, b] = node.range;
-  const replacement = value + (yaml.slice(a, b).match(/\r?\n$/)?.[0] ?? "");
-  const next = yaml.slice(0, a) + replacement + yaml.slice(b);
-  const expected = { ...parse(yaml), properties: values };
-  if (JSON.stringify(parse(next)) !== JSON.stringify(expected))
-    throw Error("无法安全修改属性");
-  return raw.slice(0, start) + next + raw.slice(start + yaml.length);
-}
 
 /** 纠错是同一条知识改变地址，不是学习新形式。先在草稿中修改，再按稳定引用精确迁移原有词次和首见。 */
 export function correctCell(

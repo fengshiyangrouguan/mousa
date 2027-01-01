@@ -1,7 +1,7 @@
 // 义项的身份只由稳定块号决定，不能依赖译文、排序或当前下拉框序号。
 export function senses(raw: string) {
   const section =
-    /^## 释义[ \t]*\r?\n([\s\S]*?)(?=^##? |^<!-- (?:mousa:|lex-index:)|$(?![\s\S]))/m.exec(
+    /^## 释义[ \t]*\r?\n([\s\S]*?)(?=^##? |^<!-- mousa:|$(?![\s\S]))/m.exec(
       raw,
     );
   if (!section) return [];

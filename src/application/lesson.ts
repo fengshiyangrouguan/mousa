@@ -101,8 +101,8 @@ export class Relations {
     return [...hits.values()];
   }
 }
-export const start = "<!-- lexis:lesson -->",
-  end = "<!-- /lexis:lesson -->";
+export const start = "<!-- mousa:lesson -->",
+  end = "<!-- /mousa:lesson -->";
 export function heading(id: string) {
   const m = id.match(/^ATH-(\d+)-(\d+)([AB])$/i);
   return m
@@ -242,7 +242,7 @@ export function summarize(name: string, raw: string, db: Relations) {
     after = raw
       .slice(raw.indexOf(end))
       .replace(
-        /^(<!-- \/lexis:lesson -->\s*)## 六、个人笔记与疑问/m,
+        /^(<!-- \/mousa:lesson -->\s*)## 六、个人笔记与疑问/m,
         "$1## 五、个人笔记与疑问",
       );
   const rows = sentences(before);

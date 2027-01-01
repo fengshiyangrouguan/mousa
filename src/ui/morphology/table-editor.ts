@@ -75,20 +75,13 @@ export function mountMorphologyEditor(
   const edit = mode.kind === "edit" ? mode : undefined;
   const existing = edit?.data.lexeme;
   const lemma = box.input("词典形", existing?.lemma ?? initial);
-  // 标签是唯一的分类输入。旧文件首次打开时将 P5 已有的枚举显示为标签，
+  // 标签是唯一的分类输入。只提取语言包认识的词性，
   // 保留用户添加的其他标签；保存后原有的高亮与汇总仍能读到主词性及固有属性。
   const tags = edit ? tagFields(edit.data.raw, false).tags : [];
   const partsOf = (items: string[]) =>
     items
       .map((t) => registry.partIds.find((id) => name(id) === t))
       .filter((id): id is string => !!id);
-  if (existing && !partsOf(tags).length) {
-    tags.unshift(name(existing.partOfSpeech));
-    for (const [key, value] of Object.entries(existing.properties)) {
-      const text = label(key, value);
-      if (!tags.includes(text)) tags.push(text);
-    }
-  }
   const tagBox = root.createEl("label", { text: "标签" });
   const error = root.createEl("small");
   error.addClass("mousa-tag-error");
@@ -135,7 +128,7 @@ export function mountMorphologyEditor(
   const selected = new Map<string, Coordinate>();
   let activePart = "";
   let formValue = "";
-  // 主词性只影响旧版索引。切换侧栏不等于重分类，也不改写已录入的空间。
+  // 主词性用于索引展示和属性校验。切换侧栏不等于重分类，也不改写已录入的空间。
   let parts: string[] = [];
   let visible = false;
   let space: MorphologySpace;
@@ -371,9 +364,7 @@ export function mountMorphologyEditor(
     }
     const hit = current() ?? edit?.data.facts.get(edit.hits[0]?.ref ?? "");
     const stored = existing?.morphology.find((s) => s.id === hit?.spaceId);
-    const owner = stored
-      ? (workspaceOwner(registry, stored) ?? existing?.partOfSpeech)
-      : undefined;
+    const owner = stored ? workspaceOwner(registry, stored) : undefined;
     activePart =
       requested ??
       (parts.includes(activePart)
@@ -393,27 +384,8 @@ export function mountMorphologyEditor(
     const saved = existing?.morphology ?? [];
     const spaces = registry.part(activePart).morphology.map((template) => {
       const scoped = workspaceSpace(registry, activePart, template.id);
-      const explicit = saved.find((s) => s.id === scoped.id);
-      if (explicit) return explicit;
-      if (
-        !existing ||
-        /^<!-- mousa:id /m.test(edit!.data.raw) ||
-        activePart !== partId
-      )
-        return scoped;
-      return (
-        saved.find((s) => s.id === template.id) ??
-        new MorphologySpace(template.id, template)
-      );
+      return saved.find((s) => s.id === scoped.id) ?? scoped;
     });
-    // P5 允许更正主词性而保留历史格位。原词次仍指向旧模板时，必须能原位改写它。
-    if (
-      stored &&
-      activePart === partId &&
-      !spaces.some((s) => s.id === stored.id) &&
-      !workspaceOwner(registry, stored)
-    )
-      spaces.push(stored);
     if (binding.form)
       binding.form.onchange = () => {
         const item = current();
@@ -462,7 +434,6 @@ export function mountMorphologyEditor(
           pattern: pattern.value.trim() || lemma.value.trim(),
           note: analysis.value.trim() || undefined,
         };
-        const values: Record<string, PropertyValue> = {};
         const tags = tagControl.values();
         for (const def of registry.part(partId).properties) {
           const hits = def.options.filter((v) =>
@@ -470,7 +441,6 @@ export function mountMorphologyEditor(
           );
           if (hits.length > 1)
             throw Error(`请为${label(def.feature)}保留一个标签`);
-          if (hits.length) values[def.feature] = hits[0];
         }
         if (mode.kind === "edit") {
           if (removed && selected.size !== 1)
@@ -502,7 +472,6 @@ export function mountMorphologyEditor(
           return mode.save({
             sense,
             lemma: lemma.value.trim(),
-            partOfSpeech: partId,
             // 新增同形只写入新格；没有选新格时，输入框直接编辑当前事实。
             pattern:
               !mode.standalone &&
@@ -511,7 +480,6 @@ export function mountMorphologyEditor(
                 ? pattern.value.trim()
                 : undefined,
             tags,
-            properties: values,
             draft: writing ? draft : undefined,
             moveFrom: removed || undefined,
             note,

@@ -1,10 +1,4 @@
-import { verifyEntryReferences } from "./entry-references";
 import { records } from "./word-records";
-import {
-  legacyHeader,
-  legacyTags,
-  type LegacyHeader,
-} from "./workspace-legacy";
 import { moveReferences } from "./move-references";
 import { referenceKey } from "../../domain/morphology/form-index";
 import type { Labels } from "../../presentation/localization";
@@ -29,7 +23,7 @@ import {
   editMorphology,
   readMorphology,
 } from "./morphology-block";
-import { workspaceBody } from "./workspace-body";
+import { checkedEntryBody } from "./workspace-body";
 import { workspaceTags } from "./workspace-tags";
 import { senses } from "./senses";
 
@@ -40,61 +34,31 @@ export interface WorkspaceRules {
   spellings: Spellings;
 }
 
-/** P5 必须同时具有可信属性和完整形态块；新式实验词条则可以没有块。 */
-function inspect(
-  raw: string,
-  registry: TemplateRegistry,
-  display?: Pick<WorkspaceRules, "labels" | "name">,
-) {
-  const split = workspaceBody(raw, registry);
-  const { body, morphology } = split;
-  const legacy = legacyHeader(body, registry, morphology);
-  if (legacy) {
-    if (!display) throw Error("旧词条需要语言包提供标签映射");
-    verifyEntryReferences(raw, legacy.id, morphology!);
-  } else
-    for (const space of morphology?.spaces ?? [])
-      if (!workspaceOwner(registry, space))
-        throw Error("历史空间未确定词性归属，不可用实验版改写");
-  if (legacy && split.identity) throw Error("同一篇词条不能有两套身份");
-  if (split.identity)
-    verifyEntryReferences(raw, split.identity, morphology ?? { spaces: [] });
-  const note = {
-    lexemeId: legacy?.id ?? split.identity,
-    text: (legacy?.text ?? body).replace(/\r\n/g, "\n"),
-    morphology,
-    owners: legacy?.owners,
-    inheritedTags:
-      legacy && display
-        ? legacyTags(legacy, display.name, display.labels)
-        : undefined,
+/** 编辑与读取只接受显式归属的空间。空草稿可以没有身份，但不能借标签顺序推测旧格位的归属。 */
+function inspect(raw: string, registry: TemplateRegistry) {
+  const split = checkedEntryBody(raw, registry);
+  const { body, morphology, identity } = split;
+  return {
+    split,
+    note: { lexemeId: identity, text: body.replace(/\r\n/g, "\n"), morphology },
   };
-  return { split, legacy, note };
 }
-export function loadWorkspaceNote(
-  raw: string,
-  registry: TemplateRegistry,
-  display?: Pick<WorkspaceRules, "labels" | "name">,
-) {
-  return inspect(raw, registry, display).note;
+export function loadWorkspaceNote(raw: string, registry: TemplateRegistry) {
+  return inspect(raw, registry).note;
 }
-
 /** 先在解码副本上验证全部页。即使最后一页失败，界面持有的原表也不改变。 */
 function applyEdits(
   data: { spaces: MorphologySpace[]; views?: MorphologyData["views"] },
   draft: DocumentDraft,
   rules: WorkspaceRules,
-  legacy?: LegacyHeader,
 ) {
   const { registry, spellings, name } = rules;
   const { tags } = workspaceTags(draft.text, true);
   for (const { part, form } of draft.edits()) {
-    if (legacy?.part !== part && !tags.has(name(part)))
+    if (!tags.has(name(part)))
       throw Error(`请恢复 #${name(part)} 标签或取消该页的输入`);
     let space = data.spaces.find((s) => s.id === form.spaceId);
-    const owner =
-      space &&
-      (legacy?.owners.get(space.id) ?? workspaceOwner(registry, space));
+    const owner = space && workspaceOwner(registry, space);
     const template = registry
       .part(part)
       .morphology.find((t) =>
@@ -103,15 +67,6 @@ function applyEdits(
           : workspaceSpace(registry, part, t.id).id === form.spaceId,
       );
     if (!template) throw Error("草稿空间与词性不符");
-    if (
-      !space &&
-      legacy &&
-      data.spaces.some(
-        (s) =>
-          legacy.owners.get(s.id) === part && s.template.id === template.id,
-      )
-    )
-      throw Error("已有历史空间，不能另建同名页面");
     if (!space) {
       space = workspaceSpace(registry, part, template.id);
       // 仅修改 editMorphology 解码出的临时数组，不修改已载入的候选快照。
@@ -193,13 +148,7 @@ export function saveWorkspaceNote(
   const { registry } = rules;
   if (current !== snapshot)
     throw Error("笔记已在其他窗口修改，未覆盖文件，草稿仍在");
-  const { note: loaded, split, legacy } = inspect(snapshot, registry, rules);
-  if (
-    legacy &&
-    (/^---[ \t]*(?:\n|$)/.test(draft.text) ||
-      /^#[ \t]+(.+)$/m.exec(draft.text)?.[1]?.trim() !== legacy.title)
-  )
-    throw Error("旧版词条请保留原词头，不要另加属性区");
+  const { note: loaded, split } = inspect(snapshot, registry);
   if (loaded.text !== draft.original.text)
     throw Error("候选与打开时的正文不一致");
   if (workspaceTags(draft.text, true).warning) throw Error("请先修正笔记属性");
@@ -218,9 +167,7 @@ export function saveWorkspaceNote(
     throw Error("实验版暂不允许删除已保存的义项编号");
   const nl = snapshot.includes("\r\n") ? "\r\n" : "\n";
   const visible =
-    draft.text === loaded.text
-      ? split.body
-      : (legacy?.header ?? "") + draft.text.replace(/\r?\n/g, nl);
+    draft.text === loaded.text ? split.body : draft.text.replace(/\r?\n/g, nl);
   let joined = split.join(visible, current);
   if (
     !loaded.lexemeId &&
@@ -240,7 +187,7 @@ export function saveWorkspaceNote(
       if (old && old.pattern !== form.pattern.trim()) {
         const before = rules.spellings(old.pattern),
           after = rules.spellings(form.pattern);
-        for (const word of records(snapshot, "mousa:word")) {
+        for (const word of records(snapshot)) {
           if (word.label !== ref) continue;
           const matches = [...rules.spellings(word.form)].filter((key) =>
             before.has(key),
@@ -262,10 +209,10 @@ export function saveWorkspaceNote(
   if (loaded.morphology) {
     const result = draft.editedParts.length
       ? editMorphology(joined, joined, registry, (data) =>
-          applyEdits(data, draft, rules, legacy),
+          applyEdits(data, draft, rules),
         )
       : joined;
-    if (loaded.lexemeId) inspect(result, registry, rules);
+    if (loaded.lexemeId) inspect(result, registry);
     return result;
   }
   if (!draft.editedParts.length) return joined;

@@ -13,9 +13,3 @@ export function field(raw: string, key: string, value: string) {
         )) + raw.slice(m[0].length)
   );
 }
-export function append(raw: string, s: string) {
-  const i = raw.indexOf("<!-- lex-index:start -->");
-  return i < 0
-    ? raw.trimEnd() + "\n\n" + s + "\n"
-    : raw.slice(0, i).trimEnd() + "\n\n" + s + "\n\n" + raw.slice(i);
-}

@@ -12,11 +12,10 @@ import {
 } from "./adapters/obsidian/morphology";
 import { hasStructuredMarkers } from "./adapters/markdown/morphology-block";
 import { Box, problem } from "./ui/components/box";
-import { field, append } from "./adapters/markdown/metadata-field";
+import { field } from "./adapters/markdown/metadata-field";
 import { mountCoverage } from "./ui/reading/coverage";
 
 import { GraphStore } from "./adapters/obsidian/relation-graph";
-import { cleanLegacy } from "./ui/relations/clean-legacy";
 import { originRecords } from "./adapters/markdown/origins";
 import { lexemeQuery } from "./ui/lexicon/search";
 import { searchKey } from "./languages/ancient-greek/search-key";
@@ -269,7 +268,7 @@ export default class Mousa extends Plugin {
     for (const entry of manual) {
       const file = this.file(lex + entry.name + ".md");
       const raw = await this.v().read(file);
-      for (const rec of records(raw, "mousa:word").filter(match)) {
+      for (const rec of records(raw).filter(match)) {
         const label = rec.label
           ? (entry.structured.labels.get(rec.label) ?? "已失效格位")
           : rec.label;
@@ -387,9 +386,8 @@ export default class Mousa extends Plugin {
       const bound =
         anchorLink.match(/^#\^sense-(\d+)$/)?.[1] ||
         (intent && activeWord
-          ? records(raw, "mousa:word").find(
-              sameOccurrence(intent.pick.first.id, activeWord),
-            )?.sense
+          ? records(raw).find(sameOccurrence(intent.pick.first.id, activeWord))
+              ?.sense
           : "");
       // 自动扫描只应用默认义项，不批量写入人工绑定。
       const list = senses(raw);
@@ -598,13 +596,7 @@ export default class Mousa extends Plugin {
     await v.save();
     const info = meta(await this.v().read(f));
     const stem = f.path.startsWith(stems);
-    if (
-      !stem &&
-      !(
-        f.path.startsWith(lex) &&
-        (info.partOfSpeech === "verb" || info.tags?.includes("动词"))
-      )
-    )
+    if (!stem && !(f.path.startsWith(lex) && info.tags?.includes("动词")))
       throw Error("请打开动词或动词词干");
     if (stem && !systems.includes(info.形态系统))
       throw Error("请先在词干的「形态系统」填写现在系统等动词系统");
@@ -808,11 +800,6 @@ export default class Mousa extends Plugin {
     let repaint: number | undefined;
     this.register(() => window.clearTimeout(repaint));
     mountCoverage(this, texts);
-    this.addCommand({
-      id: "clean-legacy-indexes",
-      name: "清理旧版构词索引（先预览数量）",
-      callback: () => cleanLegacy(this.app).catch(problem),
-    });
     const watch = (f: { path: string }, prev = "") => {
       if (
         [lex, examples, texts].some(
@@ -1028,8 +1015,6 @@ export default class Mousa extends Plugin {
     action("review", "回顾本篇课文", (v) => this.review(v));
     action("paradigm", "选择变位范式", (v) => this.paradigm(v));
     action("lemma", "补全或修正 lemma", (v) => this.lemma(v));
-
-    action("evidence", "为知识点选择例句（可多选）", (v) => this.evidence(v));
   }
   // 直接转换当前编辑器，不创建第二份阅读文件。仅处理纯文本，复杂 Markdown 交由用户先划分正文。
   async convert(v: MarkdownView) {
@@ -1488,24 +1473,18 @@ export default class Mousa extends Plugin {
     if (!f.path.startsWith(lex)) throw Error("请打开需要补正的词条");
     await v.save();
     const raw = await this.v().read(f);
-    indexEntry(f, raw);
+    const data = indexEntry(f, raw);
     const old = f.basename,
       b = new Box(this.app, "补正 lemma · " + old),
-      inbox = b.input(
-        "新词头",
-        /^# ([^\r\n]+)/m.exec(raw)?.[1] || meta(raw).lemma || old,
-      );
+      inbox = b.input("新词头", data.lexeme.lemma);
     b.note("保留原文显示、学习日期和来源。重名时停止，不合并覆盖。");
     b.button("确认补正", async () => {
       const name = safe(inbox.value);
       if (!simple.test(name)) throw Error("请填一个希腊语词头");
-      const updated = /^<!-- mousa:id /m.test(raw)
-        ? raw
-        : field(raw, "lemma", name);
       await this.saveHeadword(
         f,
         raw,
-        updated.replace(/^# [^\r\n]+/m, () => "# " + name),
+        raw.replace(/^# [^\r\n]+/m, () => "# " + name),
         name,
       );
       new Notice("已更新词头，原文显示形式保留。");
@@ -1566,42 +1545,6 @@ export default class Mousa extends Plugin {
       if (note.path.startsWith(lex) && !hasStructuredMarkers(src)) continue;
       if (patch(src) !== src) await this.v().process(note, patch);
     }
-  }
-  async evidence(v: MarkdownView) {
-    const file = v.file!;
-    if (!file.path.startsWith(grammar))
-      throw Error("请在 04 Grammar 的知识点笔记中执行");
-    const b = new Box(this.app, "关联例句 · " + file.basename),
-      raw = v.editor.getValue();
-    const section = /<!-- lexis:evidence -->[\s\S]*?<!-- \/lexis:evidence -->/,
-      prev = raw.match(section)?.[0] || "";
-    const choices = this.files(examples).map((f) => {
-      const label = b.contentEl.createEl("label");
-      const c = label.createEl("input", { attr: { type: "checkbox" } });
-      c.checked = prev.includes("[[" + f.basename + "]]");
-      label.appendText(f.basename);
-      return { c, f };
-    });
-    if (!choices.length) b.note("还没有保存例句。可先回到课文摘录。");
-    b.button("保存选择", async () => {
-      if (v.editor.getValue() !== raw) throw Error("笔记已改变");
-      const refs = choices
-        .filter((x) => x.c.checked)
-        .map((x) => "- [[" + x.f.basename + "]]");
-      const block = refs.length
-        ? "<!-- lexis:evidence -->\n\n### 关联例句\n\n" +
-          refs.join("\n") +
-          "\n\n<!-- /lexis:evidence -->"
-        : "";
-      v.editor.setValue(
-        prev
-          ? raw.replace(section, () => block)
-          : block
-            ? append(raw, block)
-            : raw,
-      );
-    });
-    b.open();
   }
   async review(v: MarkdownView) {
     const { rows, f, ed, check } = this.context(v),

@@ -1,6 +1,6 @@
 import { senses } from "./senses";
 function insertSection(raw: string, block: string) {
-  const at = raw.search(/^<!-- (?:lex-index:start|mousa:word|lexis:paradigm)/m);
+  const at = raw.search(/^<!-- mousa:(?:word|first|id)\b/m);
   const p = at < 0 ? raw.length : at;
   const nl = raw.includes("\r\n") ? "\r\n" : "\n";
   return raw.slice(0, p).trimEnd() + nl + nl + block + nl + nl + raw.slice(p);
@@ -74,9 +74,7 @@ export function planBlankSense(raw: string) {
   const id = nextSenseId(raw);
   const nl = raw.includes("\r\n") ? "\r\n" : "\n";
   const last = list.at(-1);
-  const tail = raw.search(
-    /^<!-- (?:lex-index:start|mousa:word|lexis:paradigm)/m,
-  );
+  const tail = raw.search(/^<!-- mousa:(?:word|first|id)\b/m);
   const at = last
     ? last.from + last.length
     : heading.length

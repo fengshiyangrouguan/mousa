@@ -2,7 +2,7 @@
 
 [上一章：课文汇总](Refresh.md) · [paradigm.ts](../../src/adapters/markdown/paradigm.ts) · [relation-graph.ts](../../src/adapters/obsidian/relation-graph.ts) · [下一章：动手实验](Lab.md)
 
-先在 [main.ts](../../src/main.ts) 找范式命令和 `cleanLegacy`。独立关系栏已退出，录入卡也不写父节点。下面只说明仍可调用的关系表逻辑。
+先在 [main.ts](../../src/main.ts) 找范式命令。独立关系栏已退出，录入卡也不写父节点。下面只说明仍可调用的关系表逻辑。
 
 ## 在内存里走一遍继承
 
@@ -14,4 +14,4 @@
 
 ## 现在谁能写文件
 
-范式命令通过 [GraphStore](api/relation-graph.md) 检查并更新关系表。[旧索引清理](api/relation-bar.md) 则由用户主动触发，先预览，再检查文件有没有变化。插件不再为关系栏监听文件、创建节点或重绘图。
+范式命令通过 [GraphStore](api/relation-graph.md) 检查并更新关系表。旧索引清理命令已经删除。插件不再为关系栏监听文件、创建节点或重绘图。

@@ -22,7 +22,7 @@ export function verifyEntryReferences(
     ),
   );
   const known = new Set(senses(raw).map((s) => s.id));
-  const words = records(raw, "mousa:word"),
+  const words = records(raw),
     origins = [...originRecords(raw)];
   if (
     words.length !== (raw.match(/^<!-- mousa:word\b/gm) ?? []).length ||

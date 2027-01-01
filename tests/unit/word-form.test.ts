@@ -65,7 +65,7 @@ async function test() {
     label: "ἀγρός",
     keys: ["ἀγρός"],
     senseId: "01",
-    ...loadWorkspaceNote(text, rules.registry, rules),
+    ...loadWorkspaceNote(text, rules.registry),
   };
   const next = {
     id: "b",

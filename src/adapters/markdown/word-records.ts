@@ -1,21 +1,15 @@
 import { formKey } from "../../languages/ancient-greek/normalization";
 
-// 课文保存学习事件，词条保存人工定位。数据格式相同，但两者的作用域和撤销操作独立。
 // 使用原始 UTF-16 区间做局部删除，不重新序列化其余记录，也不改变原文换行符。
-export function records(raw: string, kind: "lexis:form" | "mousa:word") {
-  const pattern = /^<!-- (lexis:form|mousa:word) (.+) -->(?:\r?\n|$)/gm;
+export function records(raw: string) {
+  const pattern = /^<!-- mousa:word (.+) -->(?:\r?\n|$)/gm;
   return [...raw.matchAll(pattern)].flatMap((m) => {
-    if (m[1] !== kind) return [];
     try {
-      const values = JSON.parse(m[2]);
+      const values = JSON.parse(m[1]);
       if (
         !Array.isArray(values) ||
         (values.length !== 4 &&
-          !(
-            kind === "mousa:word" &&
-            values.length === 5 &&
-            /^\d+$/.test(values[4])
-          ))
+          !(values.length === 5 && /^\d+$/.test(values[4])))
       )
         return [];
       const [id, ordinal, form, label] = values as [

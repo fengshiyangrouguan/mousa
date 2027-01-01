@@ -119,11 +119,7 @@ export class LabNotes {
       const path = file?.path ?? (seed.isNew ? undefined : pathFor(seed.label));
       const raw = file ? await vault.read(file) : seed.text;
       if (file && this.entryPath) this.checkBuffers(file, raw);
-      const note = loadWorkspaceNote(
-        raw,
-        greekContext().registry,
-        greekContext(),
-      );
+      const note = loadWorkspaceNote(raw, greekContext().registry);
       const label = file ? lemmaOf(note.text) : seed.label;
       const keys = [...seed.keys, label];
       for (const space of note.morphology?.spaces ?? [])
@@ -198,7 +194,7 @@ export class LabNotes {
     const raw = await this.app.vault.read(file);
     const result = organizeWorkspace(raw, greekContext().registry);
     if (result === raw) return false;
-    loadWorkspaceNote(result, greekContext().registry, greekContext());
+    loadWorkspaceNote(result, greekContext().registry);
     await this.write({ file, path, raw }, path, result);
     return true;
   }

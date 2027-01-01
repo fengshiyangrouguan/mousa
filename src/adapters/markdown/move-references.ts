@@ -4,7 +4,7 @@ import { originRecords, encodeOrigin } from "./origins";
 /** P5 和工作台共用的文本变换。只改格位引用，不重排注释、不改变原句、义项和首次来源。
  * 调用者在同一份内存快照中完成格位变更与本转换，全部通过后才能写盘。 */
 export function moveReferences(raw: string, ref: string, next: string) {
-  const picks = records(raw, "mousa:word"),
+  const picks = records(raw),
     origins = [...originRecords(raw)];
   if (
     picks.length !== (raw.match(/^<!-- mousa:word\b/gm) ?? []).length ||

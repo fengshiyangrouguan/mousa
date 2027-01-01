@@ -26,12 +26,11 @@ export function workspaceFacts(
   rules: WorkspaceRules,
   identity?: string,
 ) {
-  const note = loadWorkspaceNote(raw, rules.registry, rules);
+  const note = loadWorkspaceNote(raw, rules.registry);
   const id = note.lexemeId ?? identity;
   const forms = new Map<string, Analysis[]>();
   for (const space of note.morphology?.spaces ?? []) {
-    const part =
-      note.owners?.get(space.id) ?? workspaceOwner(rules.registry, space);
+    const part = workspaceOwner(rules.registry, space);
     for (const cell of space.cells) {
       const ref = id
         ? referenceKey({
@@ -62,7 +61,7 @@ export function workspaceFacts(
     id,
     hasIdentity: !!note.lexemeId,
     forms,
-    words: records(raw, "mousa:word"),
+    words: records(raw),
     meanings: senses(note.text),
     origins: [...originRecords(raw)].map((r) => r.origin),
   };
@@ -123,16 +122,14 @@ export function planOccurrence(
         seen("form"),
         seen("sense"),
       );
-      loadWorkspaceNote(result, rules.registry, rules);
+      loadWorkspaceNote(result, rules.registry);
       return result;
     },
   };
 }
 /** 删除范围只有一句的一次人工选择，历史首见和所有词形事实原样保留。 */
 export function clearOccurrence(raw: string, at: Occurrence) {
-  const hits = records(raw, "mousa:word").filter(
-    sameOccurrence(at.blockId, at),
-  );
+  const hits = records(raw).filter(sameOccurrence(at.blockId, at));
   if (hits.length !== 1) throw Error("未找到唯一的人工关联，未修改词条");
   return raw.slice(0, hits[0].from) + raw.slice(hits[0].to);
 }

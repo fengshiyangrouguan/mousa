@@ -4,7 +4,6 @@ import { resolveWord, type PassageWord } from "./reading";
 import type { Analysis } from "./workspace-reading";
 import { tokens } from "../../src/adapters/markdown/reading-text";
 import { formKey } from "../../src/languages/ancient-greek/normalization";
-import { legacySample } from "./legacy-sample";
 import { registerEntryPage } from "./entry-page";
 import { LabNotes, isLabEntry } from "./notes";
 import { WorkspacePanel } from "./workspace-panel";
@@ -31,7 +30,6 @@ const examples: Candidate[] = [
     senseId: "01",
     text: "# γεωργός\n\n#名词 #阳性\n\n## 释义\n\n**01**　释义：农夫<br>\n英文释义：farmer ^sense-01\n",
   },
-  { id: "legacy", label: "λόγος", keys: ["λόγος"], text: legacySample },
 ];
 /** 用宿主的确认框代替浏览器 confirm；按 Esc 与返回均不得触发提交。 */
 class ConfirmDiscard extends Modal {

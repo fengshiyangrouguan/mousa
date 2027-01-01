@@ -1,23 +1,5 @@
 import { App, TFile, MarkdownView } from "obsidian";
-import {
-  roots,
-  stems,
-  paradigms,
-  features,
-  relations,
-} from "../markdown/paradigm";
-
-// 只供旧索引清理识别目标文件，不再自动扫描或挂载关系栏。
-export const dirs = {
-  词条: "02 Lexicon/",
-  词根: roots,
-  词干: stems,
-  范式: paradigms,
-  特征: features,
-};
-export type Kind = keyof typeof dirs;
-export const kindOf = (path: string) =>
-  (Object.keys(dirs) as Kind[]).find((k) => path.startsWith(dirs[k]));
+import { relations } from "../markdown/paradigm";
 
 export class GraphStore {
   constructor(readonly app: App) {}

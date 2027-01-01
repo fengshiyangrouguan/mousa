@@ -36,7 +36,7 @@ const plan = (raw: string, sense = "02") =>
   planOccurrence(raw, at, "ἀγρῷ", sense, rules, "lab-unique");
 const bound = plan(text).commit("");
 assert(!bound.includes("mousa-morphology"));
-assert.equal(loadWorkspaceNote(bound, rules.registry, rules).text, text);
+assert.equal(loadWorkspaceNote(bound, rules.registry).text, text);
 assert.equal(plan(bound).commit(""), bound);
 const hit = (raw: string): NoteHit => ({
   id: "sample",

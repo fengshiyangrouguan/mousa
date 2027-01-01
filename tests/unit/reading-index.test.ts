@@ -1,19 +1,15 @@
 import { strict as assert } from "node:assert";
-import { createLexeme } from "../../src/domain/lexicon/lexeme";
+import { workspaceSpace } from "../../src/application/workspace-morphology";
 import { greekContext } from "../../src/languages/ancient-greek/pack";
-import { structuredEntry } from "../fixtures/structured-entry";
+import { createMorphologyBlock } from "../../src/adapters/markdown/morphology-block";
 import { bindReading } from "../../src/adapters/markdown/reading-binding";
 import { Relations, summarize, start, end } from "../../src/application/lesson";
 import { SourceIndex } from "../../src/application/source-index";
 
 // 模拟手工维护形态块：声明一个带可选尾音的格位，不把所有展开写法当作学习事件。
 const { registry } = greekContext();
-const entry = createLexeme(registry, {
-  id: "test",
-  lemma: "εἰμί",
-  partOfSpeech: "verb",
-});
-entry.morphology[0].record([
+const space = workspaceSpace(registry, "verb", "finite-verb");
+space.record([
   {
     coordinate: {
       person: "third",
@@ -27,11 +23,52 @@ entry.morphology[0].record([
 ]);
 const doc = {
   name: "εἰμί",
-  raw: structuredEntry(entry, registry).replace(/\n/g, "\r\n"),
-  meta: entry,
+  raw: [
+    "---",
+    "tags: [动词]",
+    "---",
+    "# εἰμί",
+    "## 释义",
+    "**01**　释义：  ",
+    "英文释义： ^sense-01",
+    createMorphologyBlock({ spaces: [space] }, registry),
+    "<!-- mousa:id test -->",
+    "",
+  ]
+    .join("\r\n")
+    .replace(/\r?\n/g, "\r\n"),
+  meta: { tags: ["动词"] },
 };
+// 即使形态块完整，旧 YAML 也不能替代文末身份或成为另一条索引路径。
+const old = new Relations(
+  [],
+  [
+    {
+      ...doc,
+      raw: doc.raw.replace("<!-- mousa:id test -->", ""),
+      meta: {
+        id: "test",
+        languagePack: "grc",
+        lemma: "εἰμί",
+        partOfSpeech: "verb",
+      },
+    },
+  ],
+  [],
+);
+assert.equal(old.index.get("ἐστι").length, 0);
+assert.match(old.index.issues[0], /离线迁移/);
+assert.equal(start, "<!-- mousa:lesson -->");
+assert.equal(end, "<!-- /mousa:lesson -->");
 const lesson = `ἐστι ἐστίν. ^lx-test\n${start}\n${end}\n## 五、个人笔记与疑问\n`;
 const load = () => new Relations([], [doc], []);
+// 只有成对的新界标可以授权替换课末生成区，正文中的旧注释不授予写权限。
+for (const raw of [
+  lesson.replaceAll("mousa:lesson", "lexis:lesson"),
+  lesson.replace(end, ""),
+  lesson + start,
+])
+  assert.equal(summarize("初读", raw, load()), raw);
 const first = load().index.get("ἐστι")[0];
 assert(!summarize("初读", lesson, load()).includes("[[εἰμί]]"));
 doc.raw = bindReading(

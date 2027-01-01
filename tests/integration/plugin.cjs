@@ -233,8 +233,8 @@ async function ok() {
     const lesson = await vault.create(
       "01 Reading/重音课.md",
       `Ἀγρὸς ^lx-123
-<!-- lexis:lesson -->
-<!-- /lexis:lesson -->
+<!-- mousa:lesson -->
+<!-- /mousa:lesson -->
 ## 六、个人笔记与疑问`,
     );
     await plugin.refresh();
@@ -276,8 +276,8 @@ async function ok() {
     const lesson = await vault.create(
       "01 Reading/归并课.md",
       `κλῆρον κλήρου κλῆροι κλῆρός ἐστιν κλῆρος ἐστι ^lx-123
-<!-- lexis:lesson -->
-<!-- /lexis:lesson -->
+<!-- mousa:lesson -->
+<!-- /mousa:lesson -->
 ## 五、个人笔记与疑问`,
     );
     await plugin.refresh();
@@ -608,18 +608,20 @@ async function ok() {
   await plugin.extract(view(f, f.raw.indexOf("ἄνθρωπος")));
   await ok();
   const kn = await vault.create("04 Grammar/测试.md", "# 测试");
-  await plugin.evidence(view(kn));
-  controls().forEach((c) => (c.checked = true));
-  await ok();
-  assert.equal(kn.raw.match(/- \[\[/g).length, 2);
+  // 双链写在哪一端都应参与汇总，删除后不留下缓存关系。
+  const refs = plugin.files("07 Corpus/Sentences/");
+  assert.equal(refs.length, 2);
+  kn.raw += refs.map((file) => `\n- [[${file.basename}]]`).join("");
   await plugin.refresh();
   assert(g.raw.includes("[[测试]]"));
-  await plugin.evidence(view(kn));
-  controls().forEach((c) => (c.checked = false));
-  await ok();
-  assert(!kn.raw.includes("关联例句"));
+  kn.raw = "# 测试";
   await plugin.refresh();
   assert(!g.raw.includes("[[测试]]"));
+  const savedExample = ex.raw;
+  ex.raw += "\n[[测试]]";
+  await plugin.refresh();
+  assert(g.raw.includes("[[测试]]"));
+  ex.raw = savedExample;
   files.delete(ex.path);
   await plugin.refresh();
   assert(!g.raw.includes(ex.basename));
@@ -997,8 +999,8 @@ async function ok() {
     );
     const event = `<!-- lexis:form ${JSON.stringify([id, 1, "ὁ", "历史分析"])} -->`;
     unit.raw = unit.raw.replace(
-      "<!-- lexis:lesson -->",
-      event + "\n<!-- lexis:lesson -->",
+      "<!-- mousa:lesson -->",
+      event + "\n<!-- mousa:lesson -->",
     );
     await plugin.refresh();
     assert(unit.raw.includes(event));
@@ -1094,7 +1096,7 @@ async function ok() {
     addCommand: (cmd) => {
       if (cmd.id === "new-structured-lexeme")
         plugin.newStructured = cmd.callback;
-      if (cmd.id === "clean-legacy-indexes") plugin.cleanup = cmd.callback;
+      assert(!["clean-legacy-indexes", "evidence"].includes(cmd.id));
       if (cmd.id === "convert-reading") plugin.convertCommand = cmd.callback;
       if (cmd.id === "preview-markers") plugin.preview = cmd.callback;
     },
@@ -1176,7 +1178,7 @@ spaces:
       "我的说明",
     );
     plugin.renderForms(source, el, { frontmatter: { languagePack: "other" } });
-    assert.match(el.textContent, /未加载语言包/);
+    assert.match(el.textContent, /离线迁移/);
     plugin.renderForms(source, el, {
       getSectionInfo: () => ({ text: fence + "\n" + fence }),
     });
@@ -1977,18 +1979,6 @@ spaces:
     assert.equal(sample.raw, beforeToggle);
     await show(sample);
     console.log("PASS: 课文顶栏关联高亮、独立切换、复用标签页清理、正文不变");
-    const old =
-      "<!-- lexis:paradigm -->\n\n## 变位范式关联\n\n- 现在系统：[[ε-缩约动词]]（继承自 [[词干]]）\n\n<!-- /lexis:paradigm -->\n";
-    verb.raw = raw + old;
-    const custom = old.replace("## 变位范式关联", "## 变位范式关联\n手写");
-    st.raw += custom;
-    await plugin.cleanup();
-    await [...box.querySelectorAll("button")]
-      .find((b) => b.textContent === "清理旧索引")
-      .onclick();
-    assert.equal(verb.raw, raw);
-    assert(st.raw.endsWith(custom));
-    console.log("PASS: 不再挂载构词关系栏、保留旧索引清理");
   }
 
   dispose.forEach((fn) => fn());
@@ -2003,7 +1993,7 @@ spaces:
   console.log("PASS: 阅读高亮仅作用于唯一词形，跳过代码/链接且不重复包裹");
   console.log("PASS: 范式覆盖、继承、反向查询、仅索引已学形式");
   console.log(
-    "PASS: 导入、分句、占位、补正、重命名、词形增量、跨句摘录、整句、知识点多选与清空、消歧、重复扫描",
+    "PASS: 导入、分句、占位、补正、重命名、词形增量、跨句摘录、整句、语法与例句双向链接、消歧、重复扫描",
   );
 })().catch((e) => {
   console.log(notices);

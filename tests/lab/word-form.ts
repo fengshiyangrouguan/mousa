@@ -102,16 +102,14 @@ export class WordForm {
     };
     const tagBox = root.createDiv();
     tagBox.createEl("span", { text: "标签" });
-    const legacy = draft.original.inheritedTags;
     const { commit } = tagInput(
       tagBox,
-      legacy ?? tagFields(draft.text).tags,
+      tagFields(draft.text).tags,
       this.message,
       (tags) => {
         draft.text = tagFields(draft.text).write(tags);
         this.update(draft);
       },
-      !!legacy,
     );
     const select = field(this.session.reading ? "本次义项" : "义项").createEl(
       "select",
@@ -181,7 +179,7 @@ export class WordForm {
       throw Error("请选择关联词条或新建词条");
     this.flush();
     // 仅在明确保存时归并旧分类行，单纯浏览候选不产生待保存变动。
-    if (!draft.original.inheritedTags) {
+    {
       const f = tagFields(draft.text);
       draft.text = f.write(f.tags);
     }

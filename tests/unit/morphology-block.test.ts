@@ -11,7 +11,6 @@ import {
   editMorphology,
   hasStructuredMarkers,
 } from "../../src/adapters/markdown/morphology-block";
-import { parseLegacyEntry } from "../../src/migrations/legacy-entry";
 import { projectSpace } from "../../src/domain/morphology/projection";
 
 const { registry } = loadTemplates(greekSource);
@@ -180,12 +179,5 @@ for (const text of [
   block(noun).slice(0, -3),
 ]) {
   assert(hasStructuredMarkers(text));
-  assert.equal(parseLegacyEntry("οὐ", text, { lemma: "οὐ" }), null);
 }
-assert.equal(
-  parseLegacyEntry("οὐ", "# οὐ", { languagePack: "grc", lemma: "οὐ" }),
-  null,
-);
-assert.equal(parseLegacyEntry("οὐ", raw, { lemma: "οὐ" }), null);
-assert.ok(parseLegacyEntry("οὐ", "# οὐ", { lemma: "οὐ", 词性: "副词" }));
-console.log("PASS 版本、坐标、注释、冲突与旧版隔离保护");
+console.log("PASS 版本、坐标、注释与冲突保护");

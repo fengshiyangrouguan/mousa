@@ -49,7 +49,7 @@ export function writeOccurrence(
 ) {
   const { ref, sense, added } = choice;
   const nl = raw.includes("\r\n") ? "\r\n" : "\n";
-  const existing = records(raw, "mousa:word").filter(
+  const existing = records(raw).filter(
     (r) => r.id === block && r.ordinal === word.ordinal,
   );
   if (existing.length > 1) throw Error("本词次有多条人工记录，请先清理");

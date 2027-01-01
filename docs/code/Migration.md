@@ -2,23 +2,25 @@
 
 [API 索引](API.md) · [上一章：结构化查询](StructuredIndex.md) · [验收条件](../Morphology-Refactor.md#阶段-p5数据迁移与兼容)
 
+> P7 起，本章描述的是[离线工具包](../../archive/README.md)中的冻结代码。下列路径以解压目录为根，不在现行插件内。早期 P5 YAML 已有形态块时，请按工具包说明使用 `stage-entries.cjs`，不要重复进行旧表迁移。
+
 ## 为什么从命令行而不是 main.ts 开始
 
-插件每次打开笔记都需要读取它，却不应该借此启动迁移。P5 的入口是独立的 [scripts/preflight.cjs](../../scripts/preflight.cjs)。在仓库根目录运行以下命令，把路径替换为包含 `01 Reading`、`02 Lexicon` 的目录。建议在没有同步和编辑的情况下检查同一份快照。
+插件每次打开笔记都需要读取它，却不应该借此启动迁移。P5 的入口是独立的 `scripts/preflight.cjs`。在解压根目录运行以下命令，把路径替换为包含 `01 Reading`、`02 Lexicon` 的目录。建议在没有同步和编辑的情况下检查同一份快照。
 
 ```powershell
 npm.cmd run --silent preflight -- 'E:/示例库'
 ```
 
-脚本把 [cli.ts](../../src/migrations/cli.ts) 和语言包打包到内存，交给单独的 Node 进程。`scan(root, dir)` 按路径排序，读取 UTF-8 Markdown、提取 YAML 属性，把文件转为 `Source`。它拒绝目录中的符号链接。命令只向标准输出打印 Markdown，没有应用参数；如要留存报告，请保存到库和 Git 仓库以外。报告包含私人词条名和记录位置。退出成功表示完成检查，仍须查看全局异常及每个文件的结论。
+脚本把 `src/migrations/cli.ts` 和语言包打包到内存，交给单独的 Node 进程。`scan(root, dir)` 按路径排序，读取 UTF-8 Markdown、提取 YAML 属性，把文件转为 `Source`。它拒绝目录中的符号链接。命令只向标准输出打印 Markdown，没有应用参数；如要留存报告，请保存到库和 Git 仓库以外。报告包含私人词条名和记录位置。退出成功表示完成检查，仍须查看全局异常及每个文件的结论。
 
 ## 先跟踪一个词，再跟踪一篇课文
 
-在 [legacy-preview.ts](../../src/migrations/legacy-preview.ts) 里，`legacyRows(raw)` 逐行返回章节、列名、单元格和原文行号。`previewLegacy(doc, issues)` 按冻结的旧版中文标签翻译到语言包的稳定 ID，再通过 `createLexeme` 和 `space.record` 建立临时实例。例如 `与格 Dat.` 行与 `复数` 列相交，得到 `case=dative, number=plural`。交换单复数列不会改变身份。空格位不写入，词典形也不会自动成为主格。开放列表的原型则由建词流程初始化，补充形式走 `recordDraft`，使用说明进入格位备注。
+在 `src/migrations/legacy-preview.ts` 里，`legacyRows(raw)` 逐行返回章节、列名、单元格和原文行号。`previewLegacy(doc, issues)` 按冻结的旧版中文标签翻译到语言包的稳定 ID，再通过 `createLexeme` 和 `space.record` 建立临时实例。例如 `与格 Dat.` 行与 `复数` 列相交，得到 `case=dative, number=plural`。交换单复数列不会改变身份。空格位不写入，词典形也不会自动成为主格。开放列表的原型则由建词流程初始化，补充形式走 `recordDraft`，使用说明进入格位备注。
 
 返回值中，`entry` 是临时词条，`labels` 把旧分析文字对应到格位引用，`yaml` 用于重新读取验证，`index` 用于检查已声明的拼写覆盖。旧版解析器在查不到词典形时补出的「词头」没有表格依据，不参与丢失检查。真实表格里的同名拼写仍然参与。主要形式只引用唯一匹配的既有格位；不能把旧的中／被动合并标签拆成两项已学事实。
 
-[preflight.ts](../../src/migrations/preflight.ts) 的 `preflight(lex, readings)` 接收两组快照，返回 `items`、`lessons` 和全局 `issues`。它先建立句块定位表和完整的希腊语索引，再处理人工选择。这个顺序很重要：判断附加重音能否还原，要知道右侧的词是不是已收录的后附词。仅检查当前词条，结果就可能随文件顺序改变。
+`src/migrations/preflight.ts` 的 `preflight(lex, readings)` 接收两组快照，返回 `items`、`lessons` 和全局 `issues`。它先建立句块定位表和完整的希腊语索引，再处理人工选择。这个顺序很重要：判断附加重音能否还原，要知道右侧的词是不是已收录的后附词。仅检查当前词条，结果就可能随文件顺序改变。
 
 `resolve` 对人工关联和首见事件采用不同约束。前者可以只选词条和义项，不强迫选择同形的某个格位；后者必须有唯一格位才能记录首见。旧标签里残留的回车符只在比较时去掉，不改原笔记。随后用临时副本重建 `Relations`，再走插件实际的 `resolveWord` 和 `summarize`，检查人工选择是否仍能恢复，并比较本课生词的词条、词形、释义组合。集合比较不验证重复行、排序、分析文字或视觉样式。
 
@@ -30,8 +32,8 @@ npm.cmd run --silent preflight -- 'E:/示例库'
 
 ## 从预检进入写入和回滚
 
-[prepare.ts](../../src/migrations/prepare.ts) 的 `prepare(lex, readings)` 为本次计划分配正式 UUID。它要求所有错误和待核实项清零，唯一例外是原本待确认的词典形，迁移不改变其学习状态。`transform` 只替换已定位的旧形态表、对应属性和词次引用。课文里的每个 `lexis:form` 转成目标词条上的格位首见，只有本课生词一节重新生成。`verify` 重新读取实际格位、词次、首见和原文，核对它们能否相互定位。对已迁移的库运行 `node scripts/plan.cjs <库目录>` 应返回统计和空文件数组。未迁移时此命令会输出私人笔记全文，不要把输出提交到 Git。
+`src/migrations/prepare.ts` 的 `prepare(lex, readings)` 为本次计划分配正式 UUID。它要求所有错误和待核实项清零，唯一例外是原本待确认的词典形，迁移不改变其学习状态。`transform` 只替换已定位的旧形态表、对应属性和词次引用。课文里的每个 `lexis:form` 转成目标词条上的格位首见，只有本课生词一节重新生成。`verify` 重新读取实际格位、词次、首见和原文，核对它们能否相互定位。对已迁移的库运行 `node scripts/plan.cjs <库目录>` 应返回统计和空文件数组。未迁移时此命令会输出私人笔记全文，不要把输出提交到 Git。
 
-[迁移事务脚本](../../scripts/migrate.cjs) 的参数依次是操作、备份目录和目标目录。它依赖事先建立的独立完整备份 `Original`、逐文件 SHA-256 清单 `SHA256.txt` 和演练副本 `Trial`。清单每行是摘要、两个空格和相对路径。先对 Trial 执行 `stage` 生成一次性计划并写入副本，再对 Trial 运行 `rollback` 和 `rehearse` 检验正常恢复及中途失败，最后 `apply` 到 Trial，确认通过才能对实际目标 `apply`。不同目标共享同一份计划和 UUID。计划、清单和备份应一起保存在库外，不要使用来源不可信的备份。
+`scripts/migrate.cjs` 的参数依次是操作、备份目录和目标目录。它依赖事先建立的独立完整备份 `Original`、逐文件 SHA-256 清单 `SHA256.txt` 和演练副本 `Trial`。清单每行是摘要、两个空格和相对路径。先对 Trial 执行 `stage` 生成一次性计划并写入副本，再对 Trial 运行 `rollback` 和 `rehearse` 检验正常恢复及中途失败，最后 `apply` 到 Trial，确认通过才能对实际目标 `apply`。不同目标共享同一份计划和 UUID。计划、清单和备份应一起保存在库外，不要使用来源不可信的备份。
 
 每个文件先写入同目录临时文件再替换。多文件不是操作系统级原子事务；程序异常时逆序恢复本次已写文件，进程被强制终止时需手动运行 `node scripts/migrate.cjs rollback <备份目录> <目标库>`。恢复前暂停同步和编辑，先另存当前库。任何目标文件如果既不等于原始版本也不等于迁移结果，脚本会拒绝覆盖，此时应手工合并差异。它不会回滚插件或其他无关笔记。

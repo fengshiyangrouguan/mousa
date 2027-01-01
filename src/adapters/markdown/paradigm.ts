@@ -12,8 +12,6 @@ export const systems = [
   "不定过去被动系统",
 ];
 
-export const roots = "03 Morphology/Roots/",
-  features = "03 Morphology/Features/";
 export type Edge = { from: string; to: string; type: string; system: string };
 // 只认关系表的两个端点。备注中可能还包含双链，不能把它误当作目标。
 export function rows(raw: string) {
@@ -157,43 +155,4 @@ export function parents(raw: string, name: string) {
         ["follows_paradigm", "has_feature"].includes(edge.type),
     )
     .map(({ edge, via }) => ({ ...edge, from: via || edge.from }));
-}
-// 旧版把反向索引写进正文。仅允许移除边表能逐行还原的标准区块，拒绝模糊匹配或吞掉手写段落。
-export function stripIndexes(raw: string, name: string, table: string) {
-  const edges = rows(table).filter((r) => r.from && r.to);
-  const allowed = new Set<string>();
-  for (const e of edges) {
-    if (e.type === "has_stem" || e.type === "has_root") {
-      if (e.from === name)
-        allowed.add(
-          `- ${e.type === "has_stem" ? "词干" : "词根"}：[[${e.to}]]`,
-        );
-      if (e.to === name)
-        allowed.add(
-          `- ${e.type === "has_stem" ? "词条" : "词干"}：[[${e.from}]]`,
-        );
-    }
-  }
-  for (const { edge: e, via, conflict } of routes(edges)) {
-    if (e.type !== "follows_paradigm" || conflict) continue;
-    const src = via ? `继承自 [[${via}]]` : "直接指定";
-    if (e.from === name) allowed.add(`- ${e.system}：[[${e.to}]]（${src}）`);
-    if (e.to === name)
-      allowed.add(
-        `- ${e.from.startsWith("STEM-") ? "词干" : "动词"}：[[${e.from}]] · ${e.system} · ${src}`,
-      );
-  }
-  return raw.replace(
-    /^<!-- (lex-index:start|lexis:paradigm) -->\r?\n([\s\S]*?)^<!-- (lex-index:end|\/lexis:paradigm) -->[ \t]*(?:\r?\n|$)/gm,
-    (block, begin, body, end) => {
-      const index = begin === "lex-index:start";
-      const [heading, ...lines] = body.split(/\r?\n/).filter(Boolean);
-      return end === (index ? "lex-index:end" : "/lexis:paradigm") &&
-        heading === (index ? "## 关联索引" : "## 变位范式关联") &&
-        lines.length &&
-        lines.every((s: string) => allowed.has(s))
-        ? ""
-        : block;
-    },
-  );
 }

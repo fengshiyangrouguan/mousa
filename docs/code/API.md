@@ -62,6 +62,5 @@
 
 | 模块与职责 | 关键符号 |
 |---|---|
-| [paradigm.ts](api/paradigm.md) · 关系表行、直接边与继承 | `stems`、`systems`、`roots`、`Edge`、`rows`、`same`、`editEdge`、`setEdge`、`Route`、`routes`、`parents`、`stripIndexes` |
-| [relation-graph.ts](api/relation-graph.md) · 关系表写入 | `dirs`、`Kind`、`kindOf`、`GraphStore` |
-| [clean-legacy.ts](api/relation-bar.md) · 手动清理旧索引 | `cleanLegacy` |
+| [paradigm.ts](api/paradigm.md) · 关系表行、直接边与继承 | `stems`、`systems`、`Edge`、`rows`、`same`、`editEdge`、`setEdge`、`Route`、`routes`、`parents` |
+| [relation-graph.ts](api/relation-graph.md) · 关系表写入 | `GraphStore` |

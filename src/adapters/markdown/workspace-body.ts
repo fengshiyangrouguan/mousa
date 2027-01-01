@@ -1,3 +1,5 @@
+import { verifyEntryReferences } from "./entry-references";
+import { workspaceOwner } from "../../application/workspace-morphology";
 import { decodeMorphology } from "./morphology-codec";
 import { locateMorphology } from "./morphology-block";
 import { originRecords } from "./origins";
@@ -13,7 +15,7 @@ export function workspaceBody(raw: string, registry: TemplateRegistry) {
   const newline = raw.includes("\r\n") ? "\r\n" : "\n";
   const spans: { from: number; to: number }[] = [
     ...originRecords(raw),
-    ...records(raw, "mousa:word"),
+    ...records(raw),
   ];
   // 即使还没有任何形态事实，手工绑定也需要稳定的词条身份。只在首次绑定时生成。
   const identities = [
@@ -105,7 +107,7 @@ export function workspaceBody(raw: string, registry: TemplateRegistry) {
       if (
         /^<!-- mousa:id\b/m.test(edited) ||
         locateMorphology(edited) ||
-        records(edited, "mousa:word").length ||
+        records(edited).length ||
         [...originRecords(edited)].length
       )
         throw Error("正文中出现额外的机器记录");
@@ -133,4 +135,17 @@ export function workspaceBody(raw: string, registry: TemplateRegistry) {
 export function organizeWorkspace(raw: string, registry: TemplateRegistry) {
   const split = workspaceBody(raw, registry);
   return split.join(split.body, raw);
+}
+
+/** 索引和单格编辑共享同一条读取边界。草稿可以没有身份，已存档的词条还须由索引要求身份存在。
+ * 只检查实际保存的空间，不用标签顺序补全归属，不给尚未学习的格位生成事实。 */
+export function checkedEntryBody(raw: string, registry: TemplateRegistry) {
+  const split = workspaceBody(raw, registry);
+  const { morphology, identity } = split;
+  for (const space of morphology?.spaces ?? [])
+    if (!workspaceOwner(registry, space))
+      throw Error("形态空间缺少词性归属，请先离线迁移");
+  if (identity)
+    verifyEntryReferences(raw, identity, morphology ?? { spaces: [] });
+  return split;
 }
