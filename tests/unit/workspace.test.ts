@@ -31,11 +31,11 @@ for (const raw of [
   "",
   "## 释义",
   "## 释义\r\n\r\n## 自由笔记\r\n",
-  "## 释义\n\n**01**　释义：田地<br>\n英文释义：field ^sense-01\n\n## 个人笔记\n[[旧#^sense-09]]",
+  "## 释义\n\n**01**　释义：田地\n英文释义：field ^sense-01\n\n## 个人笔记\n[[旧#^sense-09]]",
 ]) {
   const { id, at, insert, cursor } = planBlankSense(raw);
   const value = raw.slice(0, at) + insert + raw.slice(at);
-  assert.equal(value.slice(cursor, cursor + 4), "<br>");
+  assert.match(value.slice(cursor), /^\r?\n英文释义：/);
   assert.equal(senses(value).at(-1)?.id, id);
   assert.equal(id, raw.includes("sense-09") ? "10" : "01");
   assert.equal(value.replace(insert, ""), raw);

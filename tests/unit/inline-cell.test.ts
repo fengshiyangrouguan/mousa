@@ -37,7 +37,7 @@ verb.record(
   })),
 );
 const body =
-  "# λύω\r\n\r\n#动词\r\n\r\n## 释义\r\n\r\n**01**　释义：松开<br>\r\n英文释义：loose ^sense-01\r\n";
+  "# λύω\r\n\r\n#动词\r\n\r\n## 释义\r\n\r\n**01**　释义：松开\r\n英文释义：loose ^sense-01\r\n";
 const raw =
   body + createMorphologyBlock({ spaces: [verb] }, registry, "\r\n") + "\r\n";
 const ref = { spaceId: verb.id, coordinate: first };

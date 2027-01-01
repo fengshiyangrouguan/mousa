@@ -31,7 +31,7 @@ assert.equal(
   passage(sentence)[4].blockId,
 );
 const text =
-  "# ἀγρός\n\n#名词\n\n## 释义\n\n**01**　释义：土地<br>\n英文释义：field ^sense-01\n\n**02**　释义：田野<br>\n英文释义：country ^sense-02\n";
+  "# ἀγρός\n\n#名词\n\n## 释义\n\n**01**　释义：土地\n英文释义：field ^sense-01\n\n**02**　释义：田野\n英文释义：country ^sense-02\n";
 const plan = (raw: string, sense = "02") =>
   planOccurrence(raw, at, "ἀγρῷ", sense, rules, "lab-unique");
 const bound = plan(text).commit("");

@@ -11,7 +11,7 @@ import type { App } from "obsidian";
 
 const rules = { ...greekContext(), spellings: greekSpellings };
 const raw =
-  "# ἀγρός\n\n#名词 #形容词\n\n## 释义\n\n**01**　释义：田地<br>\n英文释义：field ^sense-01\n";
+  "# ἀγρός\n\n#名词 #形容词\n\n## 释义\n\n**01**　释义：田地\n英文释义：field ^sense-01\n";
 const original = {
   id: "field",
   label: "ἀγρός",

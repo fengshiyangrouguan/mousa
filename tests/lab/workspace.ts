@@ -21,14 +21,14 @@ const examples: Candidate[] = [
     label: "ἀγρός",
     keys: ["ἀγρός", "ἀγρῷ"],
     senseId: "01",
-    text: "# ἀγρός\n\n#名词 #阳性 [[第二变格法]]\n\n## 释义\n\n**01**　释义：田地<br>\n英文释义：field ^sense-01\n\n## 个人笔记\n",
+    text: "# ἀγρός\n\n#名词 #阳性 [[第二变格法]]\n\n## 释义\n\n**01**　释义：田地\n英文释义：field ^sense-01\n\n## 个人笔记\n",
   },
   {
     id: "farmer",
     label: "γεωργός",
     keys: ["γεωργός"],
     senseId: "01",
-    text: "# γεωργός\n\n#名词 #阳性\n\n## 释义\n\n**01**　释义：农夫<br>\n英文释义：farmer ^sense-01\n",
+    text: "# γεωργός\n\n#名词 #阳性\n\n## 释义\n\n**01**　释义：农夫\n英文释义：farmer ^sense-01\n",
   },
 ];
 /** 用宿主的确认框代替浏览器 confirm；按 Esc 与返回均不得触发提交。 */

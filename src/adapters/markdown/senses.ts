@@ -11,7 +11,7 @@ export function senses(raw: string) {
     ),
   ].map((m) => ({
     id: m[4],
-    zh: m[2].replace(/<br\s*\/?>\s*$/i, "").trim(),
+    zh: m[2].trim(),
     en: m[3].trim(),
     from: section.index + m.index!,
     length: m[0].length,

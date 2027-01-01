@@ -36,7 +36,7 @@ const learned = index.query({ case: "accusative", number: "singular" });
 
 在 [main.ts](../../src/main.ts) 搜索 `documents()`。它负责从 Vault 读取词条原文和属性。主动选词沿 `index()` 建立快照，后台刷新沿 `relations()` 进入 [Relations](../../src/application/lesson.ts)；两者都调用 `readingIndex(docs)`，不是共享一个永远不更新的全局缓存。阅读和编辑视图则复用 `loadReading()` 最近一次成功发布的快照。这样鼠标移动时不必重新解析全库，保存时仍能检查文件是否已经改变。
 
-[restoreLexeme](../../src/adapters/markdown/structured-entry.ts) 与 `createLexeme` 的区别是，恢复不初始化原型，也不按今天的词性默认值重新选择空间。它校验属性，读取笔记实际保存的空间，并用 `^sense-01` 等块 ID 恢复义项。新建模板中的 `<br>` 是排版记号，空白义项不应显示成字面上的 `<br>`。
+[restoreLexeme](../../src/adapters/markdown/structured-entry.ts) 与 `createLexeme` 的区别是，恢复不初始化原型，也不按今天的词性默认值重新选择空间。它校验属性，读取笔记实际保存的空间，并用 `^sense-01` 等块 ID 恢复义项。中文和英文释义用一个原生换行分隔，不插入 HTML 换行标签。
 
 [readingIndex](../../src/application/reading-index.ts) 用 `FormIndex` 投影单篇词条，`forms` 内层的 `referenceKey` 对应 `structured.facts`，`structured.labels` 只保存译名。全库 [Index](../../src/languages/ancient-greek/form-index.ts) 再处理重音对立、右邻证据和人工选择。旧表、坏块及重复身份进入 `issues`，不能用不完整的快照覆盖原有汇总。
 

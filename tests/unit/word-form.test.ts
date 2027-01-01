@@ -40,7 +40,7 @@ const rules = { ...greekContext(), spellings: greekSpellings };
 const notes =
   "## 个人笔记\n\n这不是 #动词。[[构词]]\n\n> [!note] 保留我的笔记\n";
 const text =
-  "---\n学习日期: 2026-12-30\n---\n\n# ἀγρός\n\n#名词 #阳性 [[第二变格法]]\n\n## 释义\n\n**01**　释义：土地<br>\n英文释义：field ^sense-01\n\n" +
+  "---\n学习日期: 2026-12-30\n---\n\n# ἀγρός\n\n#名词 #阳性 [[第二变格法]]\n\n## 释义\n\n**01**　释义：土地\n英文释义：field ^sense-01\n\n" +
   notes;
 async function test() {
   // P5 原始属性必须逐字保留，尤其不能让多行的旧标签遗留在下一条属性之前。

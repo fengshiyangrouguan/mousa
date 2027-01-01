@@ -569,7 +569,7 @@ async function ok() {
   );
   assert.equal(active, ex);
   g.raw += "我自己的笔记。";
-  n.raw = n.raw.replace("释义：<br>", "释义：田地<br>");
+  n.raw = n.raw.replace("释义：\n英文释义", "释义：田地\n英文释义");
   await plugin.refresh();
   assert(f.raw.includes("[[ἀγρός]] | ἀγρῷ | 田地"));
   assert(g.raw.includes("| ἀγρόν |"));
@@ -1417,15 +1417,15 @@ spaces:
     assert.equal(spaces(active)[0].cells.length, 1);
     assert.equal(spaces(active)[0].openValues, undefined);
     assert.equal(spaces(active)[0].cells[0].note, "并列");
-    assert(active.raw.includes("释义：和<br>\n英文释义：and ^sense-01"));
+    assert(active.raw.includes("释义：和\n英文释义：and ^sense-01"));
     assert(!active.raw.includes("mousa:first"));
     // P4：沿真实课文入口选择已有格位，首见只在主动提交时建立，不按拼写数量计数。
     const conjunction = active;
     noun.raw = noun.raw
-      .replace("释义：<br>", "释义：第一义<br>")
+      .replace("释义：\n英文释义", "释义：第一义\n英文释义")
       .replace(
         "## 词源与构词",
-        "**02**　释义：第二义<br>\n英文释义： ^sense-02\n\n## 词源与构词",
+        "**02**　释义：第二义\n英文释义： ^sense-02\n\n## 词源与构词",
       );
     const lesson = await paste("结构索引课", "ἰατρῷ ἰατρός.");
     const id = lesson.raw.match(/\^(lx-[a-z0-9-]+)/)[1];

@@ -8315,7 +8315,7 @@ function senses(raw) {
     )
   ].map((m) => ({
     id: m[4],
-    zh: m[2].replace(/<br\s*\/?>\s*$/i, "").trim(),
+    zh: m[2].trim(),
     en: m[3].trim(),
     from: section.index + m.index,
     length: m[0].length
@@ -9465,8 +9465,7 @@ function saveSense(raw, selected, zh, en) {
     throw Error("\u5DF2\u6709\u76F8\u540C\u91CA\u4E49\uFF0C\u8BF7\u76F4\u63A5\u9009\u62E9\u5BF9\u5E94\u4E49\u9879");
   const id2 = old?.id || nextSenseId(raw);
   const nl = raw.includes("\r\n") ? "\r\n" : "\n";
-  const br = old ? /<br\s*\/?>[ \t]*\r?\n/i.exec(raw.slice(old.from, old.from + old.length))?.[0].trim() ?? "  " : "<br>";
-  const block = `**${id2}**\u3000\u91CA\u4E49\uFF1A${zh}${br}${nl}\u82F1\u6587\u91CA\u4E49\uFF1A${en} ^sense-${id2}`;
+  const block = `**${id2}**\u3000\u91CA\u4E49\uFF1A${zh}${nl}\u82F1\u6587\u91CA\u4E49\uFF1A${en} ^sense-${id2}`;
   if (old)
     raw = raw.slice(0, old.from) + block + raw.slice(old.from + old.length);
   else if (list2.length) {
@@ -9487,7 +9486,7 @@ function nextSenseId(raw) {
 function blankSense(id2, nl = "\n") {
   const prefix = `**${id2}**\u3000\u91CA\u4E49\uFF1A`;
   return {
-    text: prefix + `<br>${nl}\u82F1\u6587\u91CA\u4E49\uFF1A ^sense-${id2}`,
+    text: prefix + `${nl}\u82F1\u6587\u91CA\u4E49\uFF1A ^sense-${id2}`,
     cursor: prefix.length
   };
 }

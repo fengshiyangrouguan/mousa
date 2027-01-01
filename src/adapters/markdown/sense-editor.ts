@@ -28,13 +28,8 @@ export function saveSense(
     throw Error("已有相同释义，请直接选择对应义项");
   const id = old?.id || nextSenseId(raw);
   const nl = raw.includes("\r\n") ? "\r\n" : "\n";
-  // 原有模板使用 <br> 时保留其换行习惯，历史两空格换行也不必为了改译文而重排。
-  const br = old
-    ? (/<br\s*\/?>[ \t]*\r?\n/i
-        .exec(raw.slice(old.from, old.from + old.length))?.[0]
-        .trim() ?? "  ")
-    : "<br>";
-  const block = `**${id}**　释义：${zh}${br}${nl}英文释义：${en} ^sense-${id}`;
+  // 两行义项只用原文换行符分隔，块号仍固定在英文释义末尾。
+  const block = `**${id}**　释义：${zh}${nl}英文释义：${en} ^sense-${id}`;
   if (old)
     raw = raw.slice(0, old.from) + block + raw.slice(old.from + old.length);
   else if (list.length) {
@@ -61,7 +56,7 @@ export function nextSenseId(raw: string) {
 export function blankSense(id: string, nl = "\n") {
   const prefix = `**${id}**　释义：`;
   return {
-    text: prefix + `<br>${nl}英文释义： ^sense-${id}`,
+    text: prefix + `${nl}英文释义： ^sense-${id}`,
     cursor: prefix.length,
   };
 }
