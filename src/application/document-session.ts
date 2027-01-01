@@ -24,6 +24,10 @@ export class DocumentDraft {
     this.text = original.text;
     this.senseId = original.senseId;
   }
+  /** 只用于提示已移除标签的草稿，不能用来自动恢复标签或推断本次分析。 */
+  get editedParts() {
+    return [...this.pages.keys()];
+  }
   // 词性不同但模板相同的两个页面也不能共用输入。仅浏览页面不会建立任何记录。
   form(tag: string, spaceId: string) {
     return this.pages.get(tag)?.get(spaceId);

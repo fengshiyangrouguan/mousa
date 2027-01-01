@@ -1,3 +1,5 @@
+import { WorkspacePanel } from "../../src/ui/morphology/workspace-panel";
+import { greekContext } from "../../src/languages/ancient-greek/pack";
 import { registerNoteMenu } from "../../src/adapters/obsidian/note-callout";
 import { MarkdownView, Modal, Notice, Plugin } from "obsidian";
 
@@ -50,7 +52,7 @@ class Probe extends Modal {
     };
   }
   onOpen() {
-    this.setTitle("P5.5 · Lab 0.4.0 · 词条工作台（仅内存）");
+    this.setTitle("P5.5 · Lab 0.5.0 · 词条工作台（仅内存）");
     const session = new DocumentSession({
       path: this.origin.file!.path,
       sentence:
@@ -60,11 +62,19 @@ class Probe extends Modal {
       ordinal: 5,
     });
     this.contentEl.createEl("p", { text: session.reading!.sentence });
-    const pane = (this.pane = new DocumentPane(
+    this.modalEl.style.width = "min(860px, 94vw)";
+    const body = this.contentEl.createDiv();
+    const panel = new WorkspacePanel(
       this.contentEl,
+      { ...greekContext(), formAxis: "mood" },
+      session.reading!.form,
+    );
+    const pane = (this.pane = new DocumentPane(
+      body,
       this.source,
       session,
       examples,
+      (draft) => panel.update(draft),
     ));
     this.contentEl.createEl("button", { text: "取消并核对原文" }).onclick =
       () => this.close();

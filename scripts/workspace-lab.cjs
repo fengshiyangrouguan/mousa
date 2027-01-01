@@ -7,6 +7,7 @@ const id = "mousa-workspace-lab";
 const build = buildSync({
   entryPoints: [path.resolve(__dirname, "../tests/lab/workspace.ts")],
   bundle: true,
+  loader: { ".yaml": "text" },
   platform: "node",
   format: "cjs",
   external: ["obsidian", "@codemirror/*"],
@@ -23,7 +24,7 @@ fs.writeFileSync(
       id,
       name: "Moûsa Lab",
       author: "Moûsa",
-      version: "0.4.0",
+      version: "0.5.0",
       minAppVersion: "1.6.0",
       description: "仅验证无文件的嵌入编辑器，不保存草稿。",
       isDesktopOnly: true,

@@ -1,3 +1,4 @@
+import type { DocumentDraft } from "../../application/document-session";
 import { attachDraftPreview } from "../../adapters/obsidian/draft-preview";
 import { MarkdownView } from "obsidian";
 import { ScratchView } from "../../adapters/obsidian/scratch-view";
@@ -36,6 +37,7 @@ export class DocumentPane {
     private source: MarkdownView,
     private session: DocumentSession,
     candidates: Candidate[],
+    private readonly onDraft?: (draft: DocumentDraft) => void,
   ) {
     const toolbar = root.createDiv();
     toolbar.style.cssText =
@@ -106,6 +108,7 @@ export class DocumentPane {
       page = this.active;
     if (this.closed || !draft || !page) return;
     draft.text = page.view.editor.getValue();
+    this.onDraft?.(draft);
     const items = senses(draft.text);
     const duplicate = new Set(items.map((s) => s.id)).size !== items.length;
     this.selectSense.empty();
@@ -138,7 +141,7 @@ export class DocumentPane {
         });
         host.setAttribute("data-type", "markdown");
         host.style.cssText =
-          "position:relative;height:45vh;overflow:auto;display:flex;flex-direction:column";
+          "position:relative;height:33vh;overflow:auto;display:flex;flex-direction:column";
         try {
           this.pending = ScratchView.create(host, this.source, target.text);
           const view = await this.pending;

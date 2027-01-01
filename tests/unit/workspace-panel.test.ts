@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { greekContext } from "../../src/languages/ancient-greek/pack";
+import { workspaceTags } from "../../src/adapters/markdown/workspace-tags";
+import { workspaceBody } from "../../src/adapters/markdown/workspace-body";
+import { DocumentDraft } from "../../src/application/document-session";
+import { WorkspacePanel } from "../../src/ui/morphology/workspace-panel";
+import { encodeOrigin } from "../../src/adapters/markdown/origins";
+
+const sample = [
+  "---",
+  "tags: [名词, '#阳性']",
+  "---",
+  "#名词 #形容词 #个人/动词",
+  "`#动词` [[某词 #副词]]",
+  "````md",
+  "```",
+  "#数词",
+  "````",
+  "%% #冠词",
+  "#副词 %% #代词",
+  "<!-- #动词 -->",
+].join("\n");
+assert.deepEqual(
+  [...workspaceTags(sample).tags],
+  ["名词", "阳性", "形容词", "个人/动词", "代词"],
+);
+assert(workspaceTags("---\ntags: [\n---\n#动词").warning);
+assert(workspaceTags("---\ntags: [\n---\n#动词").tags.has("动词"));
+console.log("PASS: 属性与正文标签去重，排除围栏、行内代码、双链和注释");
+const context = greekContext();
+for (const nl of ["\n", "\r\n"]) {
+  const body = ["# ἀγρός", "## 自己写的章节", "私人笔记  ", ""].join(nl);
+  const block = [
+    "```mousa-morphology",
+    "schema: 1",
+    "spaces:",
+    "  - id: nominal",
+    "    templateId: nominal",
+    '    templateVersion: "1"',
+    "    cells: []",
+    "```",
+    encodeOrigin(["sense", "01", "a", "b", 1]),
+    '<!-- mousa:word ["b",1,"a","ref","01"] -->',
+  ].join(nl);
+  const raw = body + block;
+  const split = workspaceBody(raw, context.registry);
+  assert.equal(split.body, body);
+  assert.equal(split.join(body, raw), raw);
+  assert.equal(split.join("新正文", raw), "新正文" + nl + block);
+  assert.throws(() => split.join("新正文", raw + "!"), /已经变化/);
+  assert.throws(() => split.join("````", raw), /遮蔽/);
+  assert.throws(
+    () => workspaceBody(raw + nl + "个人章节", context.registry),
+    /连续尾部/,
+  );
+}
+console.log("PASS: 机器尾部原样往返，拒绝正文夹层、围栏遮蔽及并发覆盖");
+
+// 用最少的 Obsidian DOM 辅助方法复现工作台，不模拟业务逻辑。
+const { JSDOM } = require("jsdom");
+const { window: win } = new JSDOM("<main></main>");
+const root = win.document.querySelector("main") as HTMLElement;
+Object.assign(win.HTMLElement.prototype, {
+  createEl(this: HTMLElement, tag: string, opts: Record<string, string> = {}) {
+    const el = this.ownerDocument.createElement(tag);
+    for (const [k, v] of Object.entries(opts))
+      if (k === "text") el.textContent = v;
+      else el.setAttribute(k, v);
+    this.appendChild(el);
+    return el;
+  },
+  createDiv(this: HTMLElement) {
+    return this.createEl("div");
+  },
+  empty(this: HTMLElement) {
+    this.replaceChildren();
+  },
+  setText(this: HTMLElement, text: string) {
+    this.textContent = text;
+  },
+});
+const panel = new WorkspacePanel(
+  root,
+  { ...context, formAxis: "mood" },
+  "ἀγρῷ",
+);
+const draft = new DocumentDraft({ id: "field", text: "#名词 #动词 #形容词" });
+panel.update(draft);
+const click = (name: string) =>
+  Array.from(root.querySelectorAll("button"))
+    .find((b) => b.textContent === name)!
+    .click();
+const select = () => root.querySelector("select")!;
+const form = (title: string) => {
+  const el = select();
+  el.value = [...el.options].find((o) => o.text === title)!.value;
+  el.dispatchEvent(new win.Event("change"));
+};
+assert(!draft.dirty);
+click("＋");
+click("#动词");
+assert.equal(root.querySelectorAll("select").length, 3);
+form("不定式");
+assert.equal(root.querySelectorAll("select").length, 1);
+form("分词");
+assert.equal(root.querySelectorAll("select").length, 4);
+click("#形容词");
+assert.equal(root.querySelectorAll("select").length, 1);
+click("#名词");
+assert.equal(
+  root.querySelector('td button[aria-pressed="true"]')?.textContent,
+  "ἀγρῷ",
+);
+draft.text = "#动词";
+panel.update(draft);
+assert.match(root.textContent!, /已保留/);
+draft.text = "#名词";
+panel.update(draft);
+click("ἀγρῷ");
+assert.deepEqual(draft.editedParts, []);
+console.log("PASS: 标签侧栏与紧凑选表、切换恢复、多选与移除标签不丢草稿");

@@ -1,0 +1,210 @@
+import type { DocumentDraft } from "../../application/document-session";
+import { workspaceSpace } from "../../application/workspace-morphology";
+import { workspaceTags } from "../../adapters/markdown/workspace-tags";
+import { coordinateKey, type Coordinate } from "../../domain/morphology/space";
+import { isOpenList } from "../../domain/morphology/record-draft";
+import { featureLabel, type Labels } from "../../presentation/localization";
+import type { TemplateRegistry } from "../../domain/schema/templates";
+import { previewSelection, renderMorphology } from "./table-renderer";
+
+interface PanelContext {
+  registry: TemplateRegistry;
+  name: (id: string) => string;
+  labels: Labels;
+  /** 语言布局指定把哪条轴折进分表菜单，核心模板不需要认识语气。 */
+  formAxis: string;
+}
+interface Navigation {
+  part?: string;
+  forms: Map<string, string>;
+  focus: Map<string, Record<string, string>>;
+}
+
+/** 只把视觉导航存在视图里，真实输入由会话持有。浏览空表不调用 setForm。 */
+export class WorkspacePanel {
+  private nav = new WeakMap<DocumentDraft, Navigation>();
+  private last?: DocumentDraft;
+  private signature = "";
+  private readonly content: HTMLElement;
+  private readonly warning: HTMLElement;
+  constructor(
+    root: HTMLElement,
+    private context: PanelContext,
+    private initial: string,
+  ) {
+    const details = root.createEl("details");
+    details.open = true;
+    details.createEl("summary", { text: "词形变化" });
+    this.warning = details.createDiv();
+    this.content = details.createDiv();
+    this.content.style.cssText = "display:flex;gap:12px;margin:8px 0";
+  }
+  update(draft: DocumentDraft) {
+    const { tags, warning } = workspaceTags(draft.text);
+    const { registry, name } = this.context;
+    const parts = registry.partIds.filter((id) => tags.has(name(id)));
+    const hidden = draft.editedParts.filter((id) => !parts.includes(id));
+    this.warning.setText(
+      [
+        warning,
+        hidden.length
+          ? `已保留 ${hidden.map((id) => "#" + name(id)).join("、")} 的草稿，重新添加标签即可恢复。`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+    const key = JSON.stringify(parts);
+    // 用户每次按键都会触发刷新，但不应反复销毁表格、改变选中状态或抢走光标。
+    if (this.last === draft && this.signature === key) return;
+    this.last = draft;
+    this.signature = key;
+    const state = this.nav.get(draft) ?? {
+      part: undefined,
+      forms: new Map(),
+      focus: new Map(),
+    };
+    this.nav.set(draft, state);
+    this.draw(draft, parts, state);
+  }
+  private draw(draft: DocumentDraft, parts: string[], state: Navigation) {
+    const { registry, labels, name, formAxis } = this.context;
+    const label = (axis: string, value?: string) =>
+      featureLabel(labels, labels, axis, value);
+    const redraw = () => this.draw(draft, parts, state);
+    this.content.empty();
+    if (!parts.length) {
+      this.content.setText(
+        "在正文或 tags 属性中添加词性标签即可展开对应的表。",
+      );
+      return;
+    }
+    const part =
+      state.part && parts.includes(state.part) ? state.part : parts[0];
+    if (parts.length > 1) {
+      const side = this.content.createDiv();
+      side.style.cssText = "display:flex;flex-direction:column;gap:6px";
+      for (const id of parts) {
+        const button = side.createEl("button", { text: "#" + name(id) });
+        button.classList.toggle("mod-cta", part === id);
+        button.setAttribute("aria-pressed", String(part === id));
+        button.onclick = () => {
+          state.part = id;
+          redraw();
+        };
+      }
+    }
+    const body = this.content.createDiv();
+    body.style.cssText = "flex:1;min-width:0";
+    const bar = body.createDiv();
+    bar.style.cssText =
+      "display:flex;align-items:center;gap:10px;overflow-x:auto;white-space:nowrap;padding:3px";
+    function chooser(
+      title: string,
+      options: [string, string][],
+      current: string,
+      change: (value: string) => void,
+    ) {
+      const wrap = bar.createEl("label", { text: title + " " });
+      const select = wrap.createEl("select");
+      for (const [value, text] of options)
+        select.createEl("option", { value, text });
+      select.value = current;
+      select.onchange = () => {
+        change(select.value);
+        redraw();
+      };
+    }
+    // 形式只是一层导航：限定动词按语气列出，其他空间直接按模板名列出。
+    const forms = registry.part(part).morphology.flatMap((t) => {
+      const axis =
+        t.layout.slices.includes(formAxis) &&
+        t.axes.find((a) => a.id === formAxis);
+      return axis
+        ? axis.values.map((v) => ({
+            key: t.id + ":" + v.id,
+            title: label(formAxis, v.id),
+            template: t,
+            value: v.id,
+          }))
+        : [{ key: t.id, title: name(t.id), template: t, value: "" }];
+    });
+    const current =
+      forms.find((f) => f.key === state.forms.get(part)) ?? forms[0];
+    if (!current) return;
+    if (forms.length > 1)
+      chooser(
+        "形式",
+        forms.map((f) => [f.key, f.title]),
+        current.key,
+        (key) => state.forms.set(part, key),
+      );
+    const space = workspaceSpace(registry, part, current.template.id);
+    const { layout, axes } = current.template;
+    const focus = state.focus.get(space.id) ?? {};
+    state.focus.set(space.id, focus);
+    for (const id of [...layout.slices, ...layout.sections]) {
+      if (current.value && id === formAxis) {
+        focus[id] = current.value;
+        continue;
+      }
+      const axis = axes.find((a) => a.id === id)!;
+      focus[id] ??= axis.values[0].id;
+      chooser(
+        label(id),
+        axis.values.map((v) => [v.id, label(id, v.id)]),
+        focus[id],
+        (value) => (focus[id] = value),
+      );
+    }
+    const previous = draft.form(part, space.id);
+    const field = body.createEl("label", { text: "填入词形 " });
+    const pattern = field.createEl("input", { type: "text" });
+    pattern.value = previous?.pattern ?? this.initial;
+    const open = isOpenList(space);
+    const note = open
+      ? body
+          .createEl("label", { text: " 分析 " })
+          .createEl("input", { type: "text" })
+      : undefined;
+    if (note) note.value = previous?.note ?? "";
+    const selected = new Map<string, Coordinate>(
+      (previous?.coordinates ?? []).map((c) => [coordinateKey(c), c]),
+    );
+    const grid = body.createDiv();
+    grid.style.cssText = "overflow:auto;max-height:26vh";
+    const update = () => {
+      if (!selected.size && pattern.value === this.initial && !note?.value)
+        draft.clearForm(part, space.id);
+      else
+        draft.setForm(part, {
+          spaceId: space.id,
+          pattern: pattern.value,
+          coordinates: [...selected.values()],
+          note: note?.value,
+        });
+      previewSelection(grid, pattern.value);
+    };
+    pattern.oninput = update;
+    if (note) note.oninput = update;
+    if (open) return;
+    renderMorphology(grid, { spaces: [space] }, labels, {
+      focus,
+      draftPattern: () => pattern.value,
+      selected: (c) => selected.has(coordinateKey(c)),
+      toggle: (c) => {
+        const key = coordinateKey(c);
+        if (!selected.delete(key)) selected.set(key, c);
+        update();
+      },
+    });
+    // 紧凑表的切片信息已在上方控件里，不重复显示标题。双数只是隐藏，不改坐标。
+    grid.querySelector("caption")?.remove();
+    if (!body.ownerDocument.body.classList.contains("mousa-show-dual"))
+      grid
+        .querySelectorAll<HTMLElement>(".mousa-dual-cell")
+        .forEach((cell) => (cell.hidden = true));
+    const table = grid.querySelector("table");
+    if (table) table.style.width = "100%";
+  }
+}
